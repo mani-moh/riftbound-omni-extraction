@@ -61,16 +61,24 @@ codesign/codesign=1'
 preset Web Web 'variant/thread_support=false
 vram_texture_compression/for_mobile=true
 vram_texture_compression/for_desktop=true'
-preset Android Android "gradle_build/use_gradle_build=false
+# The 4.5 non-Gradle exporter rewrites both FileProvider and AndroidX Startup
+# to the same authority. Let Android's manifest merger create the final APKs.
+for variant in universal arm64; do
+  other_abis=false
+  if [[ $variant == universal ]]; then other_abis=true; fi
+  preset "Android-$variant" Android "gradle_build/use_gradle_build=true
+gradle_build/compress_native_libraries=false
+gradle_build/export_format=0
 package/unique_name=\"com.manimoh.riftbound.playtest\"
 package/name=\"Riftbound\"
 package/signed=false
 version/code=${GITHUB_RUN_NUMBER:-1}
 version/name=\"$(git rev-parse --short HEAD)\"
-architectures/armeabi-v7a=true
+architectures/armeabi-v7a=$other_abis
 architectures/arm64-v8a=true
-architectures/x86=true
-architectures/x86_64=true"
+architectures/x86=$other_abis
+architectures/x86_64=$other_abis"
+done
 for platform in iOS visionOS; do
   # Godot requires a nonempty team during generation. Clear the placeholder
   # below so the project opens with signing unassigned on another developer's Mac.
@@ -81,12 +89,12 @@ done
 
 run_editor() {
   if ! "$engine" --headless --path "$project" "$@" > "$work/editor.log" 2>&1 || grep -qE 'SCRIPT ERROR:|^ERROR:' "$work/editor.log"; then
-    grep -C2 'ERROR:' "$work/editor.log" >&2 || tail -20 "$work/editor.log" >&2
+    tail -100 "$work/editor.log" >&2
     return 1
   fi
 }
 run_editor --import
-for platform in macOS Android Web iOS visionOS Windows-x86_64 Windows-x86_32 Windows-arm64 Linux-x86_64 Linux-x86_32 Linux-arm64 Linux-arm32; do
+for platform in Android macOS Web iOS visionOS Windows-x86_64 Windows-x86_32 Windows-arm64 Linux-x86_64 Linux-x86_32 Linux-arm64 Linux-arm32; do
   echo "Exporting $platform"
   folder="$work/$platform"
   mkdir "$folder"
@@ -125,8 +133,13 @@ for platform in macOS Android Web iOS visionOS Windows-x86_64 Windows-x86_32 Win
       name+="-Xcode"
       echo 'Developer project only. Open Riftbound.xcodeproj in Xcode on a Mac. Choose your signing team and a unique bundle ID before building for a device.' > "$folder/START-HERE.txt" ;;
     Android)
-      run_editor --export-release Android "$work/downloads/unsigned.apk"
-      unzip -tq "$work/downloads/unsigned.apk"
+      run_editor --install-android-build-template --export-release Android-universal "$work/downloads/unsigned-universal.apk"
+      run_editor --export-release Android-arm64 "$work/downloads/unsigned-arm64.apk"
+      for variant in universal arm64; do
+        unzip -tq "$work/downloads/unsigned-$variant.apk"
+      done
+      # Keep Android build intermediates out of all subsequent platform exports.
+      rm -rf "$project/android"
       continue ;;
   esac
   (cd "$folder" && zip -qy -r -3 "$work/downloads/$name.zip" .)

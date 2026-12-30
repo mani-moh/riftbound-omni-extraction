@@ -6,6 +6,10 @@ For a typical Windows PC, [download Riftbound-Windows-x86_64.zip](https://github
 
 Single-player tactical extraction sandbox. Open `project.godot` in Godot 4.5 (GL Compatibility), then run `scenes/Main.tscn` with F5. The first import generates `.godot/` locally. The `pillowfort-v10` tag preserves the original uploaded source.
 
+## Android installation
+
+Download **[Android ARM64](https://github.com/mani-moh/riftbound-omni-extraction/releases/latest/download/Riftbound-Android-arm64.apk)** for most recent phones. For 32-bit ARM or Intel devices, or if unsure, use **[Android universal](https://github.com/mani-moh/riftbound-omni-extraction/releases/latest/download/Riftbound-Android-universal.apk)**. Each download is a complete APK. Both use the same app ID and signing certificate. Install one, and choose **Update** if prompted. Keep your existing install and export a save backup before updating. Android 7.0 or later and OpenGL ES 3.0 are required.
+
 ## First expedition
 
 - **K → Armory:** select a slot before fitting a weapon. Buy into an empty slot to carry it immediately. With an occupied slot or insured kit, purchases stay home. Buy reserve ammunition here and pack it in the inventory. Your first Vanguard starts with 36 loaded rounds. If you deploy with an empty Vanguard and no spare Kinetic rounds you get one temporary magazine. It cannot be unloaded or sold.
@@ -64,6 +68,6 @@ The inventory suite extends those cases with migration, grids, pointer dragging,
 
 ## Automatic releases
 
-Every push to `main` triggers **Publish Riftbound playtest**. The workflow tests the game, verifies the pinned Godot downloads, exports a clean copy, checks the packages and runs a headless Linux smoke test. It signs and verifies Android separately. Only the current tip of `main` can become Latest. The previous release remains available if any step fails. A manual run on `main` can retry a failed build; existing published commits are skipped.
+Every push to `main` triggers **Publish Riftbound playtest**. The workflow tests the game, verifies the pinned Godot downloads, exports a clean copy, checks the packages and runs a headless Linux smoke test. Android uses the matching Gradle template. It signs both APKs separately, checks the manifest, certificate, native libraries and alignment, and runs Android 15 emulator installation tests before publication. Only the current tip of `main` can become Latest. The previous release remains available if any step fails. A manual run on `main` can retry a failed build; existing published commits are skipped.
 
 The Android application ID is `com.manimoh.riftbound.playtest`. Keep the same signing key for in-place upgrades. Repository Actions secrets `RIFTBOUND_ANDROID_KEYSTORE` (base64 PKCS#12, alias `riftbound`) and `RIFTBOUND_ANDROID_PASSWORD` supply it to the signing step. Back up the original key and password privately. Never put either in the project or a release. Without them publication stops before upload.

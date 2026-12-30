@@ -43,11 +43,21 @@ jobs:
           rm templates.tpz
       - name: Export and validate desktop, Web, Android and Xcode projects
         run: bash scripts/export-release.sh
-      - name: Sign and verify the Android playtest APK
+      - name: Sign the Android playtest APKs
         env:
           RIFTBOUND_ANDROID_KEYSTORE: ${{ secrets.RIFTBOUND_ANDROID_KEYSTORE }}
           RIFTBOUND_ANDROID_PASSWORD: ${{ secrets.RIFTBOUND_ANDROID_PASSWORD }}
         run: bash scripts/sign-android.sh
+      - name: Verify Android manifests, signing identity, architectures and alignment
+        run: |
+          for variant in universal arm64; do
+            bash scripts/check-apk.sh "build/release/Riftbound-Android-$variant.apk" "$variant"
+          done
+      - name: Install and update the signed build on Android 15
+        timeout-minutes: 10
+        env:
+          PREVIOUS_MAIN: ${{ github.event.before }}
+        run: bash scripts/test-android-install.sh
       - name: Publish only the complete build of current main
         env:
           GH_TOKEN: ${{ github.token }}
