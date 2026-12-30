@@ -3183,7 +3183,26 @@ func _recompute_vehicle_cargo_bonus() -> void:
 
 
 func spawn_contraption_from_blueprint(bp: Dictionary, spawn_pos: Vector3) -> Node3D:
+	if _raid_ended or not GameState.session.is_run_current(_run_id):
+		return null
+	var parts: Variant = bp.get("pieces")
+	if not bp.get("is_vehicle", false) or not parts is Array or parts.is_empty():
+		return null
+	for part: Variant in parts:
+		if not part is Dictionary or not Registry.BUILD_PIECES.has(part.get("type", "")):
+			EventBus.notification_pushed.emit("Unknown vehicle part. Check your blueprint.", "#fb7185")
+			return null
+	var specs := ContraptionEngine.compute_rig_specs(parts)
+	if not specs.has_seat or (specs.wheel_count == 0 and not specs.is_aerial):
+		EventBus.notification_pushed.emit("A vehicle needs a driver seat and wheels or lift.", "#fb7185")
+		return null
+	var bill: Dictionary = BlueprintEngine.compute_blueprint_meta(bp).total_cost
+	if not GameState.consume_materials(bill):
+		var missing: Dictionary = GameState.plan_material_consumption(bill).missing
+		EventBus.notification_pushed.emit("Missing parts: " + UiTheme.format_mats(missing), "#fb7185")
+		return null
 	var c: CharacterBody3D = CONTRAPTION_SCENE.instantiate()
+	c.paid_materials = bill
 	var gy: float = BiomeKits.get_terrain_height(spawn_pos.x, spawn_pos.z)
 	c.position = Vector3(spawn_pos.x, maxf(spawn_pos.y, gy + 0.8), spawn_pos.z)
 	add_child(c)
@@ -3200,8 +3219,20 @@ func spawn_contraption_from_blueprint(bp: Dictionary, spawn_pos: Vector3) -> Nod
 
 
 func recall_contraption(v: Node3D) -> void:
-	if not is_instance_valid(v):
+	if _raid_ended or not GameState.session.is_run_current(_run_id):
 		return
+	if not is_instance_valid(v) or not contraptions.has(v) or v.is_queued_for_deletion():
+		return
+	var refund := ContraptionEngine.recall_refund(v.paid_materials)
+	var slots := GameState.material_pouch.size()
+	for mk: String in refund:
+		if not GameState.material_pouch.has(mk):
+			slots += 1
+	if slots > GameState.get_material_pouch_capacity():
+		EventBus.notification_pushed.emit("Free %d material slots before recall." % (slots - GameState.get_material_pouch_capacity()), "#fbbf24")
+		return
+	# Remove ownership before dismount or inventory signals can re-enter recall.
+	contraptions.erase(v)
 	var vname: String = str(v.get("blueprint_name"))
 	if is_instance_valid(player) and player.mounted_contraption == v:
 		v.mounted = false
@@ -3210,18 +3241,12 @@ func recall_contraption(v: Node3D) -> void:
 		EventBus.contraption_dismounted.emit(int(v.get("contraption_id")))
 	if v.has_method("return_cargo_to_player"):
 		v.call("return_cargo_to_player", false)
-	# Refund 50% of rig materials in Raid
-	var parts_arr: Array = v.get("parts") if v.get("parts") is Array else []
-	var meta: Dictionary = BlueprintEngine.compute_blueprint_meta({"pieces": parts_arr})
-	var cost: Dictionary = meta.get("total_cost", {})
-	for mk: String in cost.keys():
-		var ref_q: int = maxi(1, int(floor(float(cost[mk]) * 0.5)))
-		GameState.add_item_to_active_storage(mk, ref_q)
-	contraptions.erase(v)
+	for mk: String in refund:
+		GameState.material_pouch[mk] = int(GameState.material_pouch.get(mk, 0)) + int(refund[mk])
 	v.queue_free()
 	_recompute_vehicle_cargo_bonus()
 	AudioManager.play_sfx("garage_action")
-	EventBus.notification_pushed.emit("Recalled %s (+50%% materials refunded, cargo returned)!" % vname, "#38bdf8")
+	EventBus.notification_pushed.emit("Recalled %s · Recovered: %s" % [vname, UiTheme.format_mats(refund)], "#38bdf8")
 
 
 func _on_contraption_destroyed(v: Node3D) -> void:

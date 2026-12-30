@@ -275,29 +275,7 @@ func _recall_vehicle(v: Node3D) -> void:
 	if is_instance_valid(_world) and _world.has_method("recall_contraption"):
 		_world.call("recall_contraption", v)
 		return
-	# Fallback safe recall if world lacks helper
-	if is_instance_valid(_world):
-		var p_var: Variant = _world.get("player")
-		if is_instance_valid(p_var) and p_var.get("mounted_contraption") == v:
-			v.set("mounted", false)
-			p_var.set("mounted_contraption", null)
-			(p_var as Node3D).global_position = v.global_position + Vector3(2.8, 0.5, 0.0)
-			EventBus.contraption_dismounted.emit(int(v.get("contraption_id")))
-		var arr: Variant = _world.get("contraptions")
-		if arr is Array:
-			arr.erase(v)
-	if v.has_method("return_cargo_to_player"):
-		v.call("return_cargo_to_player", not GameState.in_raid)
-	if GameState.in_raid:
-		var parts_arr: Array = v.get("parts") if v.get("parts") is Array else []
-		var meta: Dictionary = BlueprintEngine.compute_blueprint_meta({"pieces": parts_arr})
-		var cost: Dictionary = meta.get("total_cost", {})
-		for mk: String in cost.keys():
-			var ref_q: int = maxi(1, int(floor(float(cost[mk]) * 0.5)))
-			GameState.add_item_to_active_storage(mk, ref_q)
-	v.queue_free()
-	AudioManager.play_sfx("garage_action")
-	EventBus.notification_pushed.emit("Recalled %s%s" % [vname, " (+50% materials refunded)" if GameState.in_raid else ""], "#38bdf8")
+	EventBus.notification_pushed.emit("Cannot recall %s here." % vname, "#fbbf24")
 
 
 func _build_hangar_tab(vehicle_bps: Array[Dictionary]) -> void:
@@ -347,7 +325,14 @@ func _build_hangar_tab(vehicle_bps: Array[Dictionary]) -> void:
 
 		var bp_ref: Dictionary = bp
 		var btn: Button = Button.new()
-		btn.text = "DEPLOY %s" % str(bp["name"]).to_upper()
+		if GameState.in_raid:
+			var bill: Dictionary = BlueprintEngine.compute_blueprint_meta(bp).total_cost
+			var missing: Dictionary = GameState.plan_material_consumption(bill).missing
+			btn.disabled = not missing.is_empty()
+			spec_l.text += "\nCost: " + UiTheme.format_mats(bill)
+			if btn.disabled:
+				spec_l.text += "\nMissing: " + UiTheme.format_mats(missing)
+		btn.text = "NEED PARTS" if btn.disabled else ("DEPLOY" if GameState.in_raid else "TEST DRIVE")
 		UiTheme.style_button_accent(btn, acc, true)
 		btn.pressed.connect(func() -> void:
 			AudioManager.play_sfx("garage_action")

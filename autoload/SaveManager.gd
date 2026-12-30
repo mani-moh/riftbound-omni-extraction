@@ -15,6 +15,7 @@ var last_error: String = ""
 var cloud_hydration_pending: bool = false
 var _profile_generation: int = 0
 var simulate_local_write_failure: bool = false # Used by detached diagnostics only
+var diagnostics_only: bool = false
 
 
 func _ready() -> void:
@@ -60,6 +61,10 @@ func save_game(payload_override: Dictionary = {}) -> bool:
 		last_local_ok = false
 		last_error = "Simulated local write failure"
 		return false
+
+	# Insurance and settlement fixtures exercise serialization, never local or cloud writes.
+	if diagnostics_only:
+		return JSON.parse_string(json_str) is Dictionary
 
 	# Backup existing file before writing
 	if FileAccess.file_exists(SAVE_PATH):

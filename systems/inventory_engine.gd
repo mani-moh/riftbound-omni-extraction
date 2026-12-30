@@ -76,9 +76,19 @@ static func get_item_weight(item_name: String) -> float:
 	return 0.75
 
 
-static func compute_carry_weight(raid_bag: Dictionary, tactical_rig: Dictionary, material_pouch: Dictionary, max_kg: float = 32.0) -> Dictionary:
-	var weight_kg: float = 0.0
-	for bag: Dictionary in [raid_bag, tactical_rig, material_pouch]:
+static func weapon_weight(wid: String, fittings: Dictionary = {}) -> float:
+	if not Registry.WEAPONS.has(wid):
+		return 0.0
+	var kg := get_item_weight("weapon_" + wid)
+	for aid: String in fittings.values():
+		if Registry.ATTACHMENTS.has(aid):
+			kg += get_item_weight("att_" + aid)
+	return kg
+
+
+static func compute_carry_weight(raid_bag: Dictionary, tactical_rig: Dictionary, material_pouch: Dictionary, max_kg: float = 32.0, pocket: Dictionary = {}, equipped_kg: float = 0.0) -> Dictionary:
+	var weight_kg: float = equipped_kg
+	for bag: Dictionary in [raid_bag, tactical_rig, material_pouch, pocket]:
 		for k: String in bag.keys():
 			var qty: int = int(bag[k])
 			if qty > 0:
@@ -91,6 +101,7 @@ static func compute_carry_weight(raid_bag: Dictionary, tactical_rig: Dictionary,
 	elif ratio >= 0.65:
 		state = "HEAVY"
 	return {
+		"equipped_kg": snappedf(equipped_kg, 0.01),
 		"weight_kg": snappedf(weight_kg, 0.01),
 		"max_kg": snappedf(eff_max, 0.01),
 		"ratio": snappedf(ratio, 0.001),

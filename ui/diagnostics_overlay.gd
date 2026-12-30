@@ -90,6 +90,35 @@ func _process(_delta: float) -> void:
 
 
 func run_all_sanity_checks() -> Dictionary:
+	# The checks call the same autoloads as gameplay. Give them fresh script state,
+	# keeping the live arrays, dictionaries and RaidSession by reference. No awaits.
+	var live: Dictionary = {}
+	var fixture: Node = GameState.get_script().new()
+	for prop: Dictionary in GameState.get_property_list():
+		if int(prop.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE:
+			live[prop.name] = GameState.get(prop.name)
+			GameState.set(prop.name, fixture.get(prop.name))
+	fixture.free()
+	var blocked := EventBus.is_blocking_signals()
+	var last_ok := SaveManager.last_save_ok
+	var old_pools := LootEngine._custom_pools
+	var old_meta := LootEngine._meta_cache
+	LootEngine._custom_pools = {}
+	LootEngine._meta_cache = {}
+	EventBus.set_block_signals(true)
+	SaveManager.diagnostics_only = true
+	var report := _run_fixture_checks()
+	SaveManager.diagnostics_only = false
+	SaveManager.last_save_ok = last_ok
+	LootEngine._custom_pools = old_pools
+	LootEngine._meta_cache = old_meta
+	for key: String in live:
+		GameState.set(key, live[key])
+	EventBus.set_block_signals(blocked)
+	return report
+
+
+func _run_fixture_checks() -> Dictionary:
 	var results: Array[String] = []
 	var counts: Dictionary = {"passed": 0, "failed": 0}
 

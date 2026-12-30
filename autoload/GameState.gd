@@ -295,7 +295,14 @@ func get_max_carry_weight() -> float:
 
 
 func get_carry_weight_info() -> Dictionary:
-	return InventoryEngine.compute_carry_weight(raid_bag, tactical_rig, material_pouch, get_max_carry_weight())
+	var equipped_kg := 0.0
+	for wid: String in hotbar_weapons:
+		if not wid.is_empty():
+			equipped_kg += InventoryEngine.weapon_weight(wid, weapon_attachments.get(wid, {}))
+	for slot: String in equipped_armor:
+		var set_id: String = equipped_armor[slot]
+		equipped_kg += InventoryEngine.get_item_weight("armor_%s_%s" % [set_id, slot.to_lower()])
+	return InventoryEngine.compute_carry_weight(raid_bag, tactical_rig, material_pouch, get_max_carry_weight(), safe_pocket, equipped_kg)
 
 
 func is_raw_material(item_name: String) -> bool:
@@ -768,12 +775,7 @@ func get_queue_speed_mult() -> float:
 
 
 func get_armor_bag_bonus() -> int:
-	var total: int = 0
-	for slot: String in ["Helm", "Chest", "Boots"]:
-		var set_id: String = str(equipped_armor.get(slot, ""))
-		if Registry.ARMOR_SETS.has(set_id):
-			total += int(Registry.ARMOR_SETS[set_id]["bag_slots"])
-	return total
+	return int(ArmorEngine.compute_armor_stats(equipped_armor)["bag_slots"])
 
 
 func has_mutator(mut_id: String) -> bool:
@@ -875,20 +877,14 @@ func get_trophy_bonus(stat_key: String) -> float:
 
 func get_effective_max_health() -> float:
 	var base_hp: float = float(get_active_rule_setting("max_health", 160.0))
-	for slot: String in ["Helm", "Chest", "Boots"]:
-		var set_id: String = str(equipped_armor.get(slot, ""))
-		if Registry.ARMOR_SETS.has(set_id):
-			base_hp += float(Registry.ARMOR_SETS[set_id]["hp"])
+	base_hp += float(ArmorEngine.compute_armor_stats(equipped_armor)["hp"])
 	var sb: Dictionary = compute_skill_bonuses()
 	return base_hp * float(sb["max_hp_mult"])
 
 
 func get_effective_max_shield() -> float:
 	var base_sh: float = float(get_active_rule_setting("max_shield", 110.0))
-	for slot: String in ["Helm", "Chest", "Boots"]:
-		var set_id: String = str(equipped_armor.get(slot, ""))
-		if Registry.ARMOR_SETS.has(set_id):
-			base_sh += float(Registry.ARMOR_SETS[set_id]["shield"])
+	base_sh += float(ArmorEngine.compute_armor_stats(equipped_armor)["shield"])
 	var tp: Dictionary = compute_trophy_perks()
 	return base_sh * float(tp["max_shield_mult"])
 

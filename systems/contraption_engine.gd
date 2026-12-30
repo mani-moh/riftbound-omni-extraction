@@ -3,6 +3,15 @@ extends RefCounted
 ## Modular Ground & Aerial Contraption physics spec aggregator and kinematic solver.
 
 
+static func recall_refund(paid: Dictionary) -> Dictionary:
+	var refund := {}
+	for material: String in paid:
+		var qty := floori(int(paid[material]) * 0.5)
+		if qty > 0:
+			refund[material] = qty
+	return refund
+
+
 static func compute_rig_specs(parts: Array) -> Dictionary:
 	var total_mass: float = 0.0
 	var total_hp: float = 0.0

@@ -56,7 +56,6 @@ static func compute_effective_stats(context: Dictionary = {}) -> Dictionary:
 	var arm_reload_mult: float = maxf(0.25, float(armor_stats.get("reload_mult", 1.0)))
 	stats["reload_speed_mult"] = float(stats["reload_speed_mult"]) * (1.0 / arm_reload_mult)
 	stats["extract_speed_mult"] = float(stats["extract_speed_mult"]) * (1.0 + float(armor_stats.get("extract_bonus", 0.0)))
-	stats["max_weight_bonus"] = float(stats["max_weight_bonus"]) + float(armor_stats.get("bag_slots", 0))
 
 	# 2. Skill track bonuses
 	var sb: Dictionary = GameState.compute_skill_bonuses()

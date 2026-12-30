@@ -174,8 +174,9 @@ func _on_stamp_blueprint(bp: Dictionary) -> void:
 	if is_instance_valid(current_world):
 		if bool(bp.get("is_vehicle", false)) and current_world.has_method("spawn_contraption_from_blueprint"):
 			var ppos: Vector3 = current_world.player.global_position if is_instance_valid(current_world.player) else Vector3.ZERO
-			current_world.call("spawn_contraption_from_blueprint", bp, ppos + Vector3(4.0, 1.0, 0.0))
-			EventBus.notification_pushed.emit("Spawned %s!" % str(bp.get("name", "Rig")), "#38bdf8")
+			var rig: Node3D = current_world.call("spawn_contraption_from_blueprint", bp, ppos + Vector3(4.0, 1.0, 0.0))
+			if is_instance_valid(rig):
+				EventBus.notification_pushed.emit("Deployed %s" % str(bp.get("name", "Rig")), "#38bdf8")
 		elif current_world.has_method("stamp_blueprint"):
 			current_world.call("stamp_blueprint", bp)
 

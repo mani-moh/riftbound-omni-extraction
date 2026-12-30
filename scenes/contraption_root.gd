@@ -20,6 +20,7 @@ var hp: float = 400.0
 var max_hp: float = 400.0
 var chassis_theme: String = "Concrete"
 var cargo_storage: Dictionary = {} # item_name -> qty
+var paid_materials: Dictionary = {} # Empty for Citadel test drives.
 
 var _cannon_cd: float = 0.0
 var _drill_cd: float = 0.0

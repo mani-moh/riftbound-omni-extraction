@@ -20,7 +20,7 @@ static func compute_armor_stats(equipped: Dictionary) -> Dictionary:
 		var s: Dictionary = Registry.ARMOR_SETS[set_id]
 		hp += float(s["hp"]) / 3.0
 		shield += float(s["shield"]) / 3.0
-		bag_slots += int(ceil(float(s["bag_slots"]) / 3.0))
+		bag_slots += int(s["bag_slots"])
 		kinetic_resist += float(s["kinetic_resist"]) / 3.0
 		hazard_resist += float(s["hazard_resist"]) / 3.0
 		speed_bonus += float(s["speed_bonus"]) / 3.0
@@ -56,7 +56,7 @@ static func compute_armor_stats(equipped: Dictionary) -> Dictionary:
 	return {
 		"hp": hp,
 		"shield": shield,
-		"bag_slots": bag_slots,
+		"bag_slots": floori(bag_slots / 3.0),
 		"kinetic_resist": clampf(kinetic_resist, 0.0, 0.65),
 		"hazard_resist": clampf(hazard_resist, 0.0, 0.75),
 		"speed_bonus": speed_bonus,
