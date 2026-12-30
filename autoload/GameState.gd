@@ -1,0 +1,2359 @@
+extends Node
+## Single source of truth for Riftbound: Omni-Extraction player progression, inventory, stations, and raid state.
+
+var schema_version: int = 2
+
+# Core progression
+var credits: int = 650
+var essence: int = 120
+var xp: int = 0
+var level: int = 1
+var skill_xp: Dictionary = {
+	"Combat": 0, "Survival": 0, "Crafting": 0,
+	"Engineering": 0, "Tech": 0, "Exploration": 0,
+}
+var faction_rep: Dictionary = {
+	"vanguard": 0, "synth_guild": 0, "wildkeepers": 0,
+	"black_market": 0, "chrono_order": 0,
+}
+
+# Tiers
+var backpack_level: int = 1
+var safe_pocket_level: int = 1
+var stash_level: int = 1
+var queue_speed_level: int = 1
+var hydroponics_level: int = 1
+var multitool_tier: int = 1
+
+var session: RaidSession = RaidSession.new()
+
+# Unlocks & Loadout
+var unlocked_weapons: Array[String] = ["ar_vanguard", "tool_chrono"]
+var discovered_weapons: Array[String] = ["ar_vanguard", "tool_chrono"]
+var hotbar_weapons: Array[String] = ["ar_vanguard", "tool_chrono", "", "", "", "", "", "", ""]
+var active_hotbar_slot: int = 0
+
+var unlocked_attachments: Array[String] = ["holo_sight"]
+var weapon_attachments: Dictionary = {} # weapon_id -> {Optic, Barrel, Mag, Ammo}
+var weapon_durability: Dictionary = {"ar_vanguard": 120.0, "tool_chrono": 150.0}
+var weapon_temper: Dictionary = {} # weapon_id -> int (0..5)
+var weapon_infusions: Dictionary = {} # weapon_id -> {name: String, level: int}
+
+var unlocked_abilities: Array[String] = ["phase_blink", "void_vortex", "recon_pulse", "orbital_rail"]
+var equipped_abilities: Dictionary = {
+	"Movement": "phase_blink",
+	"Tactical": "void_vortex",
+	"Utility": "recon_pulse",
+	"Ultimate": "orbital_rail",
+}
+
+var unlocked_companions: Array[String] = ["none", "robo_dog"]
+var equipped_companion: String = "robo_dog"
+
+var unlocked_armor: Dictionary = {"scavenger_Helm": true, "scavenger_Chest": true, "scavenger_Boots": true}
+var discovered_armor: Dictionary = {"scavenger_Helm": true, "scavenger_Chest": true, "scavenger_Boots": true}
+var equipped_armor: Dictionary = {"Helm": "scavenger", "Chest": "scavenger", "Boots": "scavenger"}
+var armor_durability: Dictionary = {"Helm": 100.0, "Chest": 100.0, "Boots": 100.0}
+
+# Inventories: item_name -> qty
+var stash: Dictionary = {
+	"Wood": 14, "Stone": 12, "Coal": 8, "Copper": 8, "Iron": 10,
+	"Sulfur": 4, "Silicon": 4, "Quartz": 4, "Field Medkit": 3, "Nano-Shield Cell": 2,
+	"Bandage Roll": 4, "Ammo Crate": 2,
+}
+var tactical_rig: Dictionary = {"Field Medkit": 1, "Bandage Roll": 2, "Nano-Shield Cell": 1}
+var raid_bag: Dictionary = {}
+var safe_pocket: Dictionary = {}
+var material_pouch: Dictionary = {}
+var raid_fir_items: Dictionary = {} # item_name -> FiR qty acquired during active raid
+var stash_fir_items: Dictionary = {} # item_name -> FiR qty banked in Citadel stash
+var packed_stash_fir: Dictionary = {} # item_name -> stash FiR qty packed at HOME (restored if unpacked pre-launch, cleared on deploy)
+var raid_ammo_reserve: Dictionary = {"Kinetic": 150, "Energy": 120, "Shells": 40, "Heavy": 30}
+var potions_owned: Dictionary = {"Antidote Vial": 1, "Thermal Tonic": 1}
+var meals_owned: Dictionary = {"Rift Stew": 2}
+var drones_owned: Dictionary = {"mk1_quarry": 1}
+var gadgets_owned: Dictionary = {"vault_bypass_keycard": 1}
+
+# Station Queues
+var furnace_queue: Array[Dictionary] = []
+var furnace_fuel_remaining: float = 0.0
+var furnace_fuel_speed: float = 1.0
+var furnace_high_temp: bool = false
+var brewing_queue: Array[Dictionary] = []
+var enchanting_offers: Array[Dictionary] = []
+
+# Contracts, Trophies, Lore, Blueprints & Citadel Builds
+var contract_progress: Dictionary = {} # contract_id -> int
+var completed_contracts: Array[String] = []
+var earned_trophies: Array[String] = []
+var unlocked_lore: Array[String] = []
+var custom_blueprints: Array[Dictionary] = []
+var citadel_builds: Array[Dictionary] = []
+var raids_completed: int = 0
+var bosses_defeated_count: int = 0
+
+# Live Raid Configuration & Transient State
+var in_raid: bool = false
+var selected_biome: String = "shattered_metropolis"
+var selected_difficulty: String = "Standard"
+var selected_raid_mode: String = "tactical_extraction"
+var selected_mutators: Array[String] = []
+var selected_trade_faction: String = "black_market"
+var gear_insured: bool = false
+var insurance_record: Dictionary = {} # {"active": bool, "weapons": Array, "armor_keys": Array, "armor_labels": Array, "premium_paid": int}
+var active_buffs: Dictionary = {} # buff_id -> remaining_seconds
+var current_weather: String = "Clear"
+var raid_has_vault_core: bool = false
+var raid_boss_defeated: bool = false
+var raid_kills: int = 0
+var raid_harvests: int = 0
+var raid_vaults_hacked: int = 0
+var raid_builds_placed: int = 0
+var vehicle_cargo_bonus_slots: int = 0
+
+# Settings Sliders (live-applied & saved)
+var settings: Dictionary = {
+	"fov": 72.0,
+	"move_speed": 8.5,
+	"jump_force": 9.2,
+	"max_health": 160.0,
+	"max_shield": 110.0,
+	"storm_duration": 280.0,
+	"extract_hold": 12.0,
+	"double_jump": true,
+	"perf_tier": "balanced",
+	"master_vol": 0.85,
+	"sfx_vol": 0.85,
+	"music_vol": 0.55,
+	"muted": false,
+	"show_touch_controls": false,
+}
+
+
+func get_active_weapon_id() -> String:
+	if active_hotbar_slot >= 0 and active_hotbar_slot < hotbar_weapons.size():
+		var wid: String = hotbar_weapons[active_hotbar_slot]
+		if not wid.is_empty():
+			return wid
+	return "ar_vanguard"
+
+
+func get_active_biome_id() -> String:
+	if session.is_active() or session.is_settling():
+		var mb: String = str(session.get_manifest_field("biome_id", ""))
+		if not mb.is_empty():
+			return mb
+	return selected_biome
+
+
+func get_active_difficulty() -> String:
+	if session.is_active() or session.is_settling():
+		var md: String = str(session.get_manifest_field("difficulty", ""))
+		if not md.is_empty():
+			return md
+	return selected_difficulty
+
+
+func get_active_raid_mode() -> String:
+	if session.is_active() or session.is_settling():
+		var mm: String = str(session.get_manifest_field("mode_id", ""))
+		if not mm.is_empty():
+			return mm
+	return selected_raid_mode
+
+
+func get_active_raid_mode_spec() -> Dictionary:
+	if session.is_active() or session.is_settling():
+		var ms: Variant = session.get_manifest_field("mode_spec", {})
+		if ms is Dictionary and not (ms as Dictionary).is_empty():
+			return (ms as Dictionary).duplicate(true)
+	return RaidDirector.get_raid_mode(selected_raid_mode)
+
+
+func get_active_mutators() -> Array[String]:
+	if session.is_active() or session.is_settling():
+		var m_arr: Variant = session.get_manifest_field("mutators", [])
+		if m_arr is Array:
+			var out: Array[String] = []
+			for mv: Variant in m_arr:
+				out.append(str(mv))
+			return out
+	return selected_mutators.duplicate()
+
+
+func get_active_rule_setting(key: String, default_val: Variant) -> Variant:
+	if session.is_active() or session.is_settling():
+		var r_dict: Variant = session.get_manifest_field("rule_settings", {})
+		if r_dict is Dictionary and (r_dict as Dictionary).has(key):
+			return (r_dict as Dictionary)[key]
+	return settings.get(key, default_val)
+
+
+func _get_effective_phase_for_access() -> int:
+	if in_raid and session.is_home():
+		return RaidSession.Phase.ACTIVE
+	if not in_raid and session.is_active():
+		return RaidSession.Phase.HOME
+	return session.phase
+
+
+func get_compartment_dict(comp_name: String) -> Dictionary:
+	match comp_name:
+		"stash": return stash
+		"tactical_rig": return tactical_rig
+		"raid_bag": return raid_bag
+		"safe_pocket": return safe_pocket
+		"material_pouch": return material_pouch
+		"potions_owned": return potions_owned
+		"meals_owned": return meals_owned
+		"gadgets_owned": return gadgets_owned
+		"drones_owned": return drones_owned
+		_: return {}
+
+
+func get_compartment_capacity(comp_name: String) -> int:
+	match comp_name:
+		"stash": return get_stash_capacity()
+		"tactical_rig": return get_tactical_rig_capacity()
+		"raid_bag": return get_backpack_capacity()
+		"safe_pocket": return get_safe_pocket_capacity()
+		"material_pouch": return get_material_pouch_capacity()
+		_: return 9999
+
+
+func get_legal_sources(action: String = "") -> Array[String]:
+	return RaidSession.resolve_legal_sources(_get_effective_phase_for_access(), action)
+
+
+func get_accessible_item_count(item_name: String, action: String = "") -> int:
+	var srcs: Array[String] = get_legal_sources(action)
+	var total: int = 0
+	for sname: String in srcs:
+		var d: Dictionary = get_compartment_dict(sname)
+		total += maxi(0, int(d.get(item_name, 0)))
+	return total
+
+
+func get_packed_item_count(item_name: String) -> int:
+	return (
+		maxi(0, int(tactical_rig.get(item_name, 0)))
+		+ maxi(0, int(raid_bag.get(item_name, 0)))
+		+ maxi(0, int(safe_pocket.get(item_name, 0)))
+		+ maxi(0, int(material_pouch.get(item_name, 0)))
+	)
+
+
+func get_total_item_count(item_name: String) -> int:
+	return get_accessible_item_count(item_name, "")
+
+
+func get_combined_inventory(action: String = "") -> Dictionary:
+	var combined: Dictionary = {}
+	var srcs: Array[String] = get_legal_sources(action)
+	for sname: String in srcs:
+		var bag: Dictionary = get_compartment_dict(sname)
+		for k: Variant in bag.keys():
+			var ks: String = str(k)
+			var q: int = int(bag[k])
+			if q > 0:
+				combined[ks] = int(combined.get(ks, 0)) + q
+	return combined
+
+
+func get_backpack_capacity() -> int:
+	var idx: int = clampi(backpack_level - 1, 0, Registry.BACKPACK_TIERS.size() - 1)
+	var base_slots: int = int(Registry.BACKPACK_TIERS[idx]["slots"])
+	var cargo_slots: int = vehicle_cargo_bonus_slots if in_raid else 0
+	return base_slots + get_armor_bag_bonus() + cargo_slots
+
+
+func get_tactical_rig_capacity() -> int:
+	var upgraded_vest: bool = (
+		str(equipped_armor.get("Chest", "scavenger")) != "scavenger"
+		or str(equipped_armor.get("Helm", "scavenger")) != "scavenger"
+	)
+	return 4 + (2 if upgraded_vest else 0)
+
+
+func get_material_pouch_capacity() -> int:
+	return 8 + ((backpack_level - 1) + (multitool_tier - 1)) * 4
+
+
+func get_safe_pocket_capacity() -> int:
+	var idx: int = clampi(safe_pocket_level - 1, 0, Registry.SAFE_POCKET_TIERS.size() - 1)
+	return int(Registry.SAFE_POCKET_TIERS[idx]["slots"])
+
+
+func get_stash_capacity() -> int:
+	var idx: int = clampi(stash_level - 1, 0, Registry.STASH_TIERS.size() - 1)
+	return int(Registry.STASH_TIERS[idx]["slots"])
+
+
+func get_max_carry_weight() -> float:
+	var eff: Dictionary = GameplayHooks.compute_effective_stats({"actor": "player", "action": "weight"})
+	return 32.0 + float(backpack_level - 1) * 6.0 + float(eff.get("max_weight_bonus", 0.0))
+
+
+func get_carry_weight_info() -> Dictionary:
+	return InventoryEngine.compute_carry_weight(raid_bag, tactical_rig, material_pouch, get_max_carry_weight())
+
+
+func is_raw_material(item_name: String) -> bool:
+	return Registry.MATERIALS.has(item_name)
+
+
+func is_potion_item(item_name: String) -> bool:
+	var base_n: String = item_name.replace("Concentrated ", "")
+	for p: Dictionary in Registry.POTIONS:
+		if str(p.get("name", "")) == base_n:
+			return true
+	return false
+
+
+func is_meal_item(item_name: String) -> bool:
+	for m: Dictionary in Registry.MEALS:
+		if str(m.get("name", "")) == item_name:
+			return true
+	return false
+
+
+func get_gadget_id_for_display_name(item_name: String) -> String:
+	if item_name == "Vault Keycard" or item_name == "Vault Bypass Keycard":
+		return "vault_bypass_keycard"
+	for g: Dictionary in Registry.TECH_GADGETS:
+		if str(g.get("name", "")) == item_name or str(g.get("id", "")) == item_name:
+			return str(g["id"])
+	return ""
+
+
+func get_gadget_display_name(gadget_id: String) -> String:
+	var canon: String = normalize_gadget_id(gadget_id)
+	for g: Dictionary in Registry.TECH_GADGETS:
+		if str(g.get("id", "")) == canon:
+			return str(g["name"])
+	return canon
+
+
+func get_drone_id_for_display_name(item_name: String) -> String:
+	for did: String in Registry.COLLECTOR_DRONES.keys():
+		var d: Dictionary = Registry.COLLECTOR_DRONES[did]
+		if str(d.get("name", "")) == item_name or did == item_name:
+			return did
+	return ""
+
+
+func get_drone_display_name(drone_id: String) -> String:
+	if Registry.COLLECTOR_DRONES.has(drone_id):
+		return str(Registry.COLLECTOR_DRONES[drone_id].get("name", drone_id))
+	return drone_id
+
+
+func resolve_supply_meta(item_key: String, hint_store: String = "") -> Dictionary:
+	# Determines exact home store, canonical home key, carried display key, and legal field compartment
+	if hint_store == "potions_owned" or is_potion_item(item_key):
+		return {
+			"home_store": "potions_owned",
+			"home_key": item_key,
+			"carried_key": item_key,
+			"preferred_comp": "tactical_rig",
+			"fallback_comp": "raid_bag",
+		}
+	if hint_store == "meals_owned" or is_meal_item(item_key):
+		return {
+			"home_store": "meals_owned",
+			"home_key": item_key,
+			"carried_key": item_key,
+			"preferred_comp": "tactical_rig",
+			"fallback_comp": "raid_bag",
+		}
+	var did: String = get_drone_id_for_display_name(item_key)
+	if hint_store == "drones_owned" or not did.is_empty():
+		var canon_d: String = did if not did.is_empty() else item_key
+		return {
+			"home_store": "drones_owned",
+			"home_key": canon_d,
+			"carried_key": get_drone_display_name(canon_d),
+			"preferred_comp": "raid_bag",
+			"fallback_comp": "",
+		}
+	var gid: String = get_gadget_id_for_display_name(item_key)
+	if hint_store == "gadgets_owned" or not gid.is_empty():
+		var canon_g: String = normalize_gadget_id(gid if not gid.is_empty() else item_key)
+		return {
+			"home_store": "gadgets_owned",
+			"home_key": canon_g,
+			"carried_key": get_gadget_display_name(canon_g),
+			"preferred_comp": "tactical_rig",
+			"fallback_comp": "raid_bag",
+		}
+	if is_raw_material(item_key):
+		return {
+			"home_store": "stash",
+			"home_key": item_key,
+			"carried_key": item_key,
+			"preferred_comp": "material_pouch",
+			"fallback_comp": "",
+		}
+	if is_rig_consumable(item_key):
+		return {
+			"home_store": "stash",
+			"home_key": item_key,
+			"carried_key": item_key,
+			"preferred_comp": "tactical_rig",
+			"fallback_comp": "raid_bag",
+		}
+	return {
+		"home_store": "stash",
+		"home_key": item_key,
+		"carried_key": item_key,
+		"preferred_comp": "raid_bag",
+		"fallback_comp": "",
+	}
+
+
+func is_rig_consumable(item_name: String) -> bool:
+	if item_name in [
+		"Bandage Roll", "Field Medkit", "Nano-Shield Cell", "Ammo Crate",
+		"Scrap Ammo Pack", "Combat Stim", "Thermal Tonic", "Vault Keycard",
+		"Vault Bypass Keycard", "Tactical Signal Flare", "Portable EMP Mine",
+		"Flare Beacon", "Cryo Grenade Pack",
+	]:
+		return true
+	if is_potion_item(item_name) or is_meal_item(item_name):
+		return true
+	if not get_gadget_id_for_display_name(item_name).is_empty():
+		return true
+	var meta: Dictionary = LootEngine.get_item_meta(item_name)
+	if not meta.is_empty():
+		var cat: String = str(meta.get("category", ""))
+		if cat == "consumable" or meta.has("gadget_id"):
+			return true
+	return false
+
+
+func mark_item_fir(item_name: String, qty: int = 1) -> void:
+	if qty <= 0:
+		return
+	raid_fir_items[item_name] = int(raid_fir_items.get(item_name, 0)) + qty
+
+
+func is_item_fir(item_name: String) -> bool:
+	return int(raid_fir_items.get(item_name, 0)) > 0
+
+
+func get_fir_count(item_name: String) -> int:
+	return int(raid_fir_items.get(item_name, 0))
+
+
+func get_ammo_class_for_weapon(weapon_id: String) -> String:
+	var w: Dictionary = Registry.get_weapon(weapon_id)
+	if bool(w.get("is_melee", false)) or weapon_id == "tool_chrono":
+		return ""
+	var cls: String = str(w.get("class", "Rifle"))
+	match cls:
+		"Shotgun":
+			return "Shells"
+		"Launcher", "Sniper":
+			return "Heavy"
+		"Energy", "Bow":
+			return "Energy"
+		_:
+			return "Kinetic"
+
+
+func replenish_raid_ammo(kinetic: int = 45, energy: int = 35, shells: int = 12, heavy: int = 8) -> void:
+	raid_ammo_reserve["Kinetic"] = int(raid_ammo_reserve.get("Kinetic", 0)) + kinetic
+	raid_ammo_reserve["Energy"] = int(raid_ammo_reserve.get("Energy", 0)) + energy
+	raid_ammo_reserve["Shells"] = int(raid_ammo_reserve.get("Shells", 0)) + shells
+	raid_ammo_reserve["Heavy"] = int(raid_ammo_reserve.get("Heavy", 0)) + heavy
+
+
+func unpack_ammo_crate(source_comp: String, item_key: String) -> Dictionary:
+	if not session.can_use_field_items() and not in_raid:
+		return {"ok": false, "error": "Ammo crates can only be unpacked during an active raid."}
+	if not (source_comp in ["tactical_rig", "raid_bag"]):
+		return {"ok": false, "error": "Move ammo crate to Tactical Rig or Backpack before unpacking."}
+	if not RaidSession.AMMO_CRATE_GRANTS.has(item_key):
+		return {"ok": false, "error": "Item is not an unpackable ammo crate."}
+	var bag: Dictionary = get_compartment_dict(source_comp)
+	var have: int = int(bag.get(item_key, 0))
+	if have <= 0:
+		return {"ok": false, "error": "No %s remaining in %s." % [item_key, source_comp]}
+	# Deduct BEFORE replenishing reserve
+	if have - 1 <= 0:
+		bag.erase(item_key)
+	else:
+		bag[item_key] = have - 1
+	_clamp_raid_fir_to_carried(item_key)
+	var grant: Dictionary = RaidSession.AMMO_CRATE_GRANTS[item_key]
+	replenish_raid_ammo(
+		int(grant["Kinetic"]),
+		int(grant["Energy"]),
+		int(grant["Shells"]),
+		int(grant["Heavy"])
+	)
+	EventBus.inventory_changed.emit()
+	return {"ok": true, "grant": grant.duplicate(true)}
+
+
+func get_average_armor_durability() -> float:
+	var total: float = 0.0
+	for slot: String in ["Helm", "Chest", "Boots"]:
+		total += clampf(float(armor_durability.get(slot, 100.0)), 0.0, 100.0)
+	return total / 3.0
+
+
+func get_armor_repair_cost() -> int:
+	var missing: float = 0.0
+	for slot: String in ["Helm", "Chest", "Boots"]:
+		missing += maxf(0.0, 100.0 - clampf(float(armor_durability.get(slot, 100.0)), 0.0, 100.0))
+	if missing <= 0.1:
+		return 0
+	return maxi(10, int(round(missing * 1.2)))
+
+
+func repair_all_armor() -> int:
+	var cost: int = get_armor_repair_cost()
+	if cost <= 0 or credits < cost:
+		return 0
+	credits -= cost
+	for slot: String in ["Helm", "Chest", "Boots"]:
+		armor_durability[slot] = 100.0
+	EventBus.inventory_changed.emit()
+	return cost
+
+
+func is_weapon_protected(weapon_id: String) -> bool:
+	if weapon_id.is_empty() or weapon_id == "ar_vanguard" or weapon_id == "tool_chrono":
+		return true
+	var inf: Dictionary = weapon_infusions.get(weapon_id, {})
+	if str(inf.get("name", "")) == "Soulbound":
+		return true
+	return false
+
+
+func is_gear_insured() -> bool:
+	return bool(insurance_record.get("active", false))
+
+
+func compute_risked_loadout() -> Dictionary:
+	var risked_weapons: Array[String] = []
+	var protected_weapons: Array[String] = []
+	var risked_armor: Array[String] = []
+	var risked_armor_keys: Array[String] = []
+	var risked_val: int = 0
+	for wid: String in hotbar_weapons:
+		if wid.is_empty():
+			continue
+		if is_weapon_protected(wid):
+			if not protected_weapons.has(wid):
+				protected_weapons.append(wid)
+		elif not risked_weapons.has(wid):
+			risked_weapons.append(wid)
+			risked_val += maxi(150, int(Registry.get_weapon(wid).get("cost", 250)))
+	for slot: String in ["Helm", "Chest", "Boots"]:
+		var sid: String = str(equipped_armor.get(slot, "scavenger"))
+		if sid != "scavenger" and Registry.ARMOR_SETS.has(sid):
+			risked_armor.append("%s %s" % [str(Registry.ARMOR_SETS[sid]["name"]), slot])
+			risked_armor_keys.append("%s_%s" % [sid, slot])
+			risked_val += int(Registry.ARMOR_SETS[sid].get("piece_cost", 200))
+	var rig_val: int = InventoryEngine.compute_bag_value(tactical_rig)
+	var has_eligible: bool = (not risked_weapons.is_empty()) or (not risked_armor_keys.is_empty())
+	var fperks: Dictionary = get_faction_trade_perks()
+	var disc: float = float(fperks.get("insurance_discount", 0.0))
+	var ins_cost: int = 0
+	if has_eligible:
+		var base_ins: float = float(maxi(Registry.GEAR_INSURANCE_COST, int(round(float(risked_val) * 0.12))))
+		ins_cost = maxi(40, int(round(base_ins * (1.0 - disc))))
+	return {
+		"weapons": risked_weapons,
+		"protected_weapons": protected_weapons,
+		"armor": risked_armor,
+		"armor_keys": risked_armor_keys,
+		"rig_value": rig_val,
+		"eligible_value": risked_val,
+		"total_value": risked_val + rig_val,
+		"has_eligible_gear": has_eligible,
+		"insurance_cost": ins_cost,
+		"insurance_discount_pct": int(round(disc * 100.0)),
+	}
+
+
+func purchase_insurance() -> Dictionary:
+	if not session.can_edit_home():
+		return {"ok": false, "error": "Insurance can only be purchased in the Citadel."}
+	if is_gear_insured():
+		return {"ok": false, "error": "Loadout is already insured."}
+	var risk: Dictionary = compute_risked_loadout()
+	if not bool(risk["has_eligible_gear"]):
+		return {"ok": false, "error": "No eligible non-starter gear to insure."}
+	var cost: int = int(risk["insurance_cost"])
+	if credits < cost:
+		return {"ok": false, "error": "Need %d cr to insure loadout." % cost}
+	var prev_credits: int = credits
+	var prev_rec: Dictionary = insurance_record.duplicate(true)
+	credits -= cost
+	insurance_record = {
+		"active": true,
+		"weapons": (risk["weapons"] as Array).duplicate(),
+		"armor_keys": (risk["armor_keys"] as Array).duplicate(),
+		"armor_labels": (risk["armor"] as Array).duplicate(),
+		"premium_paid": cost,
+	}
+	gear_insured = true
+	if has_node("/root/SaveManager"):
+		var saved: bool = SaveManager.save_game()
+		if not saved:
+			credits = prev_credits
+			insurance_record = prev_rec
+			gear_insured = bool(prev_rec.get("active", false))
+			return {"ok": false, "error": "Local save failed; insurance purchase rolled back."}
+	EventBus.inventory_changed.emit()
+	return {"ok": true, "premium_paid": cost}
+
+
+func cancel_insurance() -> Dictionary:
+	if not session.can_edit_home():
+		return {"ok": false, "error": "Insurance cannot be cancelled during a raid."}
+	if not is_gear_insured():
+		return {"ok": false, "error": "No active insurance policy."}
+	var refund: int = maxi(0, int(insurance_record.get("premium_paid", 0)))
+	var prev_credits: int = credits
+	var prev_rec: Dictionary = insurance_record.duplicate(true)
+	credits += refund
+	insurance_record = {}
+	gear_insured = false
+	if has_node("/root/SaveManager"):
+		var saved: bool = SaveManager.save_game()
+		if not saved:
+			credits = prev_credits
+			insurance_record = prev_rec
+			gear_insured = true
+			return {"ok": false, "error": "Local save failed; cancellation rolled back."}
+	EventBus.inventory_changed.emit()
+	return {"ok": true, "refund": refund}
+
+
+func equip_weapon_to_slot(weapon_id: String, slot_idx: int) -> Dictionary:
+	if not session.can_edit_home():
+		return {"ok": false, "error": "Equipment cannot be changed during a raid."}
+	if is_gear_insured():
+		return {"ok": false, "error": "Cancel active insurance before modifying loadout."}
+	if slot_idx < 0 or slot_idx >= hotbar_weapons.size():
+		return {"ok": false, "error": "Invalid hotbar slot."}
+	if not weapon_id.is_empty() and not unlocked_weapons.has(weapon_id):
+		return {"ok": false, "error": "Weapon not owned (replace lost weapon first)."}
+	var target_cur: String = hotbar_weapons[slot_idx]
+	# Never allow ar_vanguard or tool_chrono to disappear
+	var is_target_starter: bool = (target_cur == "ar_vanguard" or target_cur == "tool_chrono")
+	var prev_idx: int = -1
+	if not weapon_id.is_empty():
+		for i: int in range(hotbar_weapons.size()):
+			if hotbar_weapons[i] == weapon_id:
+				prev_idx = i
+				break
+	if is_target_starter and weapon_id != target_cur:
+		if prev_idx >= 0:
+			# Swap slots so starter is preserved
+			hotbar_weapons[prev_idx] = target_cur
+			hotbar_weapons[slot_idx] = weapon_id
+		else:
+			# Move starter to first empty slot
+			var free_i: int = -1
+			for i: int in range(hotbar_weapons.size()):
+				if hotbar_weapons[i].is_empty():
+					free_i = i
+					break
+			if free_i < 0:
+				return {"ok": false, "error": "Cannot overwrite starter %s without a free slot." % target_cur}
+			hotbar_weapons[free_i] = target_cur
+			hotbar_weapons[slot_idx] = weapon_id
+	else:
+		if prev_idx >= 0 and prev_idx != slot_idx:
+			hotbar_weapons[prev_idx] = ""
+		hotbar_weapons[slot_idx] = weapon_id
+	repair_loadout_invariants()
+	if not hotbar_weapons[slot_idx].is_empty():
+		active_hotbar_slot = slot_idx
+	EventBus.active_weapon_changed.emit(active_hotbar_slot, get_active_weapon_id())
+	EventBus.inventory_changed.emit()
+	return {"ok": true, "slot": slot_idx}
+
+
+func equip_newly_acquired_weapon(weapon_id: String) -> int:
+	if not unlocked_weapons.has(weapon_id):
+		return -1
+	if not discovered_weapons.has(weapon_id):
+		discovered_weapons.append(weapon_id)
+	for i: int in range(hotbar_weapons.size()):
+		if hotbar_weapons[i] == weapon_id:
+			return i
+	for i: int in range(hotbar_weapons.size()):
+		if hotbar_weapons[i].is_empty():
+			hotbar_weapons[i] = weapon_id
+			EventBus.active_weapon_changed.emit(active_hotbar_slot, get_active_weapon_id())
+			EventBus.inventory_changed.emit()
+			return i
+	return -1
+
+
+func clear_lost_weapon_state(weapon_id: String) -> void:
+	weapon_durability.erase(weapon_id)
+	weapon_temper.erase(weapon_id)
+	weapon_attachments.erase(weapon_id)
+	weapon_infusions.erase(weapon_id)
+
+
+func repair_loadout_invariants() -> void:
+	if not unlocked_weapons.has("ar_vanguard"):
+		unlocked_weapons.append("ar_vanguard")
+	if not unlocked_weapons.has("tool_chrono"):
+		unlocked_weapons.append("tool_chrono")
+	for wid: String in unlocked_weapons:
+		if not discovered_weapons.has(wid):
+			discovered_weapons.append(wid)
+	while hotbar_weapons.size() < 9:
+		hotbar_weapons.append("")
+	if hotbar_weapons.size() > 9:
+		hotbar_weapons.resize(9)
+	# Deduplicate and strip unowned weapons from hotbar
+	var seen: Dictionary = {}
+	for i: int in range(9):
+		var w: String = hotbar_weapons[i]
+		if w.is_empty():
+			continue
+		if not unlocked_weapons.has(w) or seen.has(w):
+			hotbar_weapons[i] = ""
+		else:
+			seen[w] = true
+	# Ensure starters exist on hotbar
+	for starter: String in ["ar_vanguard", "tool_chrono"]:
+		if not seen.has(starter):
+			var placed: bool = false
+			for i: int in range(9):
+				if hotbar_weapons[i].is_empty():
+					hotbar_weapons[i] = starter
+					seen[starter] = true
+					placed = true
+					break
+			if not placed:
+				var fallback_slot: int = 0 if starter == "ar_vanguard" else 1
+				hotbar_weapons[fallback_slot] = starter
+				seen[starter] = true
+	# Ensure active_hotbar_slot points to a valid non-empty weapon
+	if active_hotbar_slot < 0 or active_hotbar_slot >= 9 or hotbar_weapons[active_hotbar_slot].is_empty():
+		active_hotbar_slot = 0
+		for i: int in range(9):
+			if not hotbar_weapons[i].is_empty():
+				active_hotbar_slot = i
+				break
+	# Ensure starter armor is owned and equipped armor is valid
+	for aslot: String in ["Helm", "Chest", "Boots"]:
+		var skey: String = "scavenger_%s" % aslot
+		unlocked_armor[skey] = true
+		discovered_armor[skey] = true
+		var cur_set: String = str(equipped_armor.get(aslot, "scavenger"))
+		var cur_key: String = "%s_%s" % [cur_set, aslot]
+		if not Registry.ARMOR_SETS.has(cur_set) or not bool(unlocked_armor.get(cur_key, false)):
+			equipped_armor[aslot] = "scavenger"
+	for ak: Variant in unlocked_armor.keys():
+		if bool(unlocked_armor[ak]):
+			discovered_armor[str(ak)] = true
+	gear_insured = bool(insurance_record.get("active", false))
+
+
+func get_queue_speed_mult() -> float:
+	var idx: int = clampi(queue_speed_level - 1, 0, Registry.QUEUE_SPEED_TIERS.size() - 1)
+	return float(Registry.QUEUE_SPEED_TIERS[idx]["speed_mult"])
+
+
+func get_armor_bag_bonus() -> int:
+	var total: int = 0
+	for slot: String in ["Helm", "Chest", "Boots"]:
+		var set_id: String = str(equipped_armor.get(slot, ""))
+		if Registry.ARMOR_SETS.has(set_id):
+			total += int(Registry.ARMOR_SETS[set_id]["bag_slots"])
+	return total
+
+
+func has_mutator(mut_id: String) -> bool:
+	var muts: Array[String] = get_active_mutators()
+	if muts.has(mut_id):
+		return true
+	var canon: String = str(RaidSession.MUTATOR_ALIASES.get(mut_id, mut_id))
+	return muts.has(canon)
+
+
+func get_skill_level(skill_name: String) -> int:
+	var sxp: int = maxi(0, int(skill_xp.get(skill_name, 0)))
+	return mini(20, sxp / 150)
+
+
+func compute_skill_bonuses() -> Dictionary:
+	var combat_lv: int = get_skill_level("Combat")
+	var survival_lv: int = get_skill_level("Survival")
+	var crafting_lv: int = get_skill_level("Crafting")
+	var engineering_lv: int = get_skill_level("Engineering")
+	var tech_lv: int = get_skill_level("Tech")
+	var exploration_lv: int = get_skill_level("Exploration")
+	return {
+		"combat_level": combat_lv,
+		"survival_level": survival_lv,
+		"crafting_level": crafting_lv,
+		"engineering_level": engineering_lv,
+		"tech_level": tech_lv,
+		"exploration_level": exploration_lv,
+		"weapon_dmg_mult": 1.0 + 0.03 * float(combat_lv),
+		"max_hp_mult": 1.0 + 0.05 * float(survival_lv),
+		"stamina_regen_mult": 1.0 + 0.04 * float(survival_lv),
+		"bonus_yield_chance": minf(0.95, 0.05 * float(crafting_lv)),
+		"build_hp_mult": 1.0 + 0.06 * float(engineering_lv),
+		"turret_dmg_mult": 1.0 + 0.06 * float(engineering_lv),
+		"ability_cd_mult": maxf(0.40, 1.0 - 0.03 * float(tech_lv)),
+		"drone_battery_mult": 1.0 + 0.08 * float(tech_lv),
+		"move_speed_mult": 1.0 + 0.02 * float(exploration_lv),
+		"loot_value_mult": 1.0 + 0.05 * float(exploration_lv),
+	}
+
+
+func compute_trophy_perks() -> Dictionary:
+	var shield_pct: float = 0.0
+	var crit_pct: float = 0.0
+	var loot_pct: float = 0.0
+	var speed_pct: float = 0.0
+	var dmg_pct: float = 0.0
+	var xp_pct: float = 0.0
+	for b: Dictionary in Registry.BIOMES:
+		var trophy: Dictionary = b["boss"]["trophy"]
+		if earned_trophies.has(str(trophy["id"])):
+			var st: String = str(trophy["stat"])
+			var amt: float = float(trophy["amount"])
+			match st:
+				"shield_pct":
+					shield_pct += amt
+				"crit_pct":
+					crit_pct += amt
+				"loot_pct":
+					loot_pct += amt
+				"speed_pct":
+					speed_pct += amt
+				"dmg_pct":
+					dmg_pct += amt
+				"xp_pct":
+					xp_pct += amt
+				"loot_xp_pct":
+					loot_pct += amt
+					xp_pct += amt
+	return {
+		"max_shield_mult": 1.0 + shield_pct,
+		"crit_bonus": crit_pct,
+		"loot_value_mult": 1.0 + loot_pct,
+		"move_speed_mult": 1.0 + speed_pct,
+		"weapon_dmg_mult": 1.0 + dmg_pct,
+		"extract_xp_mult": 1.0 + xp_pct,
+	}
+
+
+func get_trophy_bonus(stat_key: String) -> float:
+	var perks: Dictionary = compute_trophy_perks()
+	match stat_key:
+		"shield_pct":
+			return float(perks["max_shield_mult"]) - 1.0
+		"crit_pct":
+			return float(perks["crit_bonus"])
+		"loot_pct":
+			return float(perks["loot_value_mult"]) - 1.0
+		"speed_pct":
+			return float(perks["move_speed_mult"]) - 1.0
+		"dmg_pct":
+			return float(perks["weapon_dmg_mult"]) - 1.0
+		"xp_pct":
+			return float(perks["extract_xp_mult"]) - 1.0
+		_:
+			return 0.0
+
+
+func get_effective_max_health() -> float:
+	var base_hp: float = float(get_active_rule_setting("max_health", 160.0))
+	for slot: String in ["Helm", "Chest", "Boots"]:
+		var set_id: String = str(equipped_armor.get(slot, ""))
+		if Registry.ARMOR_SETS.has(set_id):
+			base_hp += float(Registry.ARMOR_SETS[set_id]["hp"])
+	var sb: Dictionary = compute_skill_bonuses()
+	return base_hp * float(sb["max_hp_mult"])
+
+
+func get_effective_max_shield() -> float:
+	var base_sh: float = float(get_active_rule_setting("max_shield", 110.0))
+	for slot: String in ["Helm", "Chest", "Boots"]:
+		var set_id: String = str(equipped_armor.get(slot, ""))
+		if Registry.ARMOR_SETS.has(set_id):
+			base_sh += float(Registry.ARMOR_SETS[set_id]["shield"])
+	var tp: Dictionary = compute_trophy_perks()
+	return base_sh * float(tp["max_shield_mult"])
+
+
+func predict_field_route(item_name: String) -> String:
+	var meta: Dictionary = resolve_supply_meta(item_name)
+	var pref: String = str(meta.get("preferred_comp", "raid_bag"))
+	var fb: String = str(meta.get("fallback_comp", ""))
+	var pref_bag: Dictionary = get_compartment_dict(pref)
+	if pref_bag.has(item_name) or pref_bag.size() < get_compartment_capacity(pref):
+		return pref
+	if not fb.is_empty():
+		var fb_bag: Dictionary = get_compartment_dict(fb)
+		if fb_bag.has(item_name) or fb_bag.size() < get_compartment_capacity(fb):
+			return fb
+	return ""
+
+
+func add_item_to_active_storage(item_name: String, qty: int, mark_fir: bool = false, count_as_world_loot: bool = false) -> bool:
+	if qty <= 0 or item_name.is_empty():
+		return false
+	if _get_effective_phase_for_access() == RaidSession.Phase.ACTIVE:
+		var dest_comp: String = predict_field_route(item_name)
+		if dest_comp.is_empty():
+			return false
+		var dest_bag: Dictionary = get_compartment_dict(dest_comp)
+		dest_bag[item_name] = int(dest_bag.get(item_name, 0)) + qty
+		if mark_fir:
+			mark_item_fir(item_name, qty)
+			session.record_world_acquisition(item_name, qty)
+		elif count_as_world_loot:
+			session.record_world_acquisition(item_name, qty)
+		# NOTE: Sealed Ammo Crates & Scrap Ammo Packs never auto-replenish reserve on pickup!
+	else:
+		stash[item_name] = int(stash.get(item_name, 0)) + qty
+	EventBus.inventory_changed.emit()
+	return true
+
+
+func _clamp_raid_fir_to_carried(item_name: String) -> void:
+	if not raid_fir_items.has(item_name):
+		return
+	var carried_total: int = get_packed_item_count(item_name)
+	var cur_fir: int = int(raid_fir_items.get(item_name, 0))
+	if cur_fir > carried_total:
+		if carried_total <= 0:
+			raid_fir_items.erase(item_name)
+		else:
+			raid_fir_items[item_name] = carried_total
+
+
+func plan_material_consumption(mats: Dictionary, action: String = "") -> Dictionary:
+	var srcs: Array[String] = get_legal_sources(action)
+	var plan: Array[Dictionary] = []
+	var missing: Dictionary = {}
+	for k_v: Variant in mats.keys():
+		var k: String = str(k_v)
+		var need: int = int(mats[k_v])
+		if need < 0:
+			return {"ok": false, "plan": [], "missing": {k: need}, "error": "Negative material cost rejected."}
+		if need == 0:
+			continue
+		var rem: int = need
+		for sname: String in srcs:
+			if rem <= 0:
+				break
+			var bag: Dictionary = get_compartment_dict(sname)
+			var have: int = maxi(0, int(bag.get(k, 0)))
+			if have > 0:
+				var take: int = mini(have, rem)
+				plan.append({"source": sname, "item": k, "qty": take})
+				rem -= take
+		if rem > 0:
+			missing[k] = rem
+	return {
+		"ok": missing.is_empty(),
+		"plan": plan,
+		"missing": missing,
+		"error": "" if missing.is_empty() else "Insufficient materials.",
+	}
+
+
+func has_materials(mats: Dictionary, action: String = "") -> bool:
+	return bool(plan_material_consumption(mats, action).get("ok", false))
+
+
+func consume_materials(mats: Dictionary, action: String = "") -> bool:
+	var check: Dictionary = plan_material_consumption(mats, action)
+	if not bool(check.get("ok", false)):
+		return false
+	var plan: Array = check.get("plan", [])
+	for step_v: Variant in plan:
+		var step: Dictionary = step_v as Dictionary
+		var sname: String = str(step["source"])
+		var item_k: String = str(step["item"])
+		var take: int = int(step["qty"])
+		var bag: Dictionary = get_compartment_dict(sname)
+		var rem_have: int = int(bag.get(item_k, 0)) - take
+		if rem_have <= 0:
+			bag.erase(item_k)
+		else:
+			bag[item_k] = rem_have
+		if sname == "stash":
+			var sfir: int = int(stash_fir_items.get(item_k, 0))
+			if sfir > rem_have:
+				if rem_have <= 0:
+					stash_fir_items.erase(item_k)
+				else:
+					stash_fir_items[item_k] = rem_have
+		elif _get_effective_phase_for_access() == RaidSession.Phase.ACTIVE:
+			_clamp_raid_fir_to_carried(item_k)
+	EventBus.inventory_changed.emit()
+	return true
+
+
+func pack_item_from_home(source_store: String, item_key: String, qty: int, target_comp: String = "") -> Dictionary:
+	if not session.can_edit_home():
+		return {"ok": false, "error": "Packing is only available in the Citadel."}
+	if qty <= 0 or item_key.is_empty():
+		return {"ok": false, "error": "Invalid quantity."}
+	var src_dict: Dictionary = get_compartment_dict(source_store)
+	var have: int = int(src_dict.get(item_key, 0))
+	if have < qty:
+		return {"ok": false, "error": "Not enough stock in %s." % source_store}
+	var smeta: Dictionary = resolve_supply_meta(item_key, source_store)
+	var carried_key: String = str(smeta["carried_key"])
+	var dest_comp: String = target_comp
+	if dest_comp.is_empty():
+		var pref: String = str(smeta["preferred_comp"])
+		var fb: String = str(smeta["fallback_comp"])
+		var pref_d: Dictionary = get_compartment_dict(pref)
+		if pref_d.has(carried_key) or pref_d.size() < get_compartment_capacity(pref):
+			dest_comp = pref
+		elif not fb.is_empty():
+			var fb_d: Dictionary = get_compartment_dict(fb)
+			if fb_d.has(carried_key) or fb_d.size() < get_compartment_capacity(fb):
+				dest_comp = fb
+	if dest_comp.is_empty() or dest_comp == source_store:
+		return {"ok": false, "error": "Destination compartment is full."}
+	if not (dest_comp in ["tactical_rig", "raid_bag", "safe_pocket", "material_pouch"]):
+		return {"ok": false, "error": "Invalid destination compartment."}
+	var dest_dict: Dictionary = get_compartment_dict(dest_comp)
+	var cap: int = get_compartment_capacity(dest_comp)
+	if not dest_dict.has(carried_key) and dest_dict.size() >= cap:
+		return {"ok": false, "error": "%s is full (%d/%d)." % [dest_comp, dest_dict.size(), cap]}
+	# Deduct source & credit destination
+	var new_have: int = have - qty
+	if new_have <= 0:
+		src_dict.erase(item_key)
+	else:
+		src_dict[item_key] = new_have
+	dest_dict[carried_key] = int(dest_dict.get(carried_key, 0)) + qty
+	# Track FiR movement from stash so unpack before launch restores FiR
+	if source_store == "stash":
+		var sfir: int = int(stash_fir_items.get(item_key, 0))
+		if sfir > new_have:
+			var moved_fir: int = sfir - new_have
+			if new_have <= 0:
+				stash_fir_items.erase(item_key)
+			else:
+				stash_fir_items[item_key] = new_have
+			packed_stash_fir[carried_key] = int(packed_stash_fir.get(carried_key, 0)) + moved_fir
+	EventBus.inventory_changed.emit()
+	return {"ok": true, "dest": dest_comp, "carried_key": carried_key, "qty": qty}
+
+
+func unpack_item_to_home(source_comp: String, item_key: String, qty: int) -> Dictionary:
+	if not session.can_edit_home():
+		return {"ok": false, "error": "Unpacking to Citadel is only available at HOME."}
+	if qty <= 0 or item_key.is_empty():
+		return {"ok": false, "error": "Invalid quantity."}
+	if not (source_comp in ["tactical_rig", "raid_bag", "safe_pocket", "material_pouch"]):
+		return {"ok": false, "error": "Invalid source compartment."}
+	var src_dict: Dictionary = get_compartment_dict(source_comp)
+	var have: int = int(src_dict.get(item_key, 0))
+	if have < qty:
+		return {"ok": false, "error": "Not enough carried stock."}
+	var smeta: Dictionary = resolve_supply_meta(item_key)
+	var home_store: String = str(smeta["home_store"])
+	var home_key: String = str(smeta["home_key"])
+	var home_dict: Dictionary = get_compartment_dict(home_store)
+	if home_store == "stash":
+		var scap: int = get_stash_capacity()
+		if not home_dict.has(home_key) and home_dict.size() >= scap:
+			return {"ok": false, "error": "Citadel Stash is full (%d/%d)." % [home_dict.size(), scap]}
+	var new_have: int = have - qty
+	if new_have <= 0:
+		src_dict.erase(item_key)
+	else:
+		src_dict[item_key] = new_have
+	home_dict[home_key] = int(home_dict.get(home_key, 0)) + qty
+	# Restore FiR tag if this stack was packed from stash FiR before launch
+	if home_store == "stash" and int(packed_stash_fir.get(item_key, 0)) > 0:
+		var restore_fir: int = mini(qty, int(packed_stash_fir[item_key]))
+		packed_stash_fir[item_key] = int(packed_stash_fir[item_key]) - restore_fir
+		if int(packed_stash_fir[item_key]) <= 0:
+			packed_stash_fir.erase(item_key)
+		stash_fir_items[home_key] = int(stash_fir_items.get(home_key, 0)) + restore_fir
+	EventBus.inventory_changed.emit()
+	return {"ok": true, "home_store": home_store, "home_key": home_key, "qty": qty}
+
+
+func transfer_raid_item(from_comp: String, to_comp: String, item_key: String, qty: int) -> Dictionary:
+	if not session.can_use_field_items() and not in_raid:
+		return {"ok": false, "error": "Field transfers require an active raid."}
+	if from_comp == to_comp or qty <= 0 or item_key.is_empty():
+		return {"ok": false, "error": "Invalid transfer."}
+	var valid_comps: Array[String] = ["tactical_rig", "raid_bag", "safe_pocket", "material_pouch"]
+	if not (from_comp in valid_comps) or not (to_comp in valid_comps):
+		return {"ok": false, "error": "Invalid field compartment."}
+	var from_d: Dictionary = get_compartment_dict(from_comp)
+	var to_d: Dictionary = get_compartment_dict(to_comp)
+	var cap: int = get_compartment_capacity(to_comp)
+	if not InventoryEngine.transfer_item(from_d, to_d, item_key, qty, cap):
+		return {"ok": false, "error": "Destination %s is full or insufficient stock." % to_comp}
+	EventBus.inventory_changed.emit()
+	return {"ok": true, "from": from_comp, "to": to_comp, "qty": qty}
+
+
+func normalize_gadget_id(gadget_id: String) -> String:
+	match gadget_id:
+		"gadget_vault_keycard":
+			return "vault_bypass_keycard"
+		"gadget_signal_flare":
+			return "tactical_signal_flare"
+		"gadget_emp_mine":
+			return "portable_emp_mine"
+		_:
+			return gadget_id
+
+
+func _get_gadget_carried_keys(canon_id: String) -> Array[String]:
+	var dname: String = get_gadget_display_name(canon_id)
+	var keys: Array[String] = [dname]
+	if canon_id == "vault_bypass_keycard" and not keys.has("Vault Keycard"):
+		keys.append("Vault Keycard")
+	return keys
+
+
+func get_gadget_count(gadget_id: String) -> int:
+	var canon: String = normalize_gadget_id(gadget_id)
+	if _get_effective_phase_for_access() == RaidSession.Phase.ACTIVE:
+		var total_f: int = 0
+		var ckeys: Array[String] = _get_gadget_carried_keys(canon)
+		for bag: Dictionary in [tactical_rig, raid_bag]:
+			for ck: String in ckeys:
+				total_f += maxi(0, int(bag.get(ck, 0)))
+		return total_f
+	var total: int = int(gadgets_owned.get(canon, 0))
+	if canon != gadget_id:
+		total += int(gadgets_owned.get(gadget_id, 0))
+	return total
+
+
+func consume_gadget(gadget_id: String, qty: int = 1) -> bool:
+	if qty <= 0 or get_gadget_count(gadget_id) < qty:
+		return false
+	var canon: String = normalize_gadget_id(gadget_id)
+	var rem: int = qty
+	if _get_effective_phase_for_access() == RaidSession.Phase.ACTIVE:
+		var ckeys: Array[String] = _get_gadget_carried_keys(canon)
+		for bag: Dictionary in [tactical_rig, raid_bag]:
+			for ck: String in ckeys:
+				if rem <= 0:
+					break
+				var have: int = int(bag.get(ck, 0))
+				if have > 0:
+					var take: int = mini(have, rem)
+					var left: int = have - take
+					if left <= 0:
+						bag.erase(ck)
+					else:
+						bag[ck] = left
+					_clamp_raid_fir_to_carried(ck)
+					rem -= take
+		EventBus.inventory_changed.emit()
+		return rem == 0
+	for key: String in [canon, gadget_id]:
+		if rem <= 0:
+			break
+		var have: int = int(gadgets_owned.get(key, 0))
+		if have > 0:
+			var take: int = mini(have, rem)
+			var left: int = have - take
+			if left <= 0:
+				gadgets_owned.erase(key)
+			else:
+				gadgets_owned[key] = left
+			rem -= take
+	EventBus.inventory_changed.emit()
+	return rem == 0
+
+
+func get_available_potions() -> Dictionary:
+	if _get_effective_phase_for_access() == RaidSession.Phase.ACTIVE:
+		var out: Dictionary = {}
+		for bag: Dictionary in [tactical_rig, raid_bag]:
+			for k_v: Variant in bag.keys():
+				var ks: String = str(k_v)
+				var q: int = int(bag[k_v])
+				if q > 0 and is_potion_item(ks):
+					out[ks] = int(out.get(ks, 0)) + q
+		return out
+	var home_out: Dictionary = {}
+	for k_v: Variant in potions_owned.keys():
+		var q: int = int(potions_owned[k_v])
+		if q > 0:
+			home_out[str(k_v)] = q
+	return home_out
+
+
+func consume_potion(potion_key: String) -> Dictionary:
+	if potion_key.is_empty():
+		return {"ok": false}
+	var is_conc: bool = potion_key.begins_with("Concentrated ")
+	var base_name: String = potion_key.replace("Concentrated ", "")
+	var pspec: Dictionary = BrewingEngine.get_potion(base_name)
+	if pspec.is_empty():
+		return {"ok": false}
+	if _get_effective_phase_for_access() == RaidSession.Phase.ACTIVE:
+		# Exact carried form from rig then bag; NEVER fall through to potions_owned!
+		for src_name: String in ["tactical_rig", "raid_bag"]:
+			var bag: Dictionary = get_compartment_dict(src_name)
+			var have: int = int(bag.get(potion_key, 0))
+			if have > 0:
+				if have - 1 <= 0:
+					bag.erase(potion_key)
+				else:
+					bag[potion_key] = have - 1
+				_clamp_raid_fir_to_carried(potion_key)
+				EventBus.inventory_changed.emit()
+				return {"ok": true, "source": src_name, "key": potion_key, "concentrated": is_conc, "spec": pspec}
+		return {"ok": false}
+	var have_h: int = int(potions_owned.get(potion_key, 0))
+	if have_h <= 0:
+		return {"ok": false}
+	if have_h - 1 <= 0:
+		potions_owned.erase(potion_key)
+	else:
+		potions_owned[potion_key] = have_h - 1
+	EventBus.inventory_changed.emit()
+	return {"ok": true, "source": "potions_owned", "key": potion_key, "concentrated": is_conc, "spec": pspec}
+
+
+func get_available_drone_count(drone_id: String) -> int:
+	if _get_effective_phase_for_access() == RaidSession.Phase.ACTIVE:
+		var dname: String = get_drone_display_name(drone_id)
+		return maxi(0, int(raid_bag.get(dname, 0)))
+	return maxi(0, int(drones_owned.get(drone_id, 0)))
+
+
+func consume_drone(drone_id: String) -> bool:
+	if _get_effective_phase_for_access() == RaidSession.Phase.ACTIVE:
+		var dname: String = get_drone_display_name(drone_id)
+		var have: int = int(raid_bag.get(dname, 0))
+		if have <= 0:
+			return false
+		if have - 1 <= 0:
+			raid_bag.erase(dname)
+		else:
+			raid_bag[dname] = have - 1
+		_clamp_raid_fir_to_carried(dname)
+		EventBus.inventory_changed.emit()
+		return true
+	var have_h: int = int(drones_owned.get(drone_id, 0))
+	if have_h <= 0:
+		return false
+	if have_h - 1 <= 0:
+		drones_owned.erase(drone_id)
+	else:
+		drones_owned[drone_id] = have_h - 1
+	EventBus.inventory_changed.emit()
+	return true
+
+
+func get_soulbound_level() -> int:
+	var best_lv: int = 0
+	var active_wid: String = get_active_weapon_id()
+	var check_ids: Array[String] = [active_wid]
+	for hw: String in hotbar_weapons:
+		if not hw.is_empty() and not check_ids.has(hw):
+			check_ids.append(hw)
+	for wid: String in check_ids:
+		var inf: Dictionary = weapon_infusions.get(wid, {})
+		if str(inf.get("name", "")) == "Soulbound":
+			best_lv = maxi(best_lv, clampi(int(inf.get("level", 1)), 1, 3))
+	return best_lv
+
+
+func has_soulbound_protection() -> bool:
+	return get_soulbound_level() > 0
+
+
+func get_soulbound_xp_bonus() -> float:
+	var lv: int = get_soulbound_level()
+	if lv <= 0:
+		return 0.0
+	var vals: Array = Registry.INFUSIONS["Soulbound"]["values"]
+	return float(vals[clampi(lv - 1, 0, vals.size() - 1)])
+
+
+func is_npc_passive_active(npc_id: String) -> bool:
+	for npc: Dictionary in Registry.CITADEL_NPCS:
+		if str(npc.get("id", "")) == npc_id:
+			return true
+	return false
+
+
+func get_mystery_crate_cost() -> int:
+	var base_cost: float = float(Registry.MYSTERY_CRATE_COST)
+	if is_npc_passive_active("nyx"):
+		base_cost *= 0.85
+	var fperks: Dictionary = get_faction_trade_perks()
+	base_cost *= (1.0 - float(fperks.get("shop_discount", 0.0)))
+	return maxi(60, int(round(base_cost)))
+
+
+func get_faction_rank_index(faction_id: String) -> int:
+	var rep: int = int(faction_rep.get(faction_id, 0))
+	if rep >= 500:
+		return 4 # Exalted
+	elif rep >= 300:
+		return 3 # Revered
+	elif rep >= 150:
+		return 2 # Honored
+	elif rep >= 50:
+		return 1 # Friendly
+	return 0 # Initiate
+
+
+func get_highest_faction_rank_index() -> int:
+	var best: int = 0
+	for fid: String in faction_rep.keys():
+		best = maxi(best, get_faction_rank_index(fid))
+	return best
+
+
+func get_faction_trade_perks() -> Dictionary:
+	var vg_rank: int = get_faction_rank_index("vanguard")
+	var bm_rank: int = get_faction_rank_index("black_market")
+	var best_rank: int = get_highest_faction_rank_index()
+	var total_ranks: int = 0
+	for fid: String in faction_rep.keys():
+		total_ranks += get_faction_rank_index(fid)
+	var ins_disc: float = minf(0.35, float(vg_rank) * 0.07 + float(best_rank) * 0.02)
+	var sell_bonus: float = minf(0.45, float(bm_rank) * 0.08 + float(total_ranks) * 0.015)
+	var shop_disc: float = minf(0.25, float(best_rank) * 0.05)
+	return {
+		"insurance_discount": ins_disc,
+		"contraband_sell_bonus": sell_bonus,
+		"shop_discount": shop_disc,
+		"bonus_stock_unlocked": best_rank >= 1,
+		"elite_stock_unlocked": best_rank >= 2,
+		"highest_rank": best_rank,
+	}
+
+
+func quote_stash_sale(item_subset: Dictionary = {}, include_intel: bool = true) -> Dictionary:
+	var entries: Array[Dictionary] = []
+	var eff: Dictionary = GameplayHooks.compute_effective_stats({"actor": "player", "action": "trade"})
+	var val_mult: float = float(eff.get("contraband_value_mult", 1.0))
+	var keys: Array = item_subset.keys() if not item_subset.is_empty() else stash.keys()
+	keys.sort()
+	var total_items: int = 0
+	var total_credits: int = 0
+	var total_fir_bonus: int = 0
+	var total_rep: int = 0
+	for k: Variant in keys:
+		var item_name: String = str(k)
+		var have: int = maxi(0, int(stash.get(item_name, 0)))
+		if have <= 0:
+			continue
+		var qty: int = mini(have, maxi(0, int(item_subset[k]))) if not item_subset.is_empty() else have
+		if qty <= 0:
+			continue
+		var meta: Dictionary = LootEngine.get_item_meta(item_name)
+		var cat: String = str(meta.get("category", ""))
+		if cat != "contraband" and (not include_intel or cat != "intel"):
+			continue
+		var base_val: int = int(meta.get("base_value", 100))
+		var stash_fir: int = clampi(int(stash_fir_items.get(item_name, 0)), 0, have)
+		var fir_qty: int = mini(qty, stash_fir)
+		var non_fir_qty: int = qty - fir_qty
+		var unit_base: float = float(base_val) * val_mult
+		var unit_fir: float = unit_base * 1.35
+		var total_price: int = int(round(unit_base * float(non_fir_qty) + unit_fir * float(fir_qty)))
+		var fir_bonus_cr: int = int(round((unit_fir - unit_base) * float(fir_qty)))
+		var base_rep_unit: float = 28.0 if item_name == "Enemy Dogtag" else maxf(10.0, float(base_val) * 0.14)
+		var rep_v: int = maxi(qty * 8, int(round(base_rep_unit * float(non_fir_qty) + base_rep_unit * 1.35 * float(fir_qty))))
+		total_items += qty
+		total_credits += total_price
+		total_fir_bonus += fir_bonus_cr
+		total_rep += rep_v
+		entries.append({
+			"name": item_name,
+			"qty": qty,
+			"fir_qty": fir_qty,
+			"category": cat,
+			"rarity": str(meta.get("rarity", "Uncommon")),
+			"base_value": base_val,
+			"unit_sell_price": int(round(unit_fir if fir_qty > 0 else unit_base)),
+			"total_sell_price": total_price,
+			"fir_bonus_cr": fir_bonus_cr,
+			"rep_value": rep_v,
+		})
+	return {
+		"entries": entries,
+		"items_count": total_items,
+		"total_credits": total_credits,
+		"total_fir_bonus": total_fir_bonus,
+		"total_rep": total_rep,
+		"val_mult": val_mult,
+	}
+
+
+func get_stash_contraband_and_intel() -> Array[Dictionary]:
+	var q: Dictionary = quote_stash_sale({}, true)
+	var out: Array[Dictionary] = []
+	for e: Variant in q.get("entries", []):
+		if e is Dictionary:
+			out.append(e as Dictionary)
+	return out
+
+
+func commit_stash_sale(item_subset: Dictionary = {}, expected_total: int = -1, include_intel: bool = true) -> Dictionary:
+	if not (session.is_home() or session.is_debrief()):
+		return {"ok": false, "stale": false, "items_sold": 0, "credits_earned": 0, "fir_bonus": 0, "error": "Sales unavailable during an active raid."}
+	var quote: Dictionary = quote_stash_sale(item_subset, include_intel)
+	var total_cr: int = int(quote["total_credits"])
+	var total_items: int = int(quote["items_count"])
+	if total_items <= 0:
+		return {"ok": false, "stale": true, "items_sold": 0, "credits_earned": 0, "fir_bonus": 0, "new_quote": quote}
+	if expected_total >= 0 and total_cr != expected_total:
+		return {"ok": false, "stale": true, "items_sold": 0, "credits_earned": 0, "fir_bonus": 0, "new_quote": quote}
+	var sold_items: int = 0
+	var sold_fir: int = int(quote["total_fir_bonus"])
+	for e_v: Variant in quote.get("entries", []):
+		var e: Dictionary = e_v as Dictionary
+		var iname: String = str(e["name"])
+		var qty: int = int(e["qty"])
+		var fir_q: int = int(e["fir_qty"])
+		var have: int = int(stash.get(iname, 0))
+		var left: int = have - qty
+		if left <= 0:
+			stash.erase(iname)
+		else:
+			stash[iname] = left
+		var cur_fir: int = int(stash_fir_items.get(iname, 0))
+		var left_fir: int = mini(left, maxi(0, cur_fir - fir_q))
+		if left_fir <= 0:
+			stash_fir_items.erase(iname)
+		else:
+			stash_fir_items[iname] = left_fir
+		sold_items += qty
+	credits += total_cr
+	EventBus.inventory_changed.emit()
+	return {"ok": true, "stale": false, "items_sold": sold_items, "credits_earned": total_cr, "fir_bonus": sold_fir}
+
+
+func sell_all_contraband() -> Dictionary:
+	return commit_stash_sale({}, -1, true)
+
+
+func donate_contraband_to_faction(faction_id: String) -> Dictionary:
+	if not session.can_edit_home():
+		return {"items_donated": 0, "rep_gained": 0, "new_rep": int(faction_rep.get(faction_id, 0)), "new_rank": ProgressionEngine.get_faction_rank(int(faction_rep.get(faction_id, 0))), "rank_up": false}
+	if not faction_rep.has(faction_id):
+		faction_id = "black_market"
+	var entries: Array[Dictionary] = get_stash_contraband_and_intel()
+	if entries.is_empty():
+		return {"items_donated": 0, "rep_gained": 0, "new_rep": int(faction_rep[faction_id]), "new_rank": ProgressionEngine.get_faction_rank(int(faction_rep[faction_id])), "rank_up": false}
+	var old_rank: int = get_faction_rank_index(faction_id)
+	var total_donated: int = 0
+	var total_rep: int = 0
+	for e: Dictionary in entries:
+		var iname: String = str(e["name"])
+		var qty: int = int(e["qty"])
+		total_donated += qty
+		total_rep += int(e["rep_value"])
+		stash.erase(iname)
+		stash_fir_items.erase(iname)
+	faction_rep[faction_id] = int(faction_rep.get(faction_id, 0)) + total_rep
+	var new_rep: int = int(faction_rep[faction_id])
+	var new_rank_idx: int = get_faction_rank_index(faction_id)
+	var new_rank: String = ProgressionEngine.get_faction_rank(new_rep)
+	EventBus.inventory_changed.emit()
+	return {
+		"items_donated": total_donated,
+		"rep_gained": total_rep,
+		"new_rep": new_rep,
+		"new_rank": new_rank,
+		"rank_up": new_rank_idx > old_rank,
+	}
+
+
+func grant_extraction_npc_yields() -> Array[String]:
+	var notes: Array[String] = []
+	if is_npc_passive_active("kora") and not Registry.MEALS.is_empty():
+		var meal: Dictionary = Registry.MEALS[randi() % Registry.MEALS.size()]
+		var mname: String = str(meal["name"])
+		meals_owned[mname] = int(meals_owned.get(mname, 0)) + 1
+		notes.append("Kora (Chef): +1 %s" % mname)
+	if is_npc_passive_active("mirel"):
+		if randi() % 2 == 0 and not Registry.POTIONS.is_empty():
+			var pot: Dictionary = Registry.POTIONS[randi() % Registry.POTIONS.size()]
+			var pname: String = str(pot["name"])
+			potions_owned[pname] = int(potions_owned.get(pname, 0)) + 1
+			notes.append("Mirel (Alchemist): +1 %s" % pname)
+		else:
+			stash["Field Medkit"] = int(stash.get("Field Medkit", 0)) + 1
+			notes.append("Mirel (Alchemist): +1 Field Medkit")
+	if is_npc_passive_active("sora"):
+		stash["Wood"] = int(stash.get("Wood", 0)) + 2
+		stash["Sulfur"] = int(stash.get("Sulfur", 0)) + 2
+		notes.append("Sora (Botanist): +2 Wood & +2 Hydroponic Herbs")
+	if not notes.is_empty():
+		EventBus.inventory_changed.emit()
+	return notes
+
+
+func add_xp(amount: int, skill_name: String = "Combat") -> int:
+	if amount <= 0:
+		return 0
+	var tp: Dictionary = compute_trophy_perks()
+	var xp_mult: float = float(tp["extract_xp_mult"]) + get_soulbound_xp_bonus()
+	var gained: int = maxi(1, int(round(float(amount) * xp_mult)))
+	xp += gained
+	if skill_xp.has(skill_name):
+		var old_lv: int = get_skill_level(skill_name)
+		skill_xp[skill_name] = int(skill_xp[skill_name]) + gained
+		var new_lv: int = get_skill_level(skill_name)
+		if new_lv > old_lv:
+			EventBus.settings_changed.emit()
+			EventBus.notification_pushed.emit("%s Skill Lv.%d!" % [skill_name, new_lv], "#38bdf8")
+	var needed: int = level * 250
+	while xp >= needed:
+		xp -= needed
+		level += 1
+		credits += 100
+		essence += 25
+		needed = level * 250
+		EventBus.notification_pushed.emit("LEVEL UP! Level %d (+100 cr, +25 Essence)" % level, "#fbbf24")
+	return gained
+
+
+func record_contract_event(event_type: String, amount: int = 1) -> Dictionary:
+	var completed_now: Array[Dictionary] = []
+	for c: Dictionary in Registry.CONTRACTS:
+		var cid: String = str(c["id"])
+		if completed_contracts.has(cid):
+			continue
+		if str(c["type"]) != event_type:
+			continue
+		var cur: int = int(contract_progress.get(cid, 0)) + amount
+		var tgt: int = int(c["target"])
+		contract_progress[cid] = mini(cur, tgt)
+		var done: bool = cur >= tgt
+		if done:
+			completed_contracts.append(cid)
+			var c_cr: int = int(c["credits"])
+			credits += c_cr
+			add_xp(int(c["xp"]), "Exploration")
+			var fac: String = str(c["faction"])
+			faction_rep[fac] = int(faction_rep.get(fac, 0)) + int(c["rep"])
+			completed_now.append({"id": cid, "name": str(c["name"]), "credits": c_cr})
+			EventBus.notification_pushed.emit("Contract Complete: %s (+%d cr)" % [str(c["name"]), c_cr], "#4ade80")
+		EventBus.contract_updated.emit(cid, mini(cur, tgt), tgt, done)
+	return {"completed": completed_now}
+
+
+func reset_raid_transient_state() -> void:
+	# Resets ONLY per-run transient buffs, counters, ammo reserve, weather & vehicle bonuses.
+	# NEVER clears prepared/carried field compartments (tactical_rig, raid_bag, safe_pocket, material_pouch)
+	# and NEVER converts Ammo Crates implicitly!
+	active_buffs.clear()
+	raid_fir_items.clear()
+	raid_ammo_reserve = {"Kinetic": 150, "Energy": 120, "Shells": 40, "Heavy": 30}
+	raid_has_vault_core = false
+	raid_boss_defeated = false
+	raid_kills = 0
+	raid_harvests = 0
+	raid_vaults_hacked = 0
+	raid_builds_placed = 0
+	vehicle_cargo_bonus_slots = 0
+	current_weather = "Clear"
+
+
+func build_departure_manifest(validated_cfg: Dictionary) -> Dictionary:
+	repair_loadout_invariants()
+	var rule_snap: Dictionary = {}
+	for rk: String in RaidSession.RULE_SETTING_KEYS:
+		if settings.has(rk):
+			rule_snap[rk] = settings[rk]
+	var protected_ids: Array[String] = []
+	var deployed_weapons: Array[String] = []
+	for wid: String in hotbar_weapons:
+		if wid.is_empty():
+			continue
+		if not deployed_weapons.has(wid):
+			deployed_weapons.append(wid)
+		if is_weapon_protected(wid) and not protected_ids.has(wid):
+			protected_ids.append(wid)
+	var packed_totals: Dictionary = {}
+	for bag: Dictionary in [tactical_rig, raid_bag, safe_pocket, material_pouch]:
+		for k_v: Variant in bag.keys():
+			var ks: String = str(k_v)
+			var q: int = maxi(0, int(bag[k_v]))
+			if q > 0:
+				packed_totals[ks] = int(packed_totals.get(ks, 0)) + q
+	return {
+		"biome_id": str(validated_cfg["biome_id"]),
+		"difficulty": str(validated_cfg["difficulty"]),
+		"mode_id": str(validated_cfg["mode_id"]),
+		"mode_spec": (validated_cfg["mode_spec"] as Dictionary).duplicate(true),
+		"mutators": (validated_cfg["mutators"] as Array).duplicate(),
+		"rule_settings": rule_snap,
+		"equipped_companion": equipped_companion,
+		"equipped_abilities": equipped_abilities.duplicate(true),
+		"hotbar_weapons": hotbar_weapons.duplicate(),
+		"deployed_weapons": deployed_weapons,
+		"equipped_armor": equipped_armor.duplicate(true),
+		"protected_ids": protected_ids,
+		"insurance": insurance_record.duplicate(true),
+		"packed_by_comp": {
+			"tactical_rig": tactical_rig.duplicate(true),
+			"raid_bag": raid_bag.duplicate(true),
+			"safe_pocket": safe_pocket.duplicate(true),
+			"material_pouch": material_pouch.duplicate(true),
+		},
+		"packed_totals": packed_totals,
+		"home_stash_snapshot": stash.duplicate(true),
+	}
+
+
+func prepare_departure_commit() -> Dictionary:
+	if not session.can_deploy():
+		return {"ok": false, "error": "Deployment blocked in phase %s." % session.get_phase_name()}
+	var v: Dictionary = RaidSession.validate_departure_config(
+		selected_biome, selected_difficulty, selected_raid_mode, selected_mutators
+	)
+	if not bool(v["ok"]):
+		return v
+	# Normalize selected_mutators in case aliases/duplicates were present
+	selected_mutators = (v["mutators"] as Array[String]).duplicate()
+	var manifest: Dictionary = build_departure_manifest(v)
+	var checkpoint_payload: Dictionary = serialize()
+	var begin_res: Dictionary = session.begin_commit(manifest, checkpoint_payload)
+	if not bool(begin_res["ok"]):
+		return begin_res
+	return {"ok": true, "run_id": int(begin_res["run_id"]), "manifest": manifest}
+
+
+func confirm_departure_commit() -> bool:
+	if not session.confirm_commit():
+		return false
+	# Confirmed launch strips old FiR tracking on packed home stock
+	packed_stash_fir.clear()
+	in_raid = true
+	reset_raid_transient_state()
+	return true
+
+
+func abort_departure_commit() -> void:
+	session.abort_commit()
+	in_raid = false
+
+
+func _return_item_to_home_once(item_name: String, qty: int, fir_qty: int) -> Dictionary:
+	## Routes an extracted item to its single canonical home destination without double-crediting.
+	var res: Dictionary = {
+		"banked_to_stash": false,
+		"home_store": "stash",
+		"home_key": item_name,
+		"unlocked_label": "",
+		"duplicate_credits": 0,
+		"duplicate_item": "",
+		"contraband_base_value": 0,
+	}
+	if qty <= 0:
+		return res
+	# Check typed home supplies first (potions, meals, drones, gadgets)
+	if is_potion_item(item_name):
+		potions_owned[item_name] = int(potions_owned.get(item_name, 0)) + qty
+		res["home_store"] = "potions_owned"
+		return res
+	if is_meal_item(item_name):
+		meals_owned[item_name] = int(meals_owned.get(item_name, 0)) + qty
+		res["home_store"] = "meals_owned"
+		return res
+	var did: String = get_drone_id_for_display_name(item_name)
+	if not did.is_empty():
+		drones_owned[did] = int(drones_owned.get(did, 0)) + qty
+		res["home_store"] = "drones_owned"
+		res["home_key"] = did
+		return res
+	var gid: String = get_gadget_id_for_display_name(item_name)
+	if not gid.is_empty():
+		var canon_g: String = normalize_gadget_id(gid)
+		gadgets_owned[canon_g] = int(gadgets_owned.get(canon_g, 0)) + qty
+		res["home_store"] = "gadgets_owned"
+		res["home_key"] = canon_g
+		return res
+
+	# Use LootEngine.process_extracted_item for weapons, attachments, armor, contraband, intel, materials
+	var pres: Dictionary = LootEngine.process_extracted_item(item_name, qty)
+	if bool(pres.get("banked_to_stash", false)):
+		res["banked_to_stash"] = true
+		if fir_qty > 0:
+			stash_fir_items[item_name] = int(stash_fir_items.get(item_name, 0)) + fir_qty
+	res["unlocked_label"] = str(pres.get("unlocked_label", ""))
+	res["duplicate_credits"] = int(pres.get("duplicate_credits", 0))
+	if int(res["duplicate_credits"]) > 0:
+		res["duplicate_item"] = item_name
+	res["contraband_base_value"] = int(pres.get("contraband_value", 0))
+	# Ensure newly unlocked weapons/armor are also recorded in discovery lists
+	var meta: Dictionary = LootEngine.get_item_meta(item_name)
+	if meta.has("weapon_id"):
+		var wid: String = str(meta["weapon_id"])
+		if not discovered_weapons.has(wid):
+			discovered_weapons.append(wid)
+	elif meta.has("armor_set") and meta.has("armor_slot"):
+		var akey: String = "%s_%s" % [str(meta["armor_set"]), str(meta["armor_slot"])]
+		discovered_armor[akey] = true
+	return res
+
+
+func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionary:
+	## Authoritative single end-of-raid outcome resolver for EXTRACTED, KIA, and ABANDONED.
+	## Must be called ONLY after session.request_outcome(...) has locked SETTLING.
+	var extracted: bool = (reason == "EXTRACTED")
+	var manifest: Dictionary = session.get_departure_manifest()
+	var biome_id: String = str(manifest.get("biome_id", selected_biome))
+	var biome_data: Dictionary = Registry.get_biome(biome_id)
+	var diff_id: String = str(manifest.get("difficulty", selected_difficulty))
+	var mode_id: String = str(manifest.get("mode_id", selected_raid_mode))
+	var mode_spec: Dictionary = manifest.get("mode_spec", RaidDirector.get_raid_mode(mode_id)) as Dictionary
+	var muts: Array = manifest.get("mutators", selected_mutators) as Array
+	var actual_exit: String = str(context.get("exit_type", "Perimeter")) if extracted else "Perimeter"
+	var mode_credit_mult: float = float(mode_spec.get("extract_credit_mult", 1.0))
+
+	# Immutable snapshots of the 4 carried containers after lock
+	var snap_bag: Dictionary = raid_bag.duplicate(true)
+	var snap_rig: Dictionary = tactical_rig.duplicate(true)
+	var snap_pouch: Dictionary = material_pouch.duplicate(true)
+	var snap_safe: Dictionary = safe_pocket.duplicate(true)
+	var packed_totals: Dictionary = manifest.get("packed_totals", {}) as Dictionary
+	var world_acq: Dictionary = session.world_acquired_counts.duplicate(true)
+	var fir_budget: Dictionary = raid_fir_items.duplicate(true)
+
+	# Collect uncollected field-only station outputs/jobs for disclosure
+	var uncollected_field: Array[String] = []
+	for fr: Dictionary in session.field_furnace_ready:
+		uncollected_field.append("%s x%d (Field Furnace Ready)" % [str(fr.get("name", "")), int(fr.get("qty", 1))])
+	for fq: Dictionary in session.field_furnace_queue:
+		uncollected_field.append("%s (Unfinished Field Smelt)" % str(fq.get("name", "")))
+	for br: Dictionary in session.field_brewing_ready:
+		uncollected_field.append("%s x%d (Field Brew Ready)" % [str(br.get("name", "")), int(br.get("qty", 1))])
+	for bq: Dictionary in session.field_brewing_queue:
+		uncollected_field.append("%s (Unfinished Field Brew)" % str(bq.get("output_name", "")))
+
+	var armor_stats: Dictionary = ArmorEngine.compute_armor_stats(equipped_armor)
+	var trophy_perks: Dictionary = compute_trophy_perks()
+	var mult: float = RaidLoop.compute_total_multiplier(
+		diff_id, muts, actual_exit if extracted else "Loud",
+		float(armor_stats["extract_bonus"]),
+		float(trophy_perks["loot_value_mult"]) - 1.0
+	) * mode_credit_mult
+
+	var credits_before: int = credits
+	var success_fee_info: Dictionary = {}
+	var success_fee_cr: int = 0
+	var duplicate_credits: int = 0
+	var duplicate_items: Array[String] = []
+	var contract_credits: int = 0
+	var level_up_credits: int = 0
+	var unlocked_items: Array[String] = []
+	var brought_home: Dictionary = {}
+	var new_haul_items: Dictionary = {}
+	var contraband_items: Dictionary = {}
+	var npc_yields: Array[String] = []
+	var hydro_yield: int = 0
+	var lost_items: Dictionary = {}
+	var lost_gear: Array[String] = []
+	var recovered_gear: Array[String] = []
+	var protected_bag_items: Dictionary = {}
+	var secured_safe_items: Dictionary = {}
+	var soulbound_saved: int = 0
+	var insured_saved: bool = false
+	var safe_pocket_fir_stripped: bool = false
+	var new_haul_ref_value: int = 0
+	var safe_ref_value: int = InventoryEngine.compute_bag_value(snap_safe)
+	var xp_earned: int = 0
+	var grade: String = "D"
+
+	if extracted:
+		# Combine all 4 compartments into one total per item so split stacks cannot multiply FiR or new-haul
+		var combined_final: Dictionary = {}
+		for comp: Dictionary in [snap_bag, snap_pouch, snap_rig, snap_safe]:
+			for k_v: Variant in comp.keys():
+				var ks: String = str(k_v)
+				var q: int = maxi(0, int(comp[k_v]))
+				if q > 0:
+					combined_final[ks] = int(combined_final.get(ks, 0)) + q
+
+		var haul_calc: Dictionary = RaidSession.compute_new_haul_and_fir(combined_final, packed_totals, world_acq, fir_budget)
+		new_haul_items = haul_calc["new_haul"]
+		var fir_awarded: Dictionary = haul_calc["fir_awarded"]
+		new_haul_ref_value = InventoryEngine.compute_bag_value(new_haul_items)
+
+		var keys_sorted: Array = combined_final.keys()
+		keys_sorted.sort()
+		for k_v: Variant in keys_sorted:
+			var k: String = str(k_v)
+			var qty: int = int(combined_final[k])
+			var fir_q: int = int(fir_awarded.get(k, 0))
+			var pres: Dictionary = _return_item_to_home_once(k, qty, fir_q)
+			brought_home[k] = qty
+			var ulabel: String = str(pres.get("unlocked_label", ""))
+			if not ulabel.is_empty():
+				unlocked_items.append(ulabel)
+			var dup_c: int = int(pres.get("duplicate_credits", 0))
+			if dup_c > 0:
+				duplicate_credits += dup_c
+				duplicate_items.append("%s (+%d cr)" % [k, dup_c])
+			if LootEngine.is_contraband(k) and bool(pres.get("banked_to_stash", false)):
+				contraband_items[k] = int(contraband_items.get(k, 0)) + qty
+
+		# Clear carried compartments after banking to home
+		raid_bag.clear()
+		material_pouch.clear()
+		tactical_rig.clear()
+		safe_pocket.clear()
+		raid_fir_items.clear()
+
+		# Explicit R1 success fee formula
+		success_fee_info = RaidSession.compute_success_fee(raid_kills, raid_boss_defeated, actual_exit, mode_credit_mult)
+		success_fee_cr = int(success_fee_info["total"])
+		grade = RaidLoop.compute_grade(new_haul_ref_value, raid_kills, raid_boss_defeated, true)
+
+		# Pay success fee + duplicate salvage (NO advance against contraband still in stash!)
+		credits += success_fee_cr + duplicate_credits
+
+		# Contracts: clean extract + c_loot_400 from new-haul reference value
+		var cr_pre_contract: int = credits
+		record_contract_event("extracts", 1)
+		if new_haul_ref_value > 0:
+			record_contract_event("loot_value", new_haul_ref_value)
+		contract_credits = maxi(0, credits - cr_pre_contract)
+
+		# Progression, hydroponics & NPC yields once
+		raids_completed += 1
+		var h_idx: int = clampi(hydroponics_level - 1, 0, Registry.HYDROPONICS_TIERS.size() - 1)
+		hydro_yield = int(Registry.HYDROPONICS_TIERS[h_idx]["yield_per_raid"])
+		stash["Wood"] = int(stash.get("Wood", 0)) + hydro_yield
+		npc_yields = grant_extraction_npc_yields()
+
+		# Expire insurance policy on extraction (never refund on success)
+		insurance_record = {}
+		gear_insured = false
+
+		# Extraction XP (track level-up credits separately)
+		var base_xp: int = int(round(float(120 + raid_kills * 20 + (300 if raid_boss_defeated else 0)) * mult))
+		var cr_pre_xp: int = credits
+		xp_earned = add_xp(base_xp, "Exploration")
+		level_up_credits = maxi(0, credits - cr_pre_xp)
+	else:
+		# KIA or ABANDONED: zero success fee, zero pocket-value payout, zero duplicate salvage, zero crew/hydroponics
+		grade = "D"
+		var protected_keys: Dictionary = {}
+		var sb_lv: int = get_soulbound_level()
+		if sb_lv > 0 and not snap_bag.is_empty():
+			var keys_sorted: Array = snap_bag.keys()
+			keys_sorted.sort_custom(func(a: Variant, b: Variant) -> bool:
+				var sa: String = str(a)
+				var sb: String = str(b)
+				var va: int = Registry.get_item_value(sa) * int(snap_bag[sa])
+				var vb: int = Registry.get_item_value(sb) * int(snap_bag[sb])
+				if va != vb:
+					return va > vb
+				return sa < sb
+			)
+			var keep_slots: int = mini(keys_sorted.size(), sb_lv * 2)
+			for si: int in range(keep_slots):
+				var sk: String = str(keys_sorted[si])
+				var sq: int = int(snap_bag[sk])
+				_return_item_to_home_once(sk, sq, 0)
+				protected_bag_items[sk] = sq
+				protected_keys[sk] = true
+				soulbound_saved += 1
+
+		for lk_v: Variant in snap_bag.keys():
+			var lk: String = str(lk_v)
+			if not protected_keys.has(lk):
+				lost_items[lk] = int(lost_items.get(lk, 0)) + int(snap_bag[lk])
+		for mk_v: Variant in snap_pouch.keys():
+			var mk: String = str(mk_v)
+			lost_items[mk] = int(lost_items.get(mk, 0)) + int(snap_pouch[mk])
+		for rk_v: Variant in snap_rig.keys():
+			var rk: String = str(rk_v)
+			lost_items[rk] = int(lost_items.get(rk, 0)) + int(snap_rig[rk])
+
+		raid_bag.clear()
+		material_pouch.clear()
+		tactical_rig.clear()
+
+		# Safe Pocket survives in-place (NOT duplicated into stash!), FiR stripped
+		secured_safe_items = snap_safe.duplicate(true)
+		if not safe_pocket.is_empty() and not fir_budget.is_empty():
+			for spk_v: Variant in safe_pocket.keys():
+				if int(fir_budget.get(str(spk_v), 0)) > 0:
+					safe_pocket_fir_stripped = true
+					break
+		raid_fir_items.clear()
+
+		# Gear recovery vs uninsured loss (using departure manifest's insurance & deployed gear)
+		var dep_ins: Dictionary = manifest.get("insurance", insurance_record) as Dictionary
+		var ins_active: bool = bool(dep_ins.get("active", false))
+		var covered_weapons: Array = dep_ins.get("weapons", []) as Array
+		var covered_armor_keys: Array = dep_ins.get("armor_keys", []) as Array
+
+		# Weapons on hotbar
+		for i: int in range(hotbar_weapons.size()):
+			var wid: String = hotbar_weapons[i]
+			if wid.is_empty() or is_weapon_protected(wid):
+				continue
+			var wname: String = str(Registry.get_weapon(wid).get("name", wid))
+			if ins_active and covered_weapons.has(wid):
+				insured_saved = true
+				recovered_gear.append(wname)
+			else:
+				lost_gear.append(wname)
+				hotbar_weapons[i] = ""
+				unlocked_weapons.erase(wid)
+				if not discovered_weapons.has(wid):
+					discovered_weapons.append(wid)
+				clear_lost_weapon_state(wid)
+
+		# Armor equipped
+		for aslot: String in ["Helm", "Chest", "Boots"]:
+			var sid: String = str(equipped_armor.get(aslot, "scavenger"))
+			if sid == "scavenger":
+				continue
+			var akey: String = "%s_%s" % [sid, aslot]
+			var sname: String = str(Registry.ARMOR_SETS.get(sid, {}).get("name", sid))
+			var alabel: String = "%s %s" % [sname, aslot]
+			if ins_active and covered_armor_keys.has(akey):
+				insured_saved = true
+				recovered_gear.append(alabel)
+			else:
+				lost_gear.append(alabel)
+				equipped_armor[aslot] = "scavenger"
+				armor_durability[aslot] = 100.0
+				unlocked_armor.erase(akey)
+				discovered_armor[akey] = true
+
+		# Expire insurance policy after settlement
+		insurance_record = {}
+		gear_insured = false
+		repair_loadout_invariants()
+
+		# KIA participation XP ONLY for actual KIA (never for ABANDONED)
+		if reason == "KIA":
+			var cr_pre_kia_xp: int = credits
+			xp_earned = add_xp(45, "Exploration")
+			level_up_credits = maxi(0, credits - cr_pre_kia_xp)
+
+	# Switch in_raid to false BEFORE publishing result & clear transient state
+	var kills_final: int = raid_kills
+	var boss_final: bool = raid_boss_defeated
+	in_raid = false
+	reset_raid_transient_state()
+	session.clear_field_runtime()
+	EventBus.inventory_changed.emit()
+
+	# Quote available-to-sell contraband subset using the common pricing path
+	var sale_quote: Dictionary = quote_stash_sale(contraband_items, false) if (extracted and not contraband_items.is_empty()) else {"total_credits": 0, "total_fir_bonus": 0, "entries": []}
+
+	var total_paid_now: int = maxi(0, credits - credits_before)
+	return {
+		"run_id": session.active_run_id,
+		"reason": reason,
+		"extracted": extracted,
+		"biome_name": str(biome_data["name"]),
+		"mode_name": str(mode_spec.get("name", mode_id)),
+		"difficulty": diff_id,
+		"exit_type": actual_exit,
+		"grade": grade,
+		"multiplier": snappedf(mult, 0.01),
+		"kills": kills_final,
+		"boss_ko": boss_final,
+		"credits": total_paid_now,
+		"success_fee": success_fee_cr,
+		"success_fee_info": success_fee_info,
+		"contract_credits": contract_credits,
+		"level_up_credits": level_up_credits,
+		"duplicate_credits": duplicate_credits,
+		"duplicate_items": duplicate_items,
+		"xp": xp_earned,
+		"loot_value": new_haul_ref_value,
+		"safe_value": safe_ref_value,
+		"brought_home": brought_home,
+		"new_haul_items": new_haul_items,
+		"hydro_yield": hydro_yield,
+		"npc_yields": npc_yields,
+		"unlocked_items": unlocked_items,
+		"contraband_items": contraband_items,
+		"contraband_value": int(sale_quote.get("total_credits", 0)),
+		"fir_contraband_bonus": int(sale_quote.get("total_fir_bonus", 0)),
+		"lost_items": lost_items,
+		"lost_gear": lost_gear,
+		"recovered_gear": recovered_gear,
+		"protected_bag_items": protected_bag_items,
+		"secured_items": secured_safe_items,
+		"soulbound_saved": soulbound_saved,
+		"insured_saved": insured_saved,
+		"safe_pocket_fir_stripped": safe_pocket_fir_stripped,
+		"uncollected_field": uncollected_field,
+	}
+
+
+func reset_to_fresh_defaults() -> void:
+	schema_version = 2
+	credits = 650
+	essence = 120
+	xp = 0
+	level = 1
+	skill_xp = {
+		"Combat": 0, "Survival": 0, "Crafting": 0,
+		"Engineering": 0, "Tech": 0, "Exploration": 0,
+	}
+	faction_rep = {
+		"vanguard": 0, "synth_guild": 0, "wildkeepers": 0,
+		"black_market": 0, "chrono_order": 0,
+	}
+	backpack_level = 1
+	safe_pocket_level = 1
+	stash_level = 1
+	queue_speed_level = 1
+	hydroponics_level = 1
+	multitool_tier = 1
+	unlocked_weapons = ["ar_vanguard", "tool_chrono"]
+	discovered_weapons = ["ar_vanguard", "tool_chrono"]
+	hotbar_weapons = ["ar_vanguard", "tool_chrono", "", "", "", "", "", "", ""]
+	active_hotbar_slot = 0
+	unlocked_attachments = ["holo_sight"]
+	weapon_attachments = {}
+	weapon_durability = {"ar_vanguard": 120.0, "tool_chrono": 150.0}
+	weapon_temper = {}
+	weapon_infusions = {}
+	unlocked_abilities = ["phase_blink", "void_vortex", "recon_pulse", "orbital_rail"]
+	equipped_abilities = {
+		"Movement": "phase_blink",
+		"Tactical": "void_vortex",
+		"Utility": "recon_pulse",
+		"Ultimate": "orbital_rail",
+	}
+	unlocked_companions = ["none", "robo_dog"]
+	equipped_companion = "robo_dog"
+	unlocked_armor = {"scavenger_Helm": true, "scavenger_Chest": true, "scavenger_Boots": true}
+	discovered_armor = {"scavenger_Helm": true, "scavenger_Chest": true, "scavenger_Boots": true}
+	equipped_armor = {"Helm": "scavenger", "Chest": "scavenger", "Boots": "scavenger"}
+	armor_durability = {"Helm": 100.0, "Chest": 100.0, "Boots": 100.0}
+	stash = {
+		"Wood": 14, "Stone": 12, "Coal": 8, "Copper": 8, "Iron": 10,
+		"Sulfur": 4, "Silicon": 4, "Quartz": 4, "Field Medkit": 3, "Nano-Shield Cell": 2,
+		"Bandage Roll": 4, "Ammo Crate": 2,
+	}
+	tactical_rig = {"Field Medkit": 1, "Bandage Roll": 2, "Nano-Shield Cell": 1}
+	raid_bag = {}
+	safe_pocket = {}
+	material_pouch = {}
+	raid_fir_items = {}
+	stash_fir_items = {}
+	packed_stash_fir = {}
+	potions_owned = {"Antidote Vial": 1, "Thermal Tonic": 1}
+	meals_owned = {"Rift Stew": 2}
+	drones_owned = {"mk1_quarry": 1}
+	gadgets_owned = {"vault_bypass_keycard": 1}
+	furnace_queue = []
+	furnace_fuel_remaining = 0.0
+	furnace_fuel_speed = 1.0
+	furnace_high_temp = false
+	brewing_queue = []
+	enchanting_offers = []
+	contract_progress = {}
+	completed_contracts = []
+	earned_trophies = []
+	unlocked_lore = []
+	custom_blueprints = []
+	citadel_builds = []
+	raids_completed = 0
+	bosses_defeated_count = 0
+	in_raid = false
+	selected_biome = "shattered_metropolis"
+	selected_difficulty = "Standard"
+	selected_raid_mode = "tactical_extraction"
+	selected_mutators = []
+	selected_trade_faction = "black_market"
+	gear_insured = false
+	insurance_record = {}
+	settings = {
+		"fov": 72.0,
+		"move_speed": 8.5,
+		"jump_force": 9.2,
+		"max_health": 160.0,
+		"max_shield": 110.0,
+		"storm_duration": 280.0,
+		"extract_hold": 12.0,
+		"double_jump": true,
+		"perf_tier": "balanced",
+		"master_vol": 0.85,
+		"sfx_vol": 0.85,
+		"music_vol": 0.55,
+		"muted": false,
+		"show_touch_controls": false,
+	}
+	reset_raid_transient_state()
+	session.reset_to_home(1)
+
+
+func serialize() -> Dictionary:
+	return {
+		"schema_version": schema_version,
+		"credits": credits,
+		"essence": essence,
+		"xp": xp,
+		"level": level,
+		"skill_xp": skill_xp.duplicate(true),
+		"faction_rep": faction_rep.duplicate(true),
+		"backpack_level": backpack_level,
+		"safe_pocket_level": safe_pocket_level,
+		"stash_level": stash_level,
+		"queue_speed_level": queue_speed_level,
+		"hydroponics_level": hydroponics_level,
+		"multitool_tier": multitool_tier,
+		"unlocked_weapons": unlocked_weapons.duplicate(),
+		"discovered_weapons": discovered_weapons.duplicate(),
+		"hotbar_weapons": hotbar_weapons.duplicate(),
+		"active_hotbar_slot": active_hotbar_slot,
+		"unlocked_attachments": unlocked_attachments.duplicate(),
+		"weapon_attachments": weapon_attachments.duplicate(true),
+		"weapon_durability": weapon_durability.duplicate(true),
+		"weapon_temper": weapon_temper.duplicate(true),
+		"weapon_infusions": weapon_infusions.duplicate(true),
+		"unlocked_abilities": unlocked_abilities.duplicate(),
+		"equipped_abilities": equipped_abilities.duplicate(true),
+		"unlocked_companions": unlocked_companions.duplicate(),
+		"equipped_companion": equipped_companion,
+		"unlocked_armor": unlocked_armor.duplicate(true),
+		"discovered_armor": discovered_armor.duplicate(true),
+		"equipped_armor": equipped_armor.duplicate(true),
+		"armor_durability": armor_durability.duplicate(true),
+		"stash": stash.duplicate(true),
+		"stash_fir_items": stash_fir_items.duplicate(true),
+		"packed_stash_fir": packed_stash_fir.duplicate(true),
+		"tactical_rig": tactical_rig.duplicate(true),
+		"raid_bag": raid_bag.duplicate(true),
+		"safe_pocket": safe_pocket.duplicate(true),
+		"material_pouch": material_pouch.duplicate(true),
+		"selected_biome": selected_biome,
+		"selected_difficulty": selected_difficulty,
+		"selected_raid_mode": selected_raid_mode,
+		"selected_mutators": selected_mutators.duplicate(),
+		"gear_insured": is_gear_insured(),
+		"insurance_record": insurance_record.duplicate(true),
+		"next_run_number": session.next_run_number,
+		"potions_owned": potions_owned.duplicate(true),
+		"meals_owned": meals_owned.duplicate(true),
+		"drones_owned": drones_owned.duplicate(true),
+		"gadgets_owned": gadgets_owned.duplicate(true),
+		"furnace_queue": furnace_queue.duplicate(true),
+		"furnace_fuel_remaining": furnace_fuel_remaining,
+		"furnace_fuel_speed": furnace_fuel_speed,
+		"furnace_high_temp": furnace_high_temp,
+		"brewing_queue": brewing_queue.duplicate(true),
+		"contract_progress": contract_progress.duplicate(true),
+		"completed_contracts": completed_contracts.duplicate(),
+		"earned_trophies": earned_trophies.duplicate(),
+		"unlocked_lore": unlocked_lore.duplicate(),
+		"custom_blueprints": custom_blueprints.duplicate(true),
+		"citadel_builds": citadel_builds.duplicate(true),
+		"raids_completed": raids_completed,
+		"bosses_defeated_count": bosses_defeated_count,
+		"settings": settings.duplicate(true),
+	}
+
+
+func hydrate(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	# Reset to clean defaults first so missing fields NEVER inherit a prior resident profile's values!
+	reset_to_fresh_defaults()
+
+	credits = maxi(0, int(data.get("credits", credits)))
+	essence = maxi(0, int(data.get("essence", essence)))
+	xp = maxi(0, int(data.get("xp", xp)))
+	level = maxi(1, int(data.get("level", level)))
+	if data.get("skill_xp") is Dictionary:
+		for k: String in skill_xp.keys():
+			skill_xp[k] = maxi(0, int(data["skill_xp"].get(k, 0)))
+	if data.get("faction_rep") is Dictionary:
+		for k: String in faction_rep.keys():
+			faction_rep[k] = maxi(0, int(data["faction_rep"].get(k, 0)))
+	backpack_level = clampi(int(data.get("backpack_level", 1)), 1, 4)
+	safe_pocket_level = clampi(int(data.get("safe_pocket_level", 1)), 1, 3)
+	stash_level = clampi(int(data.get("stash_level", 1)), 1, 4)
+	queue_speed_level = clampi(int(data.get("queue_speed_level", 1)), 1, 4)
+	hydroponics_level = clampi(int(data.get("hydroponics_level", 1)), 1, 4)
+	multitool_tier = clampi(int(data.get("multitool_tier", 1)), 1, 6)
+
+	if data.get("unlocked_weapons") is Array:
+		unlocked_weapons.clear()
+		for w: Variant in data["unlocked_weapons"]:
+			var ws: String = str(w)
+			if Registry.WEAPONS.has(ws) and not unlocked_weapons.has(ws):
+				unlocked_weapons.append(ws)
+	if data.get("discovered_weapons") is Array:
+		discovered_weapons.clear()
+		for dw: Variant in data["discovered_weapons"]:
+			var dws: String = str(dw)
+			if Registry.WEAPONS.has(dws) and not discovered_weapons.has(dws):
+				discovered_weapons.append(dws)
+	if data.get("hotbar_weapons") is Array:
+		var arr: Array = data["hotbar_weapons"]
+		for i: int in range(9):
+			hotbar_weapons[i] = str(arr[i]) if i < arr.size() else ""
+	active_hotbar_slot = clampi(int(data.get("active_hotbar_slot", 0)), 0, 8)
+	if data.get("unlocked_attachments") is Array:
+		unlocked_attachments.clear()
+		for a: Variant in data["unlocked_attachments"]:
+			unlocked_attachments.append(str(a))
+	if data.get("weapon_attachments") is Dictionary:
+		weapon_attachments = data["weapon_attachments"].duplicate(true)
+	if data.get("weapon_durability") is Dictionary:
+		weapon_durability = data["weapon_durability"].duplicate(true)
+	if data.get("weapon_temper") is Dictionary:
+		weapon_temper = data["weapon_temper"].duplicate(true)
+	if data.get("weapon_infusions") is Dictionary:
+		weapon_infusions = data["weapon_infusions"].duplicate(true)
+	if data.get("unlocked_abilities") is Array:
+		unlocked_abilities.clear()
+		for ab: Variant in data["unlocked_abilities"]:
+			unlocked_abilities.append(str(ab))
+	if data.get("equipped_abilities") is Dictionary:
+		for s: String in equipped_abilities.keys():
+			equipped_abilities[s] = str(data["equipped_abilities"].get(s, equipped_abilities[s]))
+	if data.get("unlocked_companions") is Array:
+		unlocked_companions.clear()
+		for c: Variant in data["unlocked_companions"]:
+			unlocked_companions.append(str(c))
+	equipped_companion = str(data.get("equipped_companion", "robo_dog"))
+	if data.get("unlocked_armor") is Dictionary:
+		unlocked_armor = data["unlocked_armor"].duplicate(true)
+	if data.get("discovered_armor") is Dictionary:
+		discovered_armor = data["discovered_armor"].duplicate(true)
+	if data.get("equipped_armor") is Dictionary:
+		equipped_armor = data["equipped_armor"].duplicate(true)
+	if data.get("armor_durability") is Dictionary:
+		for aslot: String in ["Helm", "Chest", "Boots"]:
+			armor_durability[aslot] = clampf(float(data["armor_durability"].get(aslot, 100.0)), 0.0, 100.0)
+
+	# Preserve empty dictionaries & zero quantities intentionally when key is present!
+	if data.has("stash") and data.get("stash") is Dictionary:
+		stash = data["stash"].duplicate(true)
+	if data.has("stash_fir_items") and data.get("stash_fir_items") is Dictionary:
+		stash_fir_items = data["stash_fir_items"].duplicate(true)
+	if data.has("packed_stash_fir") and data.get("packed_stash_fir") is Dictionary:
+		packed_stash_fir = data["packed_stash_fir"].duplicate(true)
+	if data.has("tactical_rig") and data.get("tactical_rig") is Dictionary:
+		tactical_rig = data["tactical_rig"].duplicate(true)
+	if data.has("raid_bag") and data.get("raid_bag") is Dictionary:
+		raid_bag = data["raid_bag"].duplicate(true)
+	if data.has("safe_pocket") and data.get("safe_pocket") is Dictionary:
+		safe_pocket = data["safe_pocket"].duplicate(true)
+	if data.has("material_pouch") and data.get("material_pouch") is Dictionary:
+		material_pouch = data["material_pouch"].duplicate(true)
+	if data.has("potions_owned") and data.get("potions_owned") is Dictionary:
+		potions_owned = data["potions_owned"].duplicate(true)
+	if data.has("meals_owned") and data.get("meals_owned") is Dictionary:
+		meals_owned = data["meals_owned"].duplicate(true)
+	if data.has("drones_owned") and data.get("drones_owned") is Dictionary:
+		drones_owned = data["drones_owned"].duplicate(true)
+	if data.has("gadgets_owned") and data.get("gadgets_owned") is Dictionary:
+		gadgets_owned = data["gadgets_owned"].duplicate(true)
+
+	# Restore validated station queues & furnace fuel state
+	if data.get("furnace_queue") is Array:
+		furnace_queue.clear()
+		for fj: Variant in data["furnace_queue"]:
+			if fj is Dictionary:
+				var fjd: Dictionary = fj as Dictionary
+				furnace_queue.append({
+					"name": str(fjd.get("name", "")),
+					"duration": maxf(1.0, float(fjd.get("duration", 10.0))),
+					"progress": maxf(0.0, float(fjd.get("progress", 0.0))),
+					"high_temp": bool(fjd.get("high_temp", false)),
+				})
+	furnace_fuel_remaining = maxf(0.0, float(data.get("furnace_fuel_remaining", 0.0)))
+	furnace_fuel_speed = clampf(float(data.get("furnace_fuel_speed", 1.0)), 0.5, 4.0)
+	furnace_high_temp = bool(data.get("furnace_high_temp", false))
+
+	if data.get("brewing_queue") is Array:
+		brewing_queue.clear()
+		for bj: Variant in data["brewing_queue"]:
+			if bj is Dictionary:
+				var bjd: Dictionary = bj as Dictionary
+				brewing_queue.append(bjd.duplicate(true))
+
+	selected_biome = str(data.get("selected_biome", "shattered_metropolis"))
+	selected_difficulty = str(data.get("selected_difficulty", "Standard"))
+	selected_raid_mode = str(data.get("selected_raid_mode", "tactical_extraction"))
+	if data.get("selected_mutators") is Array:
+		selected_mutators = RaidSession.normalize_mutators_lossy(data["selected_mutators"])
+
+	if data.get("insurance_record") is Dictionary and not (data["insurance_record"] as Dictionary).is_empty():
+		insurance_record = (data["insurance_record"] as Dictionary).duplicate(true)
+		gear_insured = bool(insurance_record.get("active", false))
+	elif bool(data.get("gear_insured", false)):
+		# Legacy insured flag without paid record: never fabricate a refund!
+		var risk_leg: Dictionary = compute_risked_loadout()
+		insurance_record = {
+			"active": true,
+			"weapons": (risk_leg["weapons"] as Array).duplicate(),
+			"armor_keys": (risk_leg["armor_keys"] as Array).duplicate(),
+			"armor_labels": (risk_leg["armor"] as Array).duplicate(),
+			"premium_paid": 0,
+		}
+		gear_insured = true
+	else:
+		insurance_record = {}
+		gear_insured = false
+
+	session.reset_to_home(maxi(1, int(data.get("next_run_number", 1))))
+
+	if data.get("contract_progress") is Dictionary:
+		contract_progress = data["contract_progress"].duplicate(true)
+	if data.get("completed_contracts") is Array:
+		completed_contracts.clear()
+		for cc: Variant in data["completed_contracts"]:
+			completed_contracts.append(str(cc))
+	if data.get("earned_trophies") is Array:
+		earned_trophies.clear()
+		for t: Variant in data["earned_trophies"]:
+			earned_trophies.append(str(t))
+	if data.get("unlocked_lore") is Array:
+		unlocked_lore.clear()
+		for l: Variant in data["unlocked_lore"]:
+			unlocked_lore.append(str(l))
+	if data.get("custom_blueprints") is Array:
+		custom_blueprints.clear()
+		for bp: Variant in data["custom_blueprints"]:
+			if bp is Dictionary:
+				custom_blueprints.append((bp as Dictionary).duplicate(true))
+	if data.get("citadel_builds") is Array:
+		citadel_builds.clear()
+		for cb: Variant in data["citadel_builds"]:
+			if cb is Dictionary:
+				citadel_builds.append((cb as Dictionary).duplicate(true))
+	raids_completed = maxi(0, int(data.get("raids_completed", 0)))
+	bosses_defeated_count = maxi(0, int(data.get("bosses_defeated_count", 0)))
+	if data.get("settings") is Dictionary:
+		for sk: String in settings.keys():
+			if data["settings"].has(sk):
+				settings[sk] = data["settings"][sk]
+
+	repair_loadout_invariants()
+	EventBus.settings_changed.emit()
+	EventBus.inventory_changed.emit()

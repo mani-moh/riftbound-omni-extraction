@@ -1,0 +1,47 @@
+class_name ProgressionEngine
+extends RefCounted
+## Next-Goal live progression resolver, Mystery Crate roller, and upgrade/faction helpers.
+
+
+static func get_next_goal(state: Node) -> Dictionary:
+	if state.raids_completed == 0:
+		return {"title": "Deploy to Shattered Metropolis", "detail": "Step into the Sector Portal or press [K] to launch your first extraction raid.", "progress": "0/1"}
+	if state.backpack_level < 2:
+		return {"title": "Upgrade to Tactical Rig (Lv.2)", "detail": "Gather 420 cr, 6 Iron & 4 Copper to expand your Raid Bag to 20 slots.", "progress": "%d/420 cr" % state.credits}
+	if state.multitool_tier < 2:
+		return {"title": "Forge Stone-Edge Extractor (T2)", "detail": "Upgrade your Multitool in the Hub to harvest Tier 3 nodes (Iron, Silicon, Quartz).", "progress": "Tier %d/6" % state.multitool_tier}
+	if state.bosses_defeated_count == 0:
+		return {"title": "Defeat a Sector Apex Boss", "detail": "Hunt down the sector boss to earn your first permanent passive Boss Trophy.", "progress": "0/12"}
+	if state.earned_trophies.size() < 12:
+		return {"title": "Collect All 12 Boss Trophies", "detail": "Conquer every biome up to The Zero-Rift Sovereign.", "progress": "%d/12" % state.earned_trophies.size()}
+	return {"title": "Master the Zero-Rift on Chaos", "detail": "Stack mutators & push S-Rank extractions with +5 Masterwork gear.", "progress": "Lv.%d" % state.level}
+
+
+static func roll_mystery_crate(seed_val: int = 0) -> Dictionary:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	if seed_val != 0:
+		rng.seed = seed_val
+	else:
+		rng.randomize()
+	var roll: float = rng.randf()
+	if roll < 0.12:
+		return {"item": "Aether Shard", "qty": 2, "rarity": "Rift-Mythic", "bonus_credits": 120}
+	elif roll < 0.30:
+		return {"item": "Mithril", "qty": 3, "rarity": "Legendary", "bonus_credits": 80}
+	elif roll < 0.55:
+		return {"item": "Titanium", "qty": 4, "rarity": "Epic", "bonus_credits": 60}
+	elif roll < 0.80:
+		return {"item": "Cobalt", "qty": 4, "rarity": "Epic", "bonus_credits": 45}
+	return {"item": "Silicon", "qty": 5, "rarity": "Rare", "bonus_credits": 30}
+
+
+static func get_faction_rank(rep: int) -> String:
+	if rep >= 500:
+		return "Exalted"
+	elif rep >= 300:
+		return "Revered"
+	elif rep >= 150:
+		return "Honored"
+	elif rep >= 50:
+		return "Friendly"
+	return "Initiate"

@@ -1,0 +1,1072 @@
+extends Control
+## Citadel Command Hub [K]: Deployment (12 Biomes, 4 Difficulties, 7 Mutators, Insurance),
+## Armory (24 Weapons, 10 Attachments), Abilities (31) & Companions (6), Upgrades, Economy & Contracts, Settings & Save Export/Import.
+
+signal close_requested()
+signal deploy_raid_requested()
+signal return_citadel_requested()
+signal open_other_modal(modal_id: String)
+
+var _body: VBoxContainer
+var _tab_bar: HFlowContainer
+var _tab_buttons: Dictionary = {}
+var _tab_content: VBoxContainer
+var _active_tab: String = "Deploy"
+var _world: Node3D = null
+var _selected_hotbar_slot: int = 0
+var _abandon_confirm_open: bool = false
+var _abandon_confirm_run_id: int = 0
+
+
+func _ready() -> void:
+	_body = UiTheme.build_modal_shell(
+		self,
+		"CITADEL COMMAND HUB [K]",
+		func() -> void: close_requested.emit(),
+		"TACTICAL DEPLOYMENT  •  ARMORY  •  ABILITIES  •  UPGRADES  •  CONTRACTS"
+	)
+
+	_tab_bar = HFlowContainer.new()
+	_tab_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tab_bar.add_theme_constant_override("h_separation", 6)
+	_tab_bar.add_theme_constant_override("v_separation", 6)
+	_body.add_child(_tab_bar)
+
+	for tname: String in ["Deploy", "Armory", "Abilities", "Upgrades", "Market & Contracts", "Settings & Save"]:
+		var btn: Button = Button.new()
+		btn.text = tname.to_upper()
+		btn.focus_mode = Control.FOCUS_NONE
+		var tn: String = tname
+		btn.pressed.connect(func() -> void:
+			_active_tab = tn
+			refresh_ui()
+		)
+		_tab_bar.add_child(btn)
+		_tab_buttons[tname] = btn
+
+	_tab_content = VBoxContainer.new()
+	_tab_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tab_content.add_theme_constant_override("separation", 10)
+	_body.add_child(_tab_content)
+
+
+func open_with_context(_ctx: String, world: Node3D) -> void:
+	_world = world
+	_abandon_confirm_open = false
+	_abandon_confirm_run_id = GameState.session.active_run_id
+	_selected_hotbar_slot = clampi(GameState.active_hotbar_slot, 0, 8)
+	refresh_ui()
+
+
+func refresh_ui() -> void:
+	for c: Node in _tab_content.get_children():
+		c.queue_free()
+
+	# During ACTIVE raid: render Field Command View only (no Deploy, Market, Armory edits, Insurance, Import, or Gameplay Sliders!)
+	if GameState.session.is_active():
+		_tab_bar.visible = false
+		_build_field_command_view()
+		return
+
+	_tab_bar.visible = true
+	for k: String in _tab_buttons.keys():
+		var tb: Button = _tab_buttons[k] as Button
+		if is_instance_valid(tb):
+			UiTheme.style_button_accent(tb, UiTheme.BORDER_CYAN, k == _active_tab)
+
+	# Resource Telemetry Bar
+	var stat_flow: HFlowContainer = HFlowContainer.new()
+	stat_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stat_flow.add_theme_constant_override("h_separation", 8)
+	stat_flow.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(stat_flow)
+	stat_flow.add_child(UiTheme.make_stat_pill("Credits", "%d cr" % GameState.credits, UiTheme.ACCENT_AMBER))
+	stat_flow.add_child(UiTheme.make_stat_pill("Essence", "%d" % GameState.essence, UiTheme.ACCENT_PURPLE))
+	stat_flow.add_child(UiTheme.make_stat_pill("Level", "Lv.%d" % GameState.level, UiTheme.BORDER_CYAN))
+	stat_flow.add_child(UiTheme.make_stat_pill("Trophies", "%d / 12" % GameState.earned_trophies.size(), UiTheme.ACCENT_GREEN))
+
+	match _active_tab:
+		"Deploy": _build_deploy_tab()
+		"Armory": _build_armory_tab()
+		"Abilities": _build_abilities_tab()
+		"Upgrades": _build_upgrades_tab()
+		"Market & Contracts": _build_market_tab()
+		"Settings & Save": _build_settings_tab()
+
+
+func _build_field_command_view() -> void:
+	var mode_spec: Dictionary = GameState.get_active_raid_mode_spec()
+	var bdata: Dictionary = Registry.get_biome(GameState.get_active_biome_id())
+	var rl: RaidLoop = _world.get("raid_loop") if is_instance_valid(_world) else null
+	var rem_storm: float = maxf(0.0, rl.storm_duration - rl.elapsed) if rl != null else 0.0
+
+	var banner: PanelContainer = UiTheme.make_card(UiTheme.ACCENT_AMBER, UiTheme.BG_CARD_ALT, 12, 10, 3)
+	_tab_content.add_child(banner)
+	var bv: VBoxContainer = VBoxContainer.new()
+	bv.add_theme_constant_override("separation", 4)
+	banner.add_child(bv)
+
+	var title_l: Label = Label.new()
+	title_l.text = "FIELD COMMAND — %s · %s (%s)" % [
+		str(bdata["name"]).to_upper(),
+		str(mode_spec.get("name", "Tactical Extraction")).to_upper(),
+		GameState.get_active_difficulty().to_upper(),
+	]
+	title_l.add_theme_font_override("font", UiTheme.get_bold_font())
+	title_l.add_theme_color_override("font_color", UiTheme.ACCENT_AMBER)
+	bv.add_child(title_l)
+
+	var warn_l: Label = Label.new()
+	warn_l.text = "WORLD REMAINS LIVE — Storm Collapse in %.0fs | Objective: Secure loot & reach an Extraction Zone.\nCitadel Market, Armory, Insurance, Import & Gameplay Sliders are locked until extraction." % rem_storm
+	warn_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	warn_l.add_theme_font_size_override("font_size", 12)
+	warn_l.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
+	bv.add_child(warn_l)
+
+	# Field quick navigation
+	var nav: HFlowContainer = HFlowContainer.new()
+	nav.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nav.add_theme_constant_override("h_separation", 8)
+	nav.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(nav)
+
+	var ret_btn: Button = Button.new()
+	ret_btn.text = "RETURN TO RAID [ESC]"
+	UiTheme.style_button_accent(ret_btn, UiTheme.ACCENT_GREEN, true)
+	ret_btn.pressed.connect(func() -> void: close_requested.emit())
+	nav.add_child(ret_btn)
+
+	for pair: Array in [
+		["INVENTORY [TAB]", "InventoryModal", UiTheme.ACCENT_AMBER],
+		["TACTICAL MAP [M]", "TacticalMapModal", UiTheme.ACCENT_TEAL],
+		["FIELD CRAFT (2x2)", "field_craft", UiTheme.ACCENT_GREEN],
+	]:
+		var nb: Button = Button.new()
+		nb.text = str(pair[0])
+		UiTheme.style_button_accent(nb, pair[2], false)
+		var target: String = str(pair[1])
+		nb.pressed.connect(func() -> void: open_other_modal.emit(target))
+		nav.add_child(nb)
+
+	# Exfils summary
+	if is_instance_valid(_world) and _world.has_method("get_extraction_status_list"):
+		_tab_content.add_child(UiTheme.make_section_header("Extraction Points", UiTheme.ACCENT_GREEN))
+		var exs: Array = _world.call("get_extraction_status_list")
+		for ex_v: Variant in exs:
+			var ex: Dictionary = ex_v as Dictionary
+			var el: Label = Label.new()
+			el.text = " • %s [%.0fm] — %s (%s)" % [str(ex["name"]), float(ex["dist"]), str(ex["status"]), str(ex["req_text"])]
+			el.add_theme_font_size_override("font_size", 12)
+			el.add_theme_color_override("font_color", Color.html(str(ex.get("color_hex", "#4ade80"))))
+			_tab_content.add_child(el)
+
+	# Accessible Audiovisual Controls (live during ACTIVE)
+	_tab_content.add_child(UiTheme.make_section_header("Audiovisual Preferences (Live)", UiTheme.BORDER_CYAN))
+	_add_slider("Field of View", "fov", 55.0, 105.0, 1.0)
+	_add_slider("Master Volume", "master_vol", 0.0, 1.0, 0.05)
+	_add_slider("SFX Volume", "sfx_vol", 0.0, 1.0, 0.05)
+	_add_slider("Music Volume", "music_vol", 0.0, 1.0, 0.05)
+
+	# Two-Step Abandon Confirmation
+	_tab_content.add_child(UiTheme.make_section_header("Emergency Abandonment", UiTheme.ACCENT_RED))
+	if not _abandon_confirm_open:
+		var ab_btn: Button = Button.new()
+		ab_btn.text = "ABANDON RAID..."
+		UiTheme.style_button_accent(ab_btn, UiTheme.ACCENT_RED, false)
+		ab_btn.pressed.connect(func() -> void:
+			if not GameState.session.is_active():
+				return
+			_abandon_confirm_open = true
+			_abandon_confirm_run_id = GameState.session.active_run_id
+			refresh_ui()
+		)
+		_tab_content.add_child(ab_btn)
+	else:
+		var ccard: PanelContainer = UiTheme.make_card(UiTheme.ACCENT_RED, UiTheme.BG_CARD_ALT, 12, 10, 3)
+		_tab_content.add_child(ccard)
+		var cv: VBoxContainer = VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 6)
+		ccard.add_child(cv)
+
+		var risk: Dictionary = GameState.compute_risked_loadout()
+		var keep_parts: Array[String] = ["Starters (Vanguard AR, Chrono Multitool)"]
+		if not GameState.safe_pocket.is_empty():
+			keep_parts.append("Safe Pocket (%d stacks, FiR stripped)" % GameState.safe_pocket.size())
+		if GameState.is_gear_insured():
+			keep_parts.append("Insured Gear (recovered with wear)")
+		var lose_parts: Array[String] = []
+		if not GameState.raid_bag.is_empty():
+			lose_parts.append("Backpack (%d stacks)" % GameState.raid_bag.size())
+		if not GameState.tactical_rig.is_empty():
+			lose_parts.append("Tactical Rig (%d stacks)" % GameState.tactical_rig.size())
+		if not GameState.material_pouch.is_empty():
+			lose_parts.append("Material Pouch (%d stacks)" % GameState.material_pouch.size())
+		if not GameState.is_gear_insured():
+			var rw_n: Array = risk["weapons"]
+			var ra_n: Array = risk["armor"]
+			if not rw_n.is_empty() or not ra_n.is_empty():
+				lose_parts.append("Uninsured Gear (%d weapons, %d armor)" % [rw_n.size(), ra_n.size()])
+
+		var clbl: Label = Label.new()
+		clbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		clbl.text = "CONFIRM ABANDON RAID? (World remains live!)\nKEEP: %s\nLOSE: %s\nNo extraction payout, no clean-extract credit, no KIA XP." % [
+			", ".join(keep_parts),
+			", ".join(lose_parts) if not lose_parts.is_empty() else "None",
+		]
+		clbl.add_theme_color_override("font_color", UiTheme.TEXT_PRIMARY)
+		cv.add_child(clbl)
+
+		var crow: HFlowContainer = HFlowContainer.new()
+		crow.add_theme_constant_override("h_separation", 8)
+		cv.add_child(crow)
+		var cancel_ab: Button = Button.new()
+		cancel_ab.text = "CANCEL — STAY IN RAID"
+		UiTheme.style_button_accent(cancel_ab, UiTheme.BORDER_CYAN, false)
+		cancel_ab.pressed.connect(func() -> void:
+			_abandon_confirm_open = false
+			refresh_ui()
+		)
+		crow.add_child(cancel_ab)
+
+		var confirm_ab: Button = Button.new()
+		confirm_ab.text = "CONFIRM ABANDON (RESOLVE LOSS)"
+		UiTheme.style_button_accent(confirm_ab, UiTheme.ACCENT_RED, true)
+		confirm_ab.pressed.connect(func() -> void:
+			if not GameState.session.is_run_current(_abandon_confirm_run_id):
+				_abandon_confirm_open = false
+				close_requested.emit()
+				return
+			_abandon_confirm_open = false
+			return_citadel_requested.emit()
+		)
+		crow.add_child(confirm_ab)
+
+
+func _build_deploy_tab() -> void:
+	var mode_spec: Dictionary = RaidDirector.get_raid_mode(GameState.selected_raid_mode)
+	var bdata: Dictionary = Registry.get_biome(GameState.selected_biome)
+	var cw: Dictionary = GameState.get_carry_weight_info()
+	var risk: Dictionary = GameState.compute_risked_loadout()
+	var is_ins: bool = GameState.is_gear_insured()
+	var has_meds: bool = (
+		int(GameState.tactical_rig.get("Field Medkit", 0)) > 0
+		or int(GameState.tactical_rig.get("Bandage Roll", 0)) > 0
+		or int(GameState.raid_bag.get("Field Medkit", 0)) > 0
+		or int(GameState.raid_bag.get("Bandage Roll", 0)) > 0
+	)
+
+	# Primary Expedition Decision Card (visible first — not buried under shop cards!)
+	var brief_card: PanelContainer = UiTheme.make_card(UiTheme.ACCENT_GREEN if is_ins else UiTheme.ACCENT_AMBER, UiTheme.BG_CARD_ALT, 12, 10, 3)
+	_tab_content.add_child(brief_card)
+	var bv: VBoxContainer = VBoxContainer.new()
+	bv.add_theme_constant_override("separation", 5)
+	brief_card.add_child(bv)
+
+	var b_hdr: Label = Label.new()
+	b_hdr.text = "EXPEDITION BRIEF  •  %s  •  %s  •  %s" % [
+		str(bdata["name"]).to_upper(),
+		str(mode_spec.get("name", "Tactical Extraction")).to_upper(),
+		GameState.selected_difficulty.to_upper(),
+	]
+	b_hdr.add_theme_font_override("font", UiTheme.get_bold_font())
+	b_hdr.add_theme_color_override("font_color", UiTheme.BORDER_CYAN)
+	bv.add_child(b_hdr)
+
+	var mut_s: String = ", ".join(GameState.selected_mutators) if not GameState.selected_mutators.is_empty() else "None"
+	var packed_summary: String = "Rig %d/%d · Bag %d/%d · Safe %d/%d · Pouch %d/%d" % [
+		GameState.tactical_rig.size(), GameState.get_tactical_rig_capacity(),
+		GameState.raid_bag.size(), GameState.get_backpack_capacity(),
+		GameState.safe_pocket.size(), GameState.get_safe_pocket_capacity(),
+		GameState.material_pouch.size(), GameState.get_material_pouch_capacity(),
+	]
+	var rw_names: Array[String] = []
+	for wid_r: String in risk["weapons"]:
+		rw_names.append(str(Registry.get_weapon(wid_r).get("name", wid_r)))
+	var prot_names: Array[String] = []
+	for wid_p: String in risk.get("protected_weapons", []):
+		prot_names.append(str(Registry.get_weapon(wid_p).get("name", wid_p)))
+	var ra_names: Array = risk["armor"]
+
+	var ins_status_s: String = ""
+	if is_ins:
+		var paid_p: int = int(GameState.insurance_record.get("premium_paid", 0))
+		ins_status_s = "PAID (%d cr) — Covered: %s" % [paid_p, ", ".join(rw_names + ra_names) if not (rw_names.is_empty() and ra_names.is_empty()) else "Policy Active"]
+	elif bool(risk["has_eligible_gear"]):
+		ins_status_s = "UNINSURED (Premium: %d cr; Rig supplies uninsured)" % int(risk["insurance_cost"])
+	else:
+		ins_status_s = "NO ELIGIBLE GEAR AT RISK (Starters / Soulbound protected)"
+
+	var det_lbl: Label = Label.new()
+	det_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	det_lbl.add_theme_font_size_override("font_size", 11)
+	det_lbl.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
+	det_lbl.text = "Mutators: %s  |  Weight: %.1f/%.1f kg (%s)\nPacked Supplies: %s\nGear At Risk: Weapons [%s] · Armor [%s]\nInsurance: %s\nProtected Always: %s & Safe Pocket (%d slots)\nExtraction Payout: Success fee = round((80 + 15×min(kills,10) + 100 boss) × route_factor); extracted goods keep reference value until sold." % [
+		mut_s, float(cw["weight_kg"]), float(cw["max_kg"]), str(cw["state"]),
+		packed_summary,
+		", ".join(rw_names) if not rw_names.is_empty() else "None",
+		", ".join(ra_names) if not ra_names.is_empty() else "None",
+		ins_status_s,
+		", ".join(prot_names) if not prot_names.is_empty() else "Starters",
+		GameState.get_safe_pocket_capacity(),
+	]
+	bv.add_child(det_lbl)
+
+	if not has_meds:
+		var med_warn: Label = Label.new()
+		med_warn.text = "⚠ No medical supplies packed (Warning only — deployment still allowed)."
+		med_warn.add_theme_font_override("font", UiTheme.get_bold_font())
+		med_warn.add_theme_font_size_override("font_size", 11)
+		med_warn.add_theme_color_override("font_color", UiTheme.ACCENT_AMBER)
+		bv.add_child(med_warn)
+
+	var action_flow: HFlowContainer = HFlowContainer.new()
+	action_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	action_flow.add_theme_constant_override("h_separation", 8)
+	action_flow.add_theme_constant_override("v_separation", 6)
+	bv.add_child(action_flow)
+
+	var dep_btn: Button = Button.new()
+	dep_btn.text = "DEPLOY NOW"
+	dep_btn.disabled = SaveManager.cloud_hydration_pending
+	UiTheme.style_button_accent(dep_btn, UiTheme.ACCENT_GREEN, true)
+	dep_btn.pressed.connect(func() -> void: deploy_raid_requested.emit())
+	action_flow.add_child(dep_btn)
+
+	var pack_btn: Button = Button.new()
+	pack_btn.text = "PACK SUPPLIES [TAB]"
+	UiTheme.style_button_accent(pack_btn, UiTheme.BORDER_CYAN, false)
+	pack_btn.pressed.connect(func() -> void: open_other_modal.emit("InventoryModal"))
+	action_flow.add_child(pack_btn)
+
+	var ins_btn: Button = Button.new()
+	if is_ins:
+		var paid_amt: int = int(GameState.insurance_record.get("premium_paid", 0))
+		ins_btn.text = "CANCEL INSURANCE (REFUND %d cr)" % paid_amt
+		UiTheme.style_button_accent(ins_btn, UiTheme.ACCENT_AMBER, true)
+		ins_btn.pressed.connect(func() -> void:
+			var cres: Dictionary = GameState.cancel_insurance()
+			if bool(cres.get("ok", false)):
+				EventBus.notification_pushed.emit("Insurance cancelled (+%d cr refunded)." % int(cres["refund"]), "#4ade80")
+			else:
+				EventBus.notification_pushed.emit(str(cres.get("error", "Cannot cancel")), "#fb7185")
+			refresh_ui()
+		)
+	else:
+		var ins_cost: int = int(risk["insurance_cost"])
+		var has_elig: bool = bool(risk["has_eligible_gear"])
+		ins_btn.text = ("INSURE GEAR (%d cr)" % ins_cost) if has_elig else "NO INSURABLE GEAR"
+		ins_btn.disabled = (not has_elig) or GameState.credits < ins_cost
+		UiTheme.style_button_accent(ins_btn, UiTheme.ACCENT_AMBER, false)
+		ins_btn.pressed.connect(func() -> void:
+			var pres: Dictionary = GameState.purchase_insurance()
+			if bool(pres.get("ok", false)):
+				EventBus.notification_pushed.emit("Loadout insured (-%d cr). Policy covers eligible weapons & armor." % int(pres["premium_paid"]), "#4ade80")
+			else:
+				EventBus.notification_pushed.emit(str(pres.get("error", "Cannot insure")), "#fb7185")
+			refresh_ui()
+		)
+	action_flow.add_child(ins_btn)
+
+	var arm_avg: float = GameState.get_average_armor_durability()
+	var arm_cost: int = GameState.get_armor_repair_cost()
+	var arm_rep_btn: Button = Button.new()
+	arm_rep_btn.text = "REPAIR ARMOR (%.0f%% -> %d cr)" % [arm_avg, arm_cost] if arm_cost > 0 else "ARMOR 100%%"
+	arm_rep_btn.disabled = arm_cost <= 0 or GameState.credits < arm_cost
+	UiTheme.style_button_accent(arm_rep_btn, UiTheme.ACCENT_TEAL, false)
+	arm_rep_btn.pressed.connect(func() -> void:
+		var paid: int = GameState.repair_all_armor()
+		if paid > 0:
+			AudioManager.play_sfx("anvil_strike")
+			SaveManager.save_game()
+			refresh_ui()
+	)
+	action_flow.add_child(arm_rep_btn)
+
+	# Pluggable Raid Mode Selector (RaidDirector)
+	_tab_content.add_child(UiTheme.make_section_header("Raid Mode (Pluggable RaidDirector)", UiTheme.ACCENT_AMBER))
+	var rm_grid: GridContainer = GridContainer.new()
+	rm_grid.columns = UiTheme.responsive_columns(self, 2, 2, 1)
+	rm_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rm_grid.add_theme_constant_override("h_separation", 8)
+	rm_grid.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(rm_grid)
+	var all_modes: Dictionary = RaidDirector.get_raid_modes()
+	for mid_v: Variant in all_modes.keys():
+		var mid: String = str(mid_v)
+		var ms: Dictionary = all_modes[mid]
+		var is_msel: bool = GameState.selected_raid_mode == mid
+		var mbtn: Button = Button.new()
+		mbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mbtn.text = "%s%s\n%s" % [
+			str(ms.get("name", mid)).to_upper(),
+			"  ★ ACTIVE" if is_msel else "",
+			str(ms.get("subtitle", "")),
+		]
+		UiTheme.style_button_accent(mbtn, Color.html(str(ms.get("color", "#38bdf8"))), is_msel)
+		var mode_key: String = mid
+		mbtn.pressed.connect(func() -> void:
+			if not GameState.session.can_edit_home():
+				return
+			GameState.selected_raid_mode = mode_key
+			SaveManager.save_game()
+			refresh_ui()
+		)
+		rm_grid.add_child(mbtn)
+
+	# Difficulty Tier selector
+	_tab_content.add_child(UiTheme.make_section_header("Difficulty Tier", UiTheme.BORDER_CYAN))
+	var d_flow: HFlowContainer = HFlowContainer.new()
+	d_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	d_flow.add_theme_constant_override("h_separation", 6)
+	d_flow.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(d_flow)
+	for dname: String in ["Standard", "Veteran", "Nightmare", "Chaos"]:
+		var d: Dictionary = Registry.DIFFICULTIES[dname]
+		var db: Button = Button.new()
+		var is_sel: bool = GameState.selected_difficulty == dname
+		db.text = "%s  (%.2fx Loot)" % [dname.to_upper(), float(d["loot_mult"])]
+		UiTheme.style_button_accent(db, Color(str(d["color"])), is_sel)
+		var dn: String = dname
+		db.pressed.connect(func() -> void:
+			if not GameState.session.can_edit_home():
+				return
+			GameState.selected_difficulty = dn
+			SaveManager.save_game()
+			refresh_ui()
+		)
+		d_flow.add_child(db)
+
+	# 7 Stackable Mutators
+	_tab_content.add_child(UiTheme.make_section_header("Raid Mutators (Stackable)", UiTheme.ACCENT_PURPLE))
+	var m_grid: GridContainer = GridContainer.new()
+	m_grid.columns = UiTheme.responsive_columns(self, 4, 2, 1)
+	m_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m_grid.add_theme_constant_override("h_separation", 6)
+	m_grid.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(m_grid)
+	for mname: String in Registry.MUTATORS.keys():
+		var m: Dictionary = Registry.MUTATORS[mname]
+		var mb: Button = Button.new()
+		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var on: bool = GameState.selected_mutators.has(mname)
+		mb.text = "%s %s (%.2fx)\n%s" % ["[ON]" if on else "[OFF]", mname, float(m["loot_mult"]), str(m.get("desc", ""))]
+		UiTheme.style_button_accent(mb, UiTheme.ACCENT_PURPLE, on)
+		var mn: String = mname
+		mb.pressed.connect(func() -> void:
+			if not GameState.session.can_edit_home():
+				return
+			if GameState.selected_mutators.has(mn):
+				GameState.selected_mutators.erase(mn)
+			else:
+				GameState.selected_mutators.append(mn)
+			SaveManager.save_game()
+			refresh_ui()
+		)
+		m_grid.add_child(mb)
+
+	# 12 Biomes Grid
+	_tab_content.add_child(UiTheme.make_section_header("Raid Sectors (12 Biomes & Apex Bosses)", UiTheme.ACCENT_AMBER))
+	var b_grid: GridContainer = GridContainer.new()
+	b_grid.columns = UiTheme.responsive_columns(self, 3, 2, 1)
+	b_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_grid.add_theme_constant_override("h_separation", 8)
+	b_grid.add_theme_constant_override("v_separation", 8)
+	_tab_content.add_child(b_grid)
+	for b: Dictionary in Registry.BIOMES:
+		var bid: String = str(b["id"])
+		var boss: Dictionary = b["boss"]
+		var sel: bool = GameState.selected_biome == bid
+		var acc: Color = Color(str(b.get("accent_color", "#38bdf8")))
+		var btn: Button = Button.new()
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.text = "%s%s\n%s\nBoss: %s [%s]" % [
+			str(b["name"]).to_upper(),
+			"  ★ SELECTED" if sel else "",
+			str(b.get("subtitle", "")),
+			str(boss["name"]),
+			str(boss["element"]),
+		]
+		UiTheme.style_button_accent(btn, acc, sel)
+		btn.pressed.connect(func() -> void:
+			if not GameState.session.can_edit_home():
+				return
+			GameState.selected_biome = bid
+			SaveManager.save_game()
+			refresh_ui()
+		)
+		b_grid.add_child(btn)
+
+
+func _build_armory_tab() -> void:
+	# Explicit 9-slot Hotbar Selector
+	_tab_content.add_child(UiTheme.make_section_header("Target Hotbar Slot (1–9 — Select Destination Before Equipping)", UiTheme.ACCENT_AMBER))
+	var hb_flow: HFlowContainer = HFlowContainer.new()
+	hb_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hb_flow.add_theme_constant_override("h_separation", 6)
+	hb_flow.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(hb_flow)
+	for si: int in range(9):
+		var swid: String = GameState.hotbar_weapons[si] if si < GameState.hotbar_weapons.size() else ""
+		var sname: String = str(Registry.get_weapon(swid).get("name", swid)) if not swid.is_empty() else "[Empty]"
+		var sb: Button = Button.new()
+		sb.text = "[%d] %s" % [si + 1, sname]
+		UiTheme.style_button_accent(sb, UiTheme.ACCENT_AMBER, _selected_hotbar_slot == si)
+		var cap_si: int = si
+		sb.pressed.connect(func() -> void:
+			_selected_hotbar_slot = cap_si
+			refresh_ui()
+		)
+		hb_flow.add_child(sb)
+
+	_tab_content.add_child(UiTheme.make_section_header("Weapons Armory (24 Weapons — Equip to Slot %d)" % (_selected_hotbar_slot + 1), UiTheme.BORDER_CYAN))
+	var w_grid: GridContainer = GridContainer.new()
+	w_grid.columns = UiTheme.responsive_columns(self, 3, 2, 1)
+	w_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	w_grid.add_theme_constant_override("h_separation", 8)
+	w_grid.add_theme_constant_override("v_separation", 8)
+	_tab_content.add_child(w_grid)
+
+	var active_w: String = GameState.get_active_weapon_id()
+	for wid: String in Registry.WEAPONS.keys():
+		var w: Dictionary = Registry.WEAPONS[wid]
+		var owned: bool = GameState.unlocked_weapons.has(wid)
+		var lost_before: bool = (not owned) and GameState.discovered_weapons.has(wid)
+		var eq_slot: int = GameState.hotbar_weapons.find(wid)
+		var rar_col: Color = UiTheme.get_rarity_color(str(w["rarity"]))
+		var btn: Button = Button.new()
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var action_s: String = ("SLOT %d" % (eq_slot + 1)) if eq_slot >= 0 else ("EQUIP -> SLOT %d" % (_selected_hotbar_slot + 1) if owned else (("REPLACE %d cr" if lost_before else "BUY %d cr") % int(w["cost"])))
+		btn.text = "%s  [%s]\n%s • %s • DMG %.0f\n%s" % [str(w["name"]), str(w["rarity"]), str(w["class"]), str(w["element"]), float(w["dmg"]), action_s]
+		UiTheme.style_button_accent(btn, rar_col, eq_slot >= 0)
+		var w_id: String = wid
+		btn.pressed.connect(func() -> void:
+			if not GameState.session.can_edit_home():
+				return
+			if GameState.unlocked_weapons.has(w_id):
+				var eres: Dictionary = GameState.equip_weapon_to_slot(w_id, _selected_hotbar_slot)
+				if bool(eres.get("ok", false)):
+					SaveManager.save_game()
+				else:
+					EventBus.notification_pushed.emit(str(eres.get("error", "Cannot equip")), "#fbbf24")
+			elif GameState.credits >= int(w["cost"]):
+				GameState.credits -= int(w["cost"])
+				GameState.unlocked_weapons.append(w_id)
+				if not GameState.discovered_weapons.has(w_id):
+					GameState.discovered_weapons.append(w_id)
+				GameState.weapon_durability[w_id] = DurabilityEngine.get_max_durability(w_id, 0)
+				if not GameState.is_gear_insured():
+					GameState.equip_newly_acquired_weapon(w_id)
+				SaveManager.save_game()
+			else:
+				EventBus.notification_pushed.emit("Need %d cr to buy %s." % [int(w["cost"]), str(w["name"])], "#fb7185")
+			refresh_ui()
+		)
+		w_grid.add_child(btn)
+
+	_tab_content.add_child(UiTheme.make_section_header("Weapon Attachments (Applies to Active Weapon)", UiTheme.ACCENT_TEAL))
+	var a_grid: GridContainer = GridContainer.new()
+	a_grid.columns = UiTheme.responsive_columns(self, 5, 3, 2)
+	a_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	a_grid.add_theme_constant_override("h_separation", 6)
+	a_grid.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(a_grid)
+
+	var cur_atts: Dictionary = GameState.weapon_attachments.get(active_w, {})
+	for aid: String in Registry.ATTACHMENTS.keys():
+		var att: Dictionary = Registry.ATTACHMENTS[aid]
+		var owned_a: bool = GameState.unlocked_attachments.has(aid)
+		var installed: bool = str(cur_atts.get(str(att["slot"]), "")) == aid
+		var ab: Button = Button.new()
+		ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ab.text = "%s\n[%s] %s" % [str(att["name"]), str(att["slot"]), "INSTALLED" if installed else ("ATTACH" if owned_a else ("%d cr" % int(att["cost"])))]
+		UiTheme.style_button_accent(ab, UiTheme.ACCENT_TEAL, installed)
+		var a_id: String = aid
+		ab.pressed.connect(func() -> void:
+			if not GameState.session.can_edit_home():
+				return
+			if not GameState.unlocked_attachments.has(a_id):
+				if GameState.credits < int(att["cost"]):
+					return
+				GameState.credits -= int(att["cost"])
+				GameState.unlocked_attachments.append(a_id)
+			var wmap: Dictionary = GameState.weapon_attachments.get(active_w, {})
+			wmap[str(att["slot"])] = a_id
+			GameState.weapon_attachments[active_w] = wmap
+			SaveManager.save_game()
+			refresh_ui()
+		)
+		a_grid.add_child(ab)
+
+
+func _build_abilities_tab() -> void:
+	_tab_content.add_child(UiTheme.make_section_header("Combat Companions (6)", UiTheme.ACCENT_TEAL))
+	var c_grid: GridContainer = GridContainer.new()
+	c_grid.columns = UiTheme.responsive_columns(self, 6, 3, 2)
+	c_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c_grid.add_theme_constant_override("h_separation", 6)
+	c_grid.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(c_grid)
+	for cid: String in Registry.COMPANIONS.keys():
+		var c: Dictionary = Registry.COMPANIONS[cid]
+		var owned: bool = GameState.unlocked_companions.has(cid)
+		var active_c: bool = GameState.equipped_companion == cid
+		var cb: Button = Button.new()
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cb.text = "%s\n%s" % [str(c["name"]), "ACTIVE" if active_c else ("EQUIP" if owned else "%d cr" % int(c["cost"]))]
+		UiTheme.style_button_accent(cb, UiTheme.ACCENT_TEAL, active_c)
+		var c_id: String = cid
+		cb.pressed.connect(func() -> void:
+			if not GameState.session.can_edit_home():
+				return
+			if not GameState.unlocked_companions.has(c_id):
+				if GameState.credits < int(c["cost"]):
+					return
+				GameState.credits -= int(c["cost"])
+				GameState.unlocked_companions.append(c_id)
+			GameState.equipped_companion = c_id
+			SaveManager.save_game()
+			refresh_ui()
+		)
+		c_grid.add_child(cb)
+
+	_tab_content.add_child(UiTheme.make_section_header("Active Abilities (31 — Movement Z / Tactical Q / Utility F / Ultimate G)", UiTheme.BORDER_CYAN))
+	var ab_grid: GridContainer = GridContainer.new()
+	ab_grid.columns = UiTheme.responsive_columns(self, 4, 2, 1)
+	ab_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ab_grid.add_theme_constant_override("h_separation", 6)
+	ab_grid.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(ab_grid)
+	for abid: String in Registry.ABILITIES.keys():
+		var ab: Dictionary = Registry.ABILITIES[abid]
+		var owned: bool = GameState.unlocked_abilities.has(abid)
+		var equipped: bool = str(GameState.equipped_abilities.get(str(ab["slot"]), "")) == abid
+		var ecol: Color = UiTheme.get_element_color(str(ab.get("element", "Kinetic")))
+		var btn: Button = Button.new()
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.text = "%s [%s]\n%s • %.1fs CD\n%s" % [
+			str(ab["name"]),
+			str(ab["slot"]),
+			str(ab.get("element", "Kinetic")),
+			float(ab.get("cd", 6.0)),
+			"EQUIPPED" if equipped else ("EQUIP" if owned else "%d cr" % int(ab["cost"])),
+		]
+		UiTheme.style_button_accent(btn, ecol, equipped)
+		var a_id: String = abid
+		btn.pressed.connect(func() -> void:
+			if not GameState.session.can_edit_home():
+				return
+			if not GameState.unlocked_abilities.has(a_id):
+				if GameState.credits < int(ab["cost"]):
+					return
+				GameState.credits -= int(ab["cost"])
+				GameState.unlocked_abilities.append(a_id)
+			GameState.equipped_abilities[str(ab["slot"])] = a_id
+			SaveManager.save_game()
+			refresh_ui()
+		)
+		ab_grid.add_child(btn)
+
+
+func _build_upgrades_tab() -> void:
+	_tab_content.add_child(UiTheme.make_section_header("Citadel & Rig Tier Upgrades", UiTheme.ACCENT_AMBER))
+	_add_tier_upgrade("Backpack", GameState.backpack_level, Registry.BACKPACK_TIERS, func() -> void: GameState.backpack_level += 1)
+	_add_tier_upgrade("Safe Pocket", GameState.safe_pocket_level, Registry.SAFE_POCKET_TIERS, func() -> void: GameState.safe_pocket_level += 1)
+	_add_tier_upgrade("Citadel Stash", GameState.stash_level, Registry.STASH_TIERS, func() -> void: GameState.stash_level += 1)
+	_add_tier_upgrade("Queue Speed", GameState.queue_speed_level, Registry.QUEUE_SPEED_TIERS, func() -> void: GameState.queue_speed_level += 1)
+	_add_tier_upgrade("Hydroponics Bay", GameState.hydroponics_level, Registry.HYDROPONICS_TIERS, func() -> void: GameState.hydroponics_level += 1)
+	_add_tier_upgrade("Multitool Tier", GameState.multitool_tier, Registry.MULTITOOLS, func() -> void: GameState.multitool_tier += 1)
+
+
+func _add_tier_upgrade(label_txt: String, cur_lv: int, tiers: Array[Dictionary], on_up: Callable) -> void:
+	var card: PanelContainer = UiTheme.make_card(UiTheme.BORDER_MUTED)
+	_tab_content.add_child(card)
+	var row: HFlowContainer = HFlowContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("h_separation", 10)
+	row.add_theme_constant_override("v_separation", 6)
+	card.add_child(row)
+
+	var cur_idx: int = clampi(cur_lv - 1, 0, tiers.size() - 1)
+	var lbl: Label = Label.new()
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.text = "%s — Lv.%d / %d (%s)" % [label_txt, cur_lv, tiers.size(), str(tiers[cur_idx]["name"])]
+	lbl.add_theme_font_override("font", UiTheme.get_bold_font())
+	row.add_child(lbl)
+
+	if cur_lv < tiers.size():
+		var nxt: Dictionary = tiers[cur_lv]
+		var can_pay: bool = GameState.credits >= int(nxt["cost"]) and GameState.has_materials(nxt.get("mats", {}))
+		var btn: Button = Button.new()
+		var mat_s: String = UiTheme.format_mats(nxt.get("mats", {}))
+		btn.text = "UPGRADE -> %s (%d cr%s)" % [str(nxt["name"]), int(nxt["cost"]), (" + " + mat_s) if mat_s != "None" else ""]
+		btn.disabled = not can_pay
+		UiTheme.style_button_accent(btn, UiTheme.ACCENT_GREEN, can_pay)
+		btn.pressed.connect(func() -> void:
+			if not GameState.session.can_edit_home():
+				return
+			if GameState.credits >= int(nxt["cost"]) and GameState.has_materials(nxt.get("mats", {})):
+				GameState.credits -= int(nxt["cost"])
+				GameState.consume_materials(nxt.get("mats", {}))
+				on_up.call()
+				SaveManager.save_game()
+				refresh_ui()
+		)
+		row.add_child(btn)
+	else:
+		row.add_child(UiTheme.make_badge("MAX TIER", UiTheme.ACCENT_AMBER, 11))
+
+
+func _build_market_tab() -> void:
+	# --- CONTRABAND & TRADER EXCHANGE ---
+	var fperks: Dictionary = GameState.get_faction_trade_perks()
+	var eff_trade: Dictionary = GameplayHooks.compute_effective_stats({"actor": "player", "action": "trade"})
+	var val_mult: float = float(eff_trade.get("contraband_value_mult", 1.0))
+	var stash_contra: Array[Dictionary] = GameState.get_stash_contraband_and_intel()
+
+	_tab_content.add_child(UiTheme.make_section_header("Contraband & Trader Exchange (FiR +35% · Rep & Hooks %.2fx)" % val_mult, UiTheme.ACCENT_AMBER))
+
+	var perk_flow: HFlowContainer = HFlowContainer.new()
+	perk_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	perk_flow.add_theme_constant_override("h_separation", 8)
+	perk_flow.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(perk_flow)
+	perk_flow.add_child(UiTheme.make_stat_pill("Contraband Mult", "%.2fx" % val_mult, UiTheme.ACCENT_AMBER))
+	perk_flow.add_child(UiTheme.make_stat_pill("Insurance Disc.", "-%d%%" % int(round(float(fperks.get("insurance_discount", 0.0)) * 100.0)), UiTheme.ACCENT_GREEN))
+	perk_flow.add_child(UiTheme.make_stat_pill("Shop Discount", "-%d%%" % int(round(float(fperks.get("shop_discount", 0.0)) * 100.0)), UiTheme.BORDER_CYAN))
+	perk_flow.add_child(UiTheme.make_stat_pill("Faction Stock", "ELITE" if bool(fperks.get("elite_stock_unlocked", false)) else ("BONUS" if bool(fperks.get("bonus_stock_unlocked", false)) else "STANDARD"), UiTheme.ACCENT_PURPLE))
+
+	var ex_card: PanelContainer = UiTheme.make_card(UiTheme.ACCENT_AMBER, UiTheme.BG_CARD, 12, 10, 3)
+	_tab_content.add_child(ex_card)
+	var ex_v: VBoxContainer = VBoxContainer.new()
+	ex_v.add_theme_constant_override("separation", 8)
+	ex_card.add_child(ex_v)
+
+	var total_sell_cr: int = 0
+	var total_fir_cr: int = 0
+	var total_rep_val: int = 0
+	if stash_contra.is_empty():
+		var empty_lbl: Label = Label.new()
+		empty_lbl.text = "No Contraband, Intel, or Enemy Dogtags in Citadel Stash. Extract high-value loot from Raids to sell for Credits (+35% FiR bonus) or donate for Faction Reputation."
+		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_lbl.add_theme_font_size_override("font_size", 12)
+		empty_lbl.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
+		ex_v.add_child(empty_lbl)
+	else:
+		var item_list: VBoxContainer = VBoxContainer.new()
+		item_list.add_theme_constant_override("separation", 4)
+		ex_v.add_child(item_list)
+		for entry: Dictionary in stash_contra:
+			var qty: int = int(entry["qty"])
+			var fir_q: int = int(entry["fir_qty"])
+			var unit_p: int = int(entry["unit_sell_price"])
+			var tot_p: int = int(entry["total_sell_price"])
+			var rep_v: int = int(entry["rep_value"])
+			total_sell_cr += tot_p
+			total_fir_cr += int(entry["fir_bonus_cr"])
+			total_rep_val += rep_v
+
+			var row: HBoxContainer = HBoxContainer.new()
+			row.add_theme_constant_override("separation", 8)
+			item_list.add_child(row)
+			var nlbl: Label = Label.new()
+			nlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			nlbl.text = "%s x%d  ($%d/u -> $%d cr  |  +%d Rep)" % [str(entry["name"]), qty, unit_p, tot_p, rep_v]
+			nlbl.add_theme_font_override("font", UiTheme.get_bold_font())
+			nlbl.add_theme_font_size_override("font_size", 12)
+			nlbl.add_theme_color_override("font_color", UiTheme.get_rarity_color(str(entry["rarity"])))
+			row.add_child(nlbl)
+			row.add_child(UiTheme.make_badge(str(entry["category"]).to_upper(), UiTheme.BORDER_CYAN if str(entry["category"]) == "intel" else UiTheme.ACCENT_AMBER, 10))
+			if fir_q > 0:
+				row.add_child(UiTheme.make_badge("FiR x%d (+35%%)" % fir_q, UiTheme.ACCENT_GREEN, 10))
+
+	# Faction Selector for Donate to Faction (5 Factions)
+	var fac_lbl: Label = Label.new()
+	fac_lbl.text = "SELECT RECIPIENT FACTION FOR CONTRABAND & DOGTAG DONATION:"
+	fac_lbl.add_theme_font_override("font", UiTheme.get_bold_font())
+	fac_lbl.add_theme_font_size_override("font_size", 11)
+	fac_lbl.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
+	ex_v.add_child(fac_lbl)
+
+	var fac_flow: HFlowContainer = HFlowContainer.new()
+	fac_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fac_flow.add_theme_constant_override("h_separation", 6)
+	fac_flow.add_theme_constant_override("v_separation", 6)
+	ex_v.add_child(fac_flow)
+	for fac: Dictionary in Registry.FACTIONS:
+		var fid: String = str(fac["id"])
+		var rep_now: int = int(GameState.faction_rep.get(fid, 0))
+		var rank_s: String = ProgressionEngine.get_faction_rank(rep_now)
+		var is_fsel: bool = GameState.selected_trade_faction == fid
+		var fbtn: Button = Button.new()
+		fbtn.text = "%s\n%s (%d Rep)" % [str(fac["name"]).to_upper(), rank_s, rep_now]
+		UiTheme.style_button_accent(fbtn, Color.html(str(fac["color"])), is_fsel)
+		var fac_key: String = fid
+		fbtn.pressed.connect(func() -> void:
+			if not GameState.session.can_edit_home():
+				return
+			GameState.selected_trade_faction = fac_key
+			refresh_ui()
+		)
+		fac_flow.add_child(fbtn)
+
+	# Sell All & Donate to Faction action buttons
+	var ex_btns: HFlowContainer = HFlowContainer.new()
+	ex_btns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ex_btns.add_theme_constant_override("h_separation", 8)
+	ex_btns.add_theme_constant_override("v_separation", 6)
+	ex_v.add_child(ex_btns)
+
+	var sell_btn: Button = Button.new()
+	sell_btn.text = "SELL ALL CONTRABAND (+%d cr%s)" % [total_sell_cr, (" incl. +%d FiR" % total_fir_cr) if total_fir_cr > 0 else ""]
+	sell_btn.disabled = stash_contra.is_empty()
+	UiTheme.style_button_accent(sell_btn, UiTheme.ACCENT_GREEN, not stash_contra.is_empty())
+	sell_btn.pressed.connect(func() -> void:
+		if not GameState.session.can_edit_home():
+			return
+		var sres: Dictionary = GameState.sell_all_contraband()
+		if int(sres["items_sold"]) > 0:
+			AudioManager.play_sfx("arcane_chime")
+			EventBus.notification_pushed.emit("Sold %d Contraband/Intel for +%d cr (+%d FiR bonus)!" % [int(sres["items_sold"]), int(sres["credits_earned"]), int(sres["fir_bonus"])], "#4ade80")
+			SaveManager.save_game()
+			refresh_ui()
+	)
+	ex_btns.add_child(sell_btn)
+
+	var sel_fac_name: String = GameState.selected_trade_faction.replace("_", " ").capitalize()
+	for fac2: Dictionary in Registry.FACTIONS:
+		if str(fac2["id"]) == GameState.selected_trade_faction:
+			sel_fac_name = str(fac2["name"])
+			break
+	var don_btn: Button = Button.new()
+	don_btn.text = "DONATE TO %s (+%d REP)" % [sel_fac_name.to_upper(), total_rep_val]
+	don_btn.disabled = stash_contra.is_empty()
+	UiTheme.style_button_accent(don_btn, UiTheme.ACCENT_PURPLE, not stash_contra.is_empty())
+	don_btn.pressed.connect(func() -> void:
+		if not GameState.session.can_edit_home():
+			return
+		var dres: Dictionary = GameState.donate_contraband_to_faction(GameState.selected_trade_faction)
+		if int(dres["items_donated"]) > 0:
+			AudioManager.play_sfx("arcane_chime")
+			var ru_txt: String = " — RANK UP: %s!" % str(dres["new_rank"]) if bool(dres["rank_up"]) else " (%s · %d Rep)" % [str(dres["new_rank"]), int(dres["new_rep"])]
+			EventBus.notification_pushed.emit("Donated %d items to %s: +%d Rep%s" % [int(dres["items_donated"]), sel_fac_name, int(dres["rep_gained"]), ru_txt], "#c084fc")
+			SaveManager.save_game()
+			refresh_ui()
+	)
+	ex_btns.add_child(don_btn)
+
+	_tab_content.add_child(UiTheme.make_section_header("Black Market & Daily Requisitions (Nyx -15% + Faction Discount)", UiTheme.ACCENT_AMBER))
+	var mc_cost: int = GameState.get_mystery_crate_cost()
+	var mc_btn: Button = Button.new()
+	mc_btn.text = "OPEN MYSTERY CRATE (%d cr)" % mc_cost
+	UiTheme.style_button_accent(mc_btn, UiTheme.ACCENT_AMBER, GameState.credits >= mc_cost)
+	mc_btn.pressed.connect(func() -> void:
+		if not GameState.session.can_edit_home():
+			return
+		var cost_now: int = GameState.get_mystery_crate_cost()
+		if GameState.credits >= cost_now:
+			GameState.credits -= cost_now
+			var drop: Dictionary = ProgressionEngine.roll_mystery_crate()
+			GameState.add_item_to_active_storage(str(drop["item"]), int(drop["qty"]))
+			GameState.credits += int(drop["bonus_credits"])
+			EventBus.notification_pushed.emit("Mystery Crate: +%d %s & +%d cr!" % [int(drop["qty"]), str(drop["item"]), int(drop["bonus_credits"])], "#fbbf24")
+			SaveManager.save_game()
+			refresh_ui()
+	)
+	_tab_content.add_child(mc_btn)
+
+	var d_grid: GridContainer = GridContainer.new()
+	d_grid.columns = UiTheme.responsive_columns(self, 3, 2, 1)
+	d_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	d_grid.add_theme_constant_override("h_separation", 8)
+	d_grid.add_theme_constant_override("v_separation", 8)
+	_tab_content.add_child(d_grid)
+	var shop_disc: float = float(fperks.get("shop_discount", 0.0))
+	var deals_list: Array[Dictionary] = []
+	for d_base: Dictionary in Registry.DAILY_DEALS:
+		deals_list.append(d_base)
+	if bool(fperks.get("bonus_stock_unlocked", false)):
+		deals_list.append({"id": "deal_rep_meds", "name": "Faction Medkit Case [Friendly]", "mat": "Field Medkit", "qty": 3, "cost": 195})
+	if bool(fperks.get("elite_stock_unlocked", false)):
+		deals_list.append({"id": "deal_rep_core", "name": "Syndicate Rift Core [Honored]", "mat": "Rift Core", "qty": 1, "cost": 480})
+	for deal: Dictionary in deals_list:
+		var d_cost: int = maxi(40, int(round(float(deal["cost"]) * (1.0 - shop_disc))))
+		var db: Button = Button.new()
+		db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		db.text = "%s\n%dx %s  (%d cr)" % [str(deal["name"]), int(deal["qty"]), str(deal["mat"]), d_cost]
+		UiTheme.style_button_accent(db, UiTheme.BORDER_CYAN, false)
+		var deal_mat: String = str(deal["mat"])
+		var deal_qty: int = int(deal["qty"])
+		db.pressed.connect(func() -> void:
+			if not GameState.session.can_edit_home():
+				return
+			if GameState.credits >= d_cost:
+				GameState.credits -= d_cost
+				GameState.add_item_to_active_storage(deal_mat, deal_qty)
+				SaveManager.save_game()
+				refresh_ui()
+		)
+		d_grid.add_child(db)
+
+	_tab_content.add_child(UiTheme.make_section_header("Faction Contracts (10 across 5 Factions)", UiTheme.BORDER_CYAN))
+	var c_grid: GridContainer = GridContainer.new()
+	c_grid.columns = UiTheme.responsive_columns(self, 2, 1, 1)
+	c_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c_grid.add_theme_constant_override("h_separation", 8)
+	c_grid.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(c_grid)
+	for c: Dictionary in Registry.CONTRACTS:
+		var cid: String = str(c["id"])
+		var done: bool = GameState.completed_contracts.has(cid)
+		var prog: int = int(GameState.contract_progress.get(cid, 0))
+		var target: int = maxi(1, int(c["target"]))
+		var card: PanelContainer = UiTheme.make_card(UiTheme.ACCENT_GREEN if done else UiTheme.BORDER_MUTED)
+		var vb: VBoxContainer = VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 4)
+		card.add_child(vb)
+
+		var top_r: HBoxContainer = HBoxContainer.new()
+		top_r.add_theme_constant_override("separation", 6)
+		vb.add_child(top_r)
+		var cl: Label = Label.new()
+		cl.text = str(c["name"])
+		cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cl.add_theme_font_override("font", UiTheme.get_bold_font())
+		top_r.add_child(cl)
+		top_r.add_child(UiTheme.make_badge("DONE" if done else "%d/%d" % [prog, target], UiTheme.ACCENT_GREEN if done else UiTheme.ACCENT_AMBER, 10))
+
+		var sub: Label = Label.new()
+		sub.text = "%s  •  Reward: +%d cr, +%d XP" % [str(c["faction"]).to_upper(), int(c["credits"]), int(c["xp"])]
+		sub.add_theme_font_size_override("font_size", 12)
+		sub.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
+		vb.add_child(sub)
+
+		var pb: ProgressBar = ProgressBar.new()
+		pb.max_value = float(target)
+		pb.value = float(mini(prog, target))
+		pb.custom_minimum_size = Vector2(0, 6)
+		pb.show_percentage = false
+		vb.add_child(pb)
+		c_grid.add_child(card)
+
+
+func _build_settings_tab() -> void:
+	_tab_content.add_child(UiTheme.make_section_header("Gameplay, Combat & Audio Tuning", UiTheme.BORDER_CYAN))
+	_add_slider("Field of View", "fov", 55.0, 105.0, 1.0, false)
+	_add_slider("Move Speed", "move_speed", 5.0, 14.0, 0.5, true)
+	_add_slider("Jump Force", "jump_force", 6.0, 16.0, 0.2, true)
+	_add_slider("Max Health", "max_health", 60.0, 300.0, 10.0, true)
+	_add_slider("Max Shield", "max_shield", 0.0, 240.0, 10.0, true)
+	_add_slider("Storm Collapse Duration (s)", "storm_duration", 120.0, 600.0, 30.0, true)
+	_add_slider("Extract Hold Duration (s)", "extract_hold", 6.0, 35.0, 1.0, true)
+	_add_slider("Master Volume", "master_vol", 0.0, 1.0, 0.05, false)
+	_add_slider("SFX Volume", "sfx_vol", 0.0, 1.0, 0.05, false)
+	_add_slider("Music Volume", "music_vol", 0.0, 1.0, 0.05, false)
+
+	var toggles: HFlowContainer = HFlowContainer.new()
+	toggles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	toggles.add_theme_constant_override("h_separation", 8)
+	toggles.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(toggles)
+
+	var dj: CheckButton = CheckButton.new()
+	dj.text = "Exo Double Jump"
+	dj.focus_mode = Control.FOCUS_NONE
+	dj.button_pressed = bool(GameState.settings.get("double_jump", true))
+	dj.disabled = not GameState.session.can_edit_home()
+	dj.toggled.connect(func(v: bool) -> void:
+		if not GameState.session.can_edit_home():
+			return
+		GameState.settings["double_jump"] = v
+		EventBus.settings_changed.emit()
+		SaveManager.save_game()
+	)
+	toggles.add_child(dj)
+
+	for tier_name: String in ["max_fps", "balanced", "ultra"]:
+		var pb: Button = Button.new()
+		var is_on: bool = str(GameState.settings.get("perf_tier", "balanced")) == tier_name
+		pb.text = "PERF: %s" % tier_name.to_upper()
+		UiTheme.style_button_accent(pb, UiTheme.BORDER_CYAN, is_on)
+		var tn: String = tier_name
+		pb.pressed.connect(func() -> void:
+			GameState.settings["perf_tier"] = tn
+			EventBus.settings_changed.emit()
+			SaveManager.save_game()
+			refresh_ui()
+		)
+		toggles.add_child(pb)
+
+	_tab_content.add_child(UiTheme.make_section_header("Checkpoint Policy & Save Data (Schema v2)", UiTheme.ACCENT_PURPLE))
+	var policy_card: PanelContainer = UiTheme.make_card(UiTheme.BORDER_MUTED)
+	_tab_content.add_child(policy_card)
+	var pol_v: VBoxContainer = VBoxContainer.new()
+	pol_v.add_theme_constant_override("separation", 4)
+	policy_card.add_child(pol_v)
+	var pol_lbl: Label = Label.new()
+	pol_lbl.text = "Interruption Policy (R1): Closing or disconnecting during an active expedition rolls back to the last verified departure checkpoint (restoring your prepared kit and paid insurance, with no in-progress loot, field crafting, or field XP). Explicitly clicking Abandon Raid resolves full loss rules."
+	pol_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pol_lbl.add_theme_font_size_override("font_size", 12)
+	pol_lbl.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
+	pol_v.add_child(pol_lbl)
+	var st_lbl: Label = Label.new()
+	st_lbl.text = "Local Storage: %s  |  Cloud Bridge: %s" % [
+		"OK" if SaveManager.last_local_ok else ("FAILED (" + SaveManager.last_error + ")"),
+		SaveManager.last_cloud_status.to_upper(),
+	]
+	st_lbl.add_theme_font_size_override("font_size", 11)
+	st_lbl.add_theme_color_override("font_color", UiTheme.ACCENT_GREEN if SaveManager.last_local_ok else UiTheme.ACCENT_RED)
+	pol_v.add_child(st_lbl)
+
+	var text_edit: TextEdit = TextEdit.new()
+	text_edit.custom_minimum_size = Vector2(0, 110)
+	_tab_content.add_child(text_edit)
+
+	var io_row: HFlowContainer = HFlowContainer.new()
+	io_row.add_theme_constant_override("h_separation", 8)
+	_tab_content.add_child(io_row)
+	var exp_btn: Button = Button.new()
+	exp_btn.text = "EXPORT JSON"
+	UiTheme.style_button_accent(exp_btn, UiTheme.BORDER_CYAN, false)
+	exp_btn.pressed.connect(func() -> void: text_edit.text = SaveManager.export_save_json())
+	io_row.add_child(exp_btn)
+	var imp_btn: Button = Button.new()
+	imp_btn.text = "IMPORT JSON"
+	imp_btn.disabled = not GameState.session.can_import_save()
+	UiTheme.style_button_accent(imp_btn, UiTheme.ACCENT_GREEN, false)
+	imp_btn.pressed.connect(func() -> void:
+		if not GameState.session.can_import_save():
+			EventBus.notification_pushed.emit("Save import is only available in the Citadel.", "#fb7185")
+			return
+		var r: Dictionary = SaveManager.import_save_json(text_edit.text)
+		EventBus.notification_pushed.emit("Save Imported!" if bool(r["ok"]) else ("Import Failed: " + str(r["error"])), "#4ade80" if bool(r["ok"]) else "#fb7185")
+		refresh_ui()
+	)
+	io_row.add_child(imp_btn)
+
+
+func _add_slider(label_txt: String, key: String, min_v: float, max_v: float, step_v: float, home_only: bool = false) -> void:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	_tab_content.add_child(row)
+	var val: float = float(GameState.settings.get(key, min_v))
+	var lbl: Label = Label.new()
+	lbl.custom_minimum_size = Vector2(210, 0)
+	lbl.text = "%s: %.2f" % [label_txt, val] if step_v < 0.2 else "%s: %.1f" % [label_txt, val]
+	row.add_child(lbl)
+	var sl: HSlider = HSlider.new()
+	sl.min_value = min_v
+	sl.max_value = max_v
+	sl.step = step_v
+	sl.value = val
+	sl.editable = (not home_only) or GameState.session.can_edit_home()
+	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sl.value_changed.connect(func(nv: float) -> void:
+		if home_only and not GameState.session.can_edit_home():
+			return
+		GameState.settings[key] = nv
+		lbl.text = "%s: %.2f" % [label_txt, nv] if step_v < 0.2 else "%s: %.1f" % [label_txt, nv]
+		EventBus.settings_changed.emit()
+	)
+	row.add_child(sl)
+
