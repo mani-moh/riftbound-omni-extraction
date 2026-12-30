@@ -3,6 +3,17 @@ extends SceneTree
 var failures: int = 0
 var checks: int = 0
 
+func press_label(parent: Node, prefix: String) -> bool:
+	for child: Node in parent.get_children():
+		if child.is_queued_for_deletion():
+			continue
+		if child is Button and child.text.begins_with(prefix) and not child.disabled:
+			child.pressed.emit()
+			return true
+		if press_label(child, prefix):
+			return true
+	return false
+
 func expect(ok: bool, label: String) -> void:
 	checks += 1
 	if not ok:
@@ -45,6 +56,28 @@ func _initialize() -> void:
 	expect(gs.get_carry_weight_info().weight_kg > start_kg, "equipped guns carry weight")
 	gs.equip_weapon_to_slot("", 2)
 	expect(not gs.compute_risked_loadout().weapons.has("sg_breach"), "stored weapon excluded from risk")
+	gs.hotbar_weapons[2] = "sg_breach"
+	gs.active_hotbar_slot = 0
+	main.open_modal("hub_command")
+	var armory = main.active_modal
+	armory._active_tab = "Armory"
+	armory.refresh_ui()
+	expect(press_label(armory, "[3]"), "select shotgun slot")
+	expect(press_label(armory, "Holo Sight"), "fit selected weapon")
+	expect(gs.weapon_attachments.get("sg_breach", {}).get("Optic") == "holo_sight" and not gs.weapon_attachments.has("ar_vanguard"), "fit selected gun, not currently held rifle")
+	press_label(armory, "Holo Sight")
+	expect(gs.weapon_attachments.get("sg_breach", {}).is_empty() and not gs.weapon_attachments.has("ar_vanguard"), "remove installed fitting without paying again")
+	expect(press_label(armory, "STORE") and gs.hotbar_weapons[2].is_empty(), "leave gun at home with one action")
+	press_label(armory, "[2]")
+	expect(not press_label(armory, "Ext Drum"), "no magazine on a tool")
+	press_label(armory, "[6]")
+	press_label(armory, "Volt Sidearm")
+	expect(gs.hotbar_weapons[5] == "pistol_volt", "new purchase uses selected empty slot")
+	gs.equip_weapon_to_slot("", 5)
+	gs.equip_weapon_to_slot("", 2)
+	main.close_active_modal()
+	expect(not gs.pack_item_from_home("stash", "Iron", 1, "tactical_rig").ok, "rig rejects ore")
+	expect(not gs.pack_item_from_home("stash", "Ammo Crate", 1, "safe_pocket").ok, "case rejects bulk crates")
 	var buggy: Dictionary = registry.STARTER_BLUEPRINTS[3]
 	var cost: Dictionary = load("res://systems/blueprint_engine.gd").compute_blueprint_meta(buggy).total_cost
 	gs.material_pouch = cost.duplicate()
@@ -52,6 +85,16 @@ func _initialize() -> void:
 	main.load_raid()
 	await process_frame
 	var world = main.current_world
+	var drawer = main.get_node("UILayer/LootContainerModal")
+	var items := [{"name":"Thermal Breacher", "revealed":true, "qty":1}, {"name":"Iron", "revealed":false, "qty":2}]
+	drawer.open_container({"pos":world.player.global_position, "loot_items":items}, world)
+	drawer._take_item(1, false)
+	drawer._take_item(0, true)
+	expect(items.size() == 2 and gs.safe_pocket.is_empty(), "no unrevealed loot or pocketing guns")
+	drawer.close_drawer()
+	gs.safe_pocket.clear()
+	gs.material_pouch = cost.duplicate()
+	gs.material_pouch.Iron -= 1
 	gs.raid_kills = 4
 	gs.raid_ammo_reserve.Kinetic = 17
 	gs.active_buffs["stealth"] = 2.0
@@ -78,6 +121,18 @@ func _initialize() -> void:
 	expect(gs.session.is_debrief() and gs.material_pouch.is_empty(), "abandon settles once")
 	main._on_debrief_return_citadel()
 	expect(gs.session.is_home() and gs.unlocked_weapons.has("sg_breach"), "undeployed gun survives")
+	gs.selected_raid_mode = "high_value_blitz"
+	main.load_raid()
+	await process_frame
+	gs.add_item_to_active_storage("Encrypted Hard Drive", 1, true)
+	main.current_world.raid_loop.extract_type = "Perimeter"
+	main.current_world._finish_raid(true)
+	var post_credits: int = gs.credits
+	main.current_world._finish_raid(true)
+	expect(gs.session.is_debrief() and gs.credits == post_credits and gs.stash.get("Encrypted Hard Drive") == 1, "successful run can only bank once")
+	main._on_debrief_return_citadel()
+	saves.load_game()
+	expect(gs.stash_fir_items.get("Encrypted Hard Drive") == 1 and gs.credits == post_credits, "Blitz extraction survives profile reload")
 	main.queue_free()
 	await process_frame
 	print("PASS mechanics: " if failures == 0 else "FAILED mechanics: ", checks - failures, "/", checks)
