@@ -211,6 +211,7 @@ func _initialize() -> void:
 		gs.reset_to_fresh_defaults()
 		load("res://tests/workshop_gear_checks.gd").new().run(gs,expect)
 		await _physical_benches(main,gs)
+		await load("res://tests/estate_checks.gd").new().run(main,gs,expect)
 	main.queue_free()
 	await process_frame
 	print("PASS mechanics: " if failures == 0 else "FAILED mechanics: ", checks - failures, "/", checks)

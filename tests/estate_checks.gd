@@ -1,0 +1,25 @@
+extends RefCounted
+
+func run(main, gs, expect: Callable) -> void:
+	gs.reset_to_fresh_defaults()
+	main.load_citadel()
+	await main.get_tree().process_frame
+	var b := BuildingEngine.new()
+	b.place_piece("solar_panel",Vector3.ZERO)
+	b.place_piece("turret",Vector3(4,0,0))
+	b.place_piece("shield_gen",Vector3(8,0,0))
+	var grid := PowerGridEngine.solve_grid(b.pieces)
+	expect.call(grid.get("requested")==35,"grid reports 35W requested even when short")
+	b.place_piece("solar_panel",Vector3(200,0,0))
+	grid = PowerGridEngine.solve_grid(b.pieces)
+	expect.call(grid.powered_count==1,"isolated solar panel cannot power distant devices")
+	var duplicate := b.place_piece("turret",Vector3(4,0,0))
+	expect.call(duplicate.is_empty(),"reject colocated turrets")
+	b.clear()
+	b.place_piece("campfire",Vector3.ZERO)
+	var roof := b.place_piece("roof",Vector3(4,3.2,0))
+	expect.call(roof.is_empty(),"campfire cannot support a floating roof")
+	var preview := BlueprintEngine.validate_stamp([{"type":"roof","pos":Vector3(0,10,0)}],{},{"Wood":2},true)
+	expect.call(not preview.can_place,"unsupported roof rejected before charging")
+	preview = BlueprintEngine.validate_stamp([{"type":"foundation","theme":"Crystal","pos":Vector3.ZERO}],{},{"Wood":2},true)
+	expect.call(not preview.can_place,"Crystal blueprint includes material cost")
