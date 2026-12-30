@@ -58,6 +58,12 @@ func _ready() -> void:
 
 func refresh_goal() -> void:
 	var w := GameState.workshop
+	if not GameState.estate.plans.is_empty():
+		var id: String = GameState.estate.plans.keys()[0]
+		_progress_lbl.text="BUILD"
+		_title.text=GameState.estate.plans[id].name
+		_detail.text=w.tracker("build:"+id)
+		return
 	if not w.pins.is_empty():
 		var id: String = w.pins.front()
 		_progress_lbl.text = "PROJECT"

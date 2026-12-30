@@ -178,7 +178,7 @@ func _run_fixture_checks() -> Dictionary:
 	# 10. BuildingEngine
 	var be: BuildingEngine = BuildingEngine.new()
 	var fnd: Dictionary = be.place_piece("foundation", Vector3(0, 0, 0), 0, "Timber")
-	var wl: Dictionary = be.place_piece("wall", Vector3(0, 3.2, 0), 0, "Timber")
+	var wl: Dictionary = be.place_piece("wall", Vector3(0, 0.5, 2), 0, "Timber")
 	var col: Array = be.dismantle_piece(int(fnd["id"]))
 	check.call("BuildingEngine (Cascade Collapse)", col.has(int(wl["id"])))
 

@@ -24,6 +24,12 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
+	var catalog=preload("res://ui/construction_catalog.gd").new()
+	catalog.name="ConstructionCatalog"
+	ui_layer.add_child(catalog)
+	var console=preload("res://ui/estate_console.gd").new()
+	console.name="EstateConsole"
+	ui_layer.add_child(console)
 	_register_modals()
 	EventBus.home_profile_replaced.connect(load_citadel)
 	EventBus.station_opened.connect(open_modal)
@@ -39,7 +45,7 @@ func _register_modals() -> void:
 		"CraftingGridModal", "CraftingCodexModal", "FurnaceModal",
 		"AnvilModal", "BrewingModal", "EnchantingModal", "LoomModal",
 		"CookingModal", "ElectronicsModal", "FishingMinigame",
-		"BlueprintModal", "ContraptionGarageModal",
+		"BlueprintModal", "ContraptionGarageModal", "ConstructionCatalog", "EstateConsole",
 	]
 	for n: String in names:
 		var m: Control = ui_layer.get_node_or_null(n) as Control
@@ -198,6 +204,10 @@ func _on_deploy_drone(drone_id: String) -> void:
 
 
 func open_modal(station_or_modal_id: String) -> void:
+	if station_or_modal_id in ["TacticalMapModal","tactical_map"] and GameState.session.can_edit_home(): station_or_modal_id="estate"
+	if station_or_modal_id=="construction" and is_instance_valid(current_world):
+		current_world.construction.cancel()
+		current_world.player.build_mode=true
 	var target_name: String = _map_station_to_modal(station_or_modal_id)
 	if not modals.has(target_name):
 		return
@@ -221,7 +231,9 @@ func open_modal(station_or_modal_id: String) -> void:
 
 func _map_station_to_modal(id: String) -> String:
 	match id.get_slice("@",0):
-		"hub_command", "HubCommandModal", "deploy", "armory": return "HubCommandModal"
+		"estate","hydroponics": return "EstateConsole"
+		"construction": return "ConstructionCatalog"
+		"hub_command", "HubCommandModal", "deploy", "armory", "upgrades": return "HubCommandModal"
 		"inventory", "InventoryModal": return "InventoryModal"
 		"tactical_map", "TacticalMapModal": return "TacticalMapModal"
 		"workbench", "field_craft", "CraftingGridModal": return "CraftingGridModal"
@@ -321,6 +333,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if GameState.session.is_settling() or GameState.session.is_committing():
 		return
 
+	if event.is_action_pressed("build_mode") and active_modal==modals.get("ConstructionCatalog"):
+		current_world.player.build_mode=false
+		close_active_modal()
+		return
 	if event.is_action_pressed("ui_cancel"):
 		if is_instance_valid(loot_container_modal) and loot_container_modal.visible:
 			loot_container_modal.call("close_drawer")
@@ -348,7 +364,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			open_modal("InventoryModal")
 	elif event.is_action_pressed("tactical_map"):
-		if active_modal == modals.get("TacticalMapModal"):
+		if active_modal == modals.get("TacticalMapModal") or active_modal == modals.get("EstateConsole"):
 			close_active_modal()
 		else:
 			open_modal("TacticalMapModal")

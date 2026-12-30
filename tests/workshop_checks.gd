@@ -141,7 +141,7 @@ func run(main: Node, gs: Node, expect: Callable) -> void:
 	expect.call(gs.skill_xp.Crafting==40,"final tray claim pays remaining XP once")
 	gs.reset_to_fresh_defaults()
 	w = gs.workshop
-	var rec := {"type":OVEN,"id":50}
+	var rec := {"type":OVEN,"id":50,"pos":[28,0,8]}
 	var built: String = w.register_piece(rec)
 	gs.citadel_builds.append(rec)
 	w.craft(built,"copper_ingot",2)

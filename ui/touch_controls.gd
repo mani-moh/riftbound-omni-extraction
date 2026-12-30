@@ -96,6 +96,11 @@ func _build_buttons() -> void:
 		b.button_down.connect(func() -> void:
 			if _is_touch_gameplay_blocked():
 				return
+			if is_instance_valid(_world) and (act=="build_mode" or _world.player.build_mode or _world._ghost_active):
+				var press:=InputEventAction.new()
+				press.action=act
+				press.pressed=true
+				if _world.construction.input(press): return
 			Input.action_press(act)
 		)
 		b.button_up.connect(func() -> void: Input.action_release(act))

@@ -73,7 +73,7 @@ func open_with_context(_ctx: String, world: Node3D) -> void:
 	_offsets.clear()
 	_scrolls.clear()
 	_query = ""
-	_category = "All"
+	_category = _ctx.get_slice("@",1) if _ctx.begins_with("inventory@") else "All"
 	_confirm = ""
 	_split = false
 	refresh_ui()
@@ -322,7 +322,7 @@ func _field_details(panel: Panel) -> void:
 
 func group_for(key: String) -> String:
 	if key.ends_with(" rounds") or RaidSession.AMMO_CRATE_GRANTS.has(key): return "Ammo"
-	if Registry.MATERIALS.has(key): return "Materials"
+	if Registry.MATERIALS.has(key) or (GameState.workshop.uses(key).size()>0 and not _usable(key)): return "Materials"
 	var meta := LootEngine.get_item_meta(key)
 	if meta.has("weapon_id") or meta.has("armor_slot") or meta.has("attachment_id"): return "Gear"
 	if meta.get("category") in ["intel","contraband"]: return "Intel"

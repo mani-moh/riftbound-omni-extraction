@@ -42,6 +42,7 @@ var _placement_input_held: bool = false
 var build_rot_deg: int = 0
 var selected_build_piece: String = "foundation"
 var build_tool: String = "place"
+var build_theme := "Timber"
 
 var pitch: float = 0.0
 var bob_t: float = 0.0
@@ -698,12 +699,15 @@ func add_look_delta(delta_xy: Vector2) -> void:
 
 func _inventory_open() -> bool:
 	var main := get_tree().current_scene
-	return main != null and main.has_node("UILayer/InventoryModal") and (main.get_node("UILayer/InventoryModal").visible or main.get_node("UILayer/LootContainerModal").visible)
+	return main != null and main.has_node("UILayer/InventoryModal") and (is_instance_valid(main.get("active_modal")) or main.get_node("UILayer/LootContainerModal").visible)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _inventory_open(): return
 	if GameState.session.is_settling() or GameState.session.is_debrief():
+		return
+	if not is_instance_valid(mounted_contraption) and get_parent().construction.input(event):
+		get_viewport().set_input_as_handled()
 		return
 	if Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
@@ -719,10 +723,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		add_look_delta(event.relative)
 		return
 
-	if get_parent().get("_ghost_active") and (event.is_action_pressed("reload") or event.is_action_pressed("fire") or event.is_action_pressed("ads")):
-		# Let the world rotate/confirm the preview without a second normal build or shot.
-		_placement_input_held = true
-		return
 	if event.is_action_pressed("camera_toggle"):
 		toggle_camera_view()
 	elif event.is_action_pressed("interact"):
@@ -732,24 +732,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("inspect"):
 		inspect_timer = 1.25
 	elif event.is_action_pressed("reload"):
-		if build_mode:
-			build_rot_deg = (build_rot_deg + 90) % 360
-			AudioManager.play_sfx("build_snap")
-		else:
-			start_reload()
-	elif event.is_action_pressed("build_mode"):
-		build_mode = not build_mode
-		if build_mode:
-			is_ads = false
-		EventBus.notification_pushed.emit("Build Mode: %s" % ("ON" if build_mode else "OFF"), "#38bdf8")
-	elif event.is_action_pressed("build_upgrade") and build_mode:
-		build_tool = "upgrade"
-		AudioManager.play_sfx("ui_click")
-		EventBus.notification_pushed.emit("Build Tool: UPGRADE / REPAIR [U]", "#22d3ee")
-	elif build_mode and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_X:
-		build_tool = "dismantle"
-		AudioManager.play_sfx("ui_click")
-		EventBus.notification_pushed.emit("Build Tool: DISMANTLE [X]", "#fb7185")
+		start_reload()
 	elif event.is_action_pressed("ability_move"):
 		trigger_ability("Movement")
 	elif event.is_action_pressed("ability_tactical"):
@@ -1566,13 +1549,8 @@ func _physics_process(delta: float) -> void:
 		_solar_ramp = maxf(0.0, _solar_ramp - delta * 1.4)
 	_chainsaw_active = firing_held and str(active_w.get("special", "")) == "cryo_shred" and not build_mode and mech_timer <= 0.0 and _phantom_timer <= 0.0
 
-	if combat_ready:
-		if build_mode:
-			if Input.is_action_just_pressed("fire"):
-				build_action_requested.emit(build_tool, get_build_aim_point(), build_rot_deg)
-			elif Input.is_action_just_pressed("ads"):
-				build_action_requested.emit("dismantle", get_build_aim_point(), build_rot_deg)
-		elif mech_timer > 0.0:
+	if combat_ready and not build_mode:
+		if mech_timer > 0.0:
 			# Heavy Mech Walker dual miniguns (LMB) + shoulder rockets (RMB)
 			if (Input.is_action_pressed("fire") or _touch_firing) and fire_cooldown <= 0.0:
 				fire_cooldown = 0.09

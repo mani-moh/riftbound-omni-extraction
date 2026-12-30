@@ -37,6 +37,18 @@ Export a backup from **K → Settings & Save** before updating. The new kit stor
 
 Workshop state is an additive schema v2 field. Existing profiles start with tier III permanent facilities to preserve access. Legacy paid orders keep progress and finish normally; they cannot be cancelled because those saves lack the original material bill. Existing concentrated bottles use the Quartz grade. Old brewing jobs that still record Aether duration retain the higher grade. Older game builds cannot read new workshop reservations or trays.
 
+## Citadel construction
+
+Press **B** or choose **Build [B]** to enter construction. Press **G** for the searchable construction catalogue, **P** for the Blueprint Library and **M** in the Citadel for the Estate Operations map. Construction uses the six saved quick slots, quarter-turn rotation, compatible sockets, structural support and a live power overlay. **U** selects repair or upgrade, **X** selects dismantling and **R** rotates. Right click or Escape cancels a preview. On touch devices, use the visible Build and catalogue controls.
+
+The estate starts as the Sanctuary core. Successful raids and the required materials unlock four outer wings: Foundry, Engineering, Habitat and Observatory. Place foundations and floors before upper walls, roofs, doors or machinery. A doorway needs a clear approach. A roof needs structural support. Workstations, defenses, storage, displays and power equipment cannot act as load-bearing supports. Invalid placement never charges materials.
+
+Power is divided into physical networks. Automatic source links require proximity; relays extend them. Use **Estate Operations → Grid** to isolate a circuit, choose a source, set device priority and inspect demand. Batteries store surplus power. Shields, beacons, turrets, tripwires, teleporters, advanced electronics and transit draw electricity. Basic emergency services remain available where the facility design permits them. A powered extraction requires a real 20 W network or its nearby breaker alternative.
+
+The Estate Operations map recognizes enclosed rooms. A powered workshop is formed from a supported enclosure with a doorway, roof, workbench, furnace and storage. Armories recognize a weapon rack, armor mannequin and anvil. Power rooms recognize a battery bank, monitor and relay. Display racks reference exact owned gear copies and clear themselves if that copy leaves the profile.
+
+Blueprints contain a design, wiring preferences and material requirements. They never contain equipment, fuel, jobs or ownership. Captured designs can be filtered, mirrored, rotated, edited, pinned as construction projects, imported through `RB-BP1` share codes and rebuilt in a raid. Construction records keep actual paid bills so dismantling can return the correct materials without inventing Found-in-Raid provenance.
+
 ## Verification
 
 Run **F9 → Run engine sanity checks** in the Citadel or a raid. For the integration suite, use `GODOT=/path/to/godot tests/run.sh` on Linux. It imports the project and starts Main using temporary user storage. Use the wrapper so tests cannot replace player data.

@@ -34,7 +34,7 @@ static func processing(s: Dictionary, furnace: bool) -> bool:
 	return not furnace or burn_index(s,s.queue[0].high_temp) >= 0
 
 static func speed(s: Dictionary) -> float:
-	return GameState.get_queue_speed_mult() * (1.0 + 0.12 * (int(s.tier)-1)) * (Registry.OVERCLOCK_BONUS_MULT if s.powered else 1.0)
+	return GameState.get_queue_speed_mult() * (1.0 + 0.12 * (int(s.tier)-1)) * (Registry.OVERCLOCK_BONUS_MULT if s.powered else 1.0) * (1.1 if s.get("industrial",false) and s.powered else 1.0)
 
 static func valid_number(value: Variant, lo: float, hi: float, whole := false) -> bool:
 	if not (value is float or value is int): return false
@@ -55,10 +55,14 @@ static func valid_save(data: Dictionary, recipes: Dictionary) -> bool:
 	var seen := {}
 	var allowed := {}
 	var installed := {}
+	var machine_ids := {}
 	if not data.get("citadel_builds",[]) is Array: return false
 	for rec in data.get("citadel_builds",[]):
-		if not rec is Dictionary or not rec.has("workshop_id"): continue
-		if not valid_number(rec.workshop_id,0,1e12,true): return false
+		if not rec is Dictionary: return false
+		if not rec.has("workshop_id"): continue
+		if rec.get("type") not in WorkshopCatalog.STATIONS: return false
+		if not valid_number(rec.workshop_id,1,1e12,true) or machine_ids.has(int(rec.workshop_id)): return false
+		machine_ids[int(rec.workshop_id)]=true
 		installed["%s@%d" % [rec.get("type",""),rec.workshop_id]] = true
 	for r in recipes.values():
 		if r.time > 0: allowed[r.name] = true

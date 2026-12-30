@@ -86,6 +86,29 @@ var earned_trophies: Array[String] = []
 var unlocked_lore: Array[String] = []
 var custom_blueprints: Array[Dictionary] = []
 var citadel_builds: Array[Dictionary] = []
+var estate := EstateData.defaults()
+var estate_rooms := {}
+
+func save_estate_preferences(previous: Dictionary) -> bool:
+	if not (session.is_home() or session.is_active()) or not SaveManager.save_game():
+		estate = previous
+		EventBus.notification_pushed.emit("Could not save construction preferences.","#fb7185")
+		return false
+	EventBus.inventory_changed.emit()
+	return true
+
+func pin_construction(bp: Dictionary) -> String:
+	var mats:=BlueprintEngine.action_cost(bp)
+	if mats.is_empty(): return "This design has no material bill."
+	var before := estate.duplicate(true)
+	var id := str(bp.get("id",bp.get("name","Plan")))
+	var label := str(bp.get("name","Plan")).left(48)
+	var plans := {id:{"name":label,"mats":mats}}
+	plans.merge(estate.plans)
+	estate.plans = plans
+	if not save_estate_preferences(before): return "Could not pin construction project."
+	EventBus.notification_pushed.emit("Tracking "+label+" • manage on the Citadel map [M]", "#38bdf8")
+	return ""
 var raids_completed: int = 0
 var bosses_defeated_count: int = 0
 
@@ -282,7 +305,10 @@ func get_safe_pocket_capacity() -> int:
 
 func get_stash_capacity() -> int:
 	var idx: int = clampi(stash_level - 1, 0, Registry.STASH_TIERS.size() - 1)
-	return int(Registry.STASH_TIERS[idx]["slots"])
+	var lockers := 0
+	for r in citadel_builds:
+		if r.get("type")=="loot_crate_storage": lockers+=1
+	return int(Registry.STASH_TIERS[idx]["slots"]) + mini(6,lockers)*10
 
 
 func get_max_carry_weight() -> float:
@@ -545,7 +571,8 @@ func get_armor_repair_cost() -> int:
 	var missing: float = 0.0
 	for slot: String in ["Helm", "Chest", "Boots"]:
 		missing += maxf(0.0, 100.0 - clampf(float(armor_durability.get(slot, 100.0)), 0.0, 100.0))
-	return armor_repair_price(missing)
+	var price := armor_repair_price(missing)
+	return roundi(price*0.9) if estate_rooms.get("armory",false) else price
 
 func armor_repair_price(missing: float) -> int:
 	if missing <= 0.1:
@@ -755,12 +782,17 @@ func equip_newly_acquired_weapon(weapon_id: String) -> int:
 
 
 func clear_lost_weapon_state(weapon_id: String) -> void:
+	clear_display("gun:"+weapon_id)
 	kit.magazines.erase(weapon_id)
 	kit.origins.erase(weapon_id)
 	weapon_durability.erase(weapon_id)
 	weapon_temper.erase(weapon_id)
 	weapon_attachments.erase(weapon_id)
 	weapon_infusions.erase(weapon_id)
+
+func clear_display(key: String) -> void:
+	for r in citadel_builds:
+		if r.get("display")==key: r.erase("display")
 
 
 func repair_loadout_invariants() -> void:
@@ -1901,7 +1933,10 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 		var h_idx: int = clampi(hydroponics_level - 1, 0, Registry.HYDROPONICS_TIERS.size() - 1)
 		hydro_yield = int(Registry.HYDROPONICS_TIERS[h_idx]["yield_per_raid"])
 		stash["Wood"] = int(stash.get("Wood", 0)) + hydro_yield
+		var planters := mini(4,int(estate_rooms.get("planters",0)))
+		if planters: WorkshopJobs.add(stash,"Sun Cap",planters)
 		npc_yields = grant_extraction_npc_yields()
+		if planters: npc_yields.append("Powered planters: +%d Sun Cap" % planters)
 
 		# Expire insurance policy on extraction (never refund on success)
 		insurance_record = {}
@@ -2021,6 +2056,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 				armor_durability[aslot] = float(kit.stored_condition.get("scavenger_" + aslot, 100.0))
 				kit.stored_condition.erase("scavenger_" + aslot)
 				unlocked_armor.erase(akey)
+				clear_display("armor:"+akey)
 				discovered_armor[akey] = true
 
 		# Expire insurance policy after settlement
@@ -2157,6 +2193,8 @@ func reset_to_fresh_defaults() -> void:
 	unlocked_lore = []
 	custom_blueprints = []
 	citadel_builds = []
+	estate = EstateData.defaults()
+	estate_rooms = {}
 	raids_completed = 0
 	bosses_defeated_count = 0
 	in_raid = false
@@ -2246,6 +2284,7 @@ func serialize() -> Dictionary:
 		"unlocked_lore": unlocked_lore.duplicate(),
 		"custom_blueprints": custom_blueprints.duplicate(true),
 		"citadel_builds": citadel_builds.duplicate(true),
+		"estate": estate.duplicate(true),
 		"raids_completed": raids_completed,
 		"bosses_defeated_count": bosses_defeated_count,
 		"settings": settings.duplicate(true),
@@ -2416,6 +2455,7 @@ func hydrate(data: Dictionary) -> void:
 		for cb: Variant in data["citadel_builds"]:
 			if cb is Dictionary:
 				citadel_builds.append((cb as Dictionary).duplicate(true))
+	EstateData.normalize_machine_ids(citadel_builds)
 	raids_completed = maxi(0, int(data.get("raids_completed", 0)))
 	bosses_defeated_count = maxi(0, int(data.get("bosses_defeated_count", 0)))
 	if data.get("settings") is Dictionary:
@@ -2424,6 +2464,7 @@ func hydrate(data: Dictionary) -> void:
 				settings[sk] = data["settings"][sk]
 
 	kit.restore(data.get("equipment_kit", {}) if data.get("equipment_kit") is Dictionary else {})
+	estate = EstateData.restore(data)
 	workshop.restore(data)
 	repair_loadout_invariants()
 	EventBus.settings_changed.emit()

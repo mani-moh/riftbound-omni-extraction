@@ -5,8 +5,11 @@ extends RefCounted
 
 const TERRAIN_SHADER: Shader = preload("res://shaders/terrain_blend.gdshader")
 const ENERGY_SHADER: Shader = preload("res://shaders/energy_field.gdshader")
+const BuildGeometry = preload("res://scenes/build_geometry.gd")
 
 static var _preset_cache: Dictionary = {}
+static var _part_materials: Dictionary = {}
+static var _piece_kits: Dictionary = {}
 
 const PRESET_SPECS: Dictionary = {
 	"concrete": {
@@ -245,76 +248,83 @@ static func _theme_to_preset(theme_name: String) -> String:
 
 static func build_piece_node(piece_data: Dictionary) -> StaticBody3D:
 	var body: StaticBody3D = StaticBody3D.new()
-	var ptype: String = str(piece_data.get("type", "foundation"))
-	var theme_name: String = str(piece_data.get("theme", "Timber"))
-	var spec: Dictionary = Registry.BUILD_PIECES.get(ptype, Registry.BUILD_PIECES["foundation"])
-	var theme: Dictionary = Registry.get_build_theme(theme_name)
-	var size: Vector3 = spec.get("size", Vector3(4, 0.5, 4))
-	var base_col: Color = Color.html(str(theme["color"]))
-	var preset: String = _theme_to_preset(theme_name)
-
-	var mi: MeshInstance3D = MeshInstance3D.new()
-	var cat: String = str(spec.get("cat", "Structure"))
-	var mat: Material
-	if ptype == "glass_dome":
-		var sph: SphereMesh = SphereMesh.new()
-		sph.radius = size.x * 0.5
-		sph.height = size.y
-		sph.is_hemisphere = true
-		mi.mesh = sph
-		mi.position = Vector3(0.0, -size.y * 0.5, 0.0)
-		mat = make_energy_mat(Color("#38bdf8"), Color("#bae6fd"), 8.0, 0.35, 0.36, 1.1)
-	elif ptype == "pillar" or ptype == "power_relay":
-		mi.mesh = HqAssetKit.make_pillar_mesh(size.x * 0.48, size.y, 12)
-		var p_preset: String = "circuit_vein" if ptype == "power_relay" else preset
-		mat = make_pbr_mat(p_preset, base_col, -1.0, -1.0, base_col, 0.55 if ptype == "power_relay" else 0.0)
-	else:
-		var use_vents: bool = cat in ["Defense", "Station"]
-		mi.mesh = HqAssetKit.make_beveled_box(size, -1.0, use_vents)
-		if cat == "Defense":
-			var glow: Color = Color(0.2, 0.9, 1.0) if bool(piece_data.get("powered", false)) else Color(0.95, 0.55, 0.15)
-			mat = make_pbr_mat("hull_panel", base_col.darkened(0.22), 0.34, 0.72, glow, 0.45)
-		elif cat == "Station":
-			mat = make_pbr_mat("hull_panel", Color(0.22, 0.28, 0.36), 0.36, 0.65, Color(0.22, 0.74, 0.97), 0.28)
-		else:
-			var emissive: float = 0.45 if theme_name in ["Neon", "Crystal"] else 0.0
-			mat = make_pbr_mat(preset, base_col, -1.0, -1.0, base_col, emissive, 0.4)
-	mi.material_override = mat
-	body.add_child(mi)
-
-	# Add beveled sci-fi trim / sculpted turret barrel / station top beacon for visual depth
-	if cat == "Defense" and ptype in ["turret", "cryo_turret"]:
-		var accent: Color = Color("#38bdf8") if ptype == "cryo_turret" else Color("#f97316")
-		HqAssetKit.add_mesh(
-			body,
-			HqAssetKit.make_nozzle_mesh(0.42, 0.56, 14),
-			Vector3(0.0, size.y * 0.45, 0.0),
-			make_pbr_mat("hull_panel", Color("#1e293b"), 0.28, 0.78, accent, 0.75)
-		)
-		HqAssetKit.add_mesh(
-			body,
-			HqAssetKit.make_barrel_mesh(0.98, 0.095, 10),
-			Vector3(0.0, size.y * 0.45, -0.55),
-			make_pbr_mat("brushed_metal", Color("#334155"), 0.22, 0.85, accent, 0.55),
-			Vector3(90.0, 0.0, 0.0)
-		)
-	elif cat == "Structure" and ptype in ["foundation", "wall", "roof"]:
-		var tcol: Color = base_col.lightened(0.2) if theme_name in ["Neon", "Crystal"] else base_col.darkened(0.25)
-		HqAssetKit.add_beveled_box(
-			body,
-			Vector3(size.x + 0.06, 0.12, size.z + 0.06),
-			Vector3(0.0, size.y * 0.5 - 0.05, 0.0),
-			make_pbr_mat("brushed_metal", tcol, 0.30, 0.72, tcol, 0.55 if theme_name in ["Neon", "Crystal"] else 0.0)
-		)
-
-	var cs: CollisionShape3D = CollisionShape3D.new()
-	var shape: BoxShape3D = BoxShape3D.new()
-	shape.size = size
-	cs.shape = shape
-	body.add_child(cs)
-
-	body.position = piece_data.get("pos", Vector3.ZERO) + Vector3(0.0, size.y * 0.5, 0.0)
-	body.rotation_degrees.y = float(piece_data.get("rot", 0))
+	_assemble(body, piece_data, null)
 	body.set_meta("piece_id", int(piece_data.get("id", 0)))
-	body.set_meta("piece_type", ptype)
+	body.set_meta("piece_type", str(piece_data.get("type", "foundation")))
 	return body
+
+
+static func build_preview(rec: Dictionary, mat: Material) -> Node3D:
+	var ghost := Node3D.new()
+	_assemble(ghost, rec, mat)
+	return ghost
+
+
+static func _assemble(root: Node3D, rec: Dictionary, ghost: Material) -> void:
+	var kind := str(rec.get("type", "foundation"))
+	if not Registry.BUILD_PIECES.has(kind):
+		kind = "foundation"
+	var size: Vector3 = Registry.BUILD_PIECES[kind].size
+	if not _piece_kits.has(kind):
+		_piece_kits[kind] = BuildGeometry.new(kind, size)
+	var kit: BuildGeometry = _piece_kits[kind]
+	root.position = rec.get("pos", Vector3.ZERO) + Vector3.UP * size.y * 0.5
+	root.rotation_degrees.y = float(rec.get("rot", 0))
+	if root is StaticBody3D:
+		kit.add_collision(root)
+	var theme: Dictionary = Registry.get_build_theme(str(rec.get("theme", "Timber")))
+	for role: String in kit.meshes:
+		var part := MeshInstance3D.new()
+		part.name = role
+		part.mesh = kit.meshes[role]
+		part.material_override = ghost if ghost else _part_material(role, theme, rec)
+		if ghost or role == "field":
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(part)
+
+
+# Shared, immutable finishes. Only theme-bearing parts vary across structural tiers.
+static func _part_material(role: String, theme: Dictionary, rec: Dictionary) -> Material:
+	var tier := str(theme.id)
+	if role == "indicator":
+		role = "cyan" if rec.get("powered", false) else "amber"
+	if role == "lamp" and not rec.get("powered", false):
+		role = "ceramic"
+	var key := role + tier if role in ["panel", "trim"] else role
+	if _part_materials.has(key):
+		return _part_materials[key]
+	var mat: Material
+	match role:
+		"panel", "trim":
+			var tint := Color.html(str(theme.color))
+			var lum := 0.4 if tier in ["Neon", "Crystal"] else 0.0
+			if role == "trim":
+				mat = make_pbr_mat("brushed_metal", tint.lightened(0.36), 0.3, 0.68, tint, lum * 2.0)
+			else:
+				mat = make_pbr_mat(_theme_to_preset(tier), tint, -1.0, -1.0, tint, lum, 0.55)
+		"field":
+			mat = make_energy_mat(Color("38bdf8"), Color("bae6fd"), 8.0, 0.35, 0.36, 1.1)
+		"steel":
+			mat = make_pbr_mat("brushed_metal", Color("8197b0"), 0.3, 0.67)
+		"ceramic":
+			mat = make_pbr_mat("hull_panel", Color("d6e1e6"), 0.34, 0.35)
+		"brass":
+			mat = make_pbr_mat("brushed_metal", Color("e79a4f"), 0.32, 0.62)
+		"leather":
+			mat = make_pbr_mat("carbon_weave", Color("126675"), 0.8, 0.12)
+		"solar":
+			mat = make_pbr_mat("circuit_vein", Color("1d3977"), 0.2, 0.6, Color("4496ff"), 0.5)
+		"walnut":
+			mat = make_pbr_mat("timber", Color("c47747"), 0.65, 0.08)
+		"cyan", "amber", "violet", "lamp", "mint":
+			var colors := {"cyan":"4adaff", "amber":"ff8933", "violet":"ae79ff", "lamp":"fff3d4", "mint":"45f2bd"}
+			var glow := StandardMaterial3D.new()
+			glow.albedo_color = Color(colors[role])
+			glow.emission_enabled = true
+			glow.emission = glow.albedo_color
+			glow.emission_energy_multiplier = 2.5 if role == "lamp" else 0.95
+			mat = glow
+		_:
+			mat = make_pbr_mat("hull_panel", Color("293749"), 0.38, 0.62)
+	_part_materials[key] = mat
+	return mat

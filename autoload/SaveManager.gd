@@ -121,11 +121,11 @@ func load_game() -> bool:
 	if FileAccess.file_exists(SAVE_PATH):
 		var raw: String = FileAccess.get_file_as_string(SAVE_PATH)
 		var parsed: Variant = JSON.parse_string(raw)
-		if parsed is Dictionary and WorkshopJobs.valid_save(parsed,GameState.workshop.recipes):
+		if parsed is Dictionary and EstateData.valid_import(parsed) and WorkshopJobs.valid_save(parsed,GameState.workshop.recipes):
 			loaded = parsed
 		elif FileAccess.file_exists(BACKUP_PATH):
 			var bak_parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(BACKUP_PATH))
-			if bak_parsed is Dictionary and WorkshopJobs.valid_save(bak_parsed,GameState.workshop.recipes):
+			if bak_parsed is Dictionary and EstateData.valid_import(bak_parsed) and WorkshopJobs.valid_save(bak_parsed,GameState.workshop.recipes):
 				loaded = bak_parsed
 
 	if not loaded.is_empty():
@@ -154,7 +154,7 @@ func apply_cloud_hydration_result(res: Dictionary, expected_gen: int) -> bool:
 		# Ignore stale late cloud completion once a different profile or run has been chosen
 		return false
 	if bool(res.get("ok", false)) and res.get("data") is Dictionary:
-		if not WorkshopJobs.valid_save(res.data,GameState.workshop.recipes):
+		if not EstateData.valid_import(res.data) or not WorkshopJobs.valid_save(res.data,GameState.workshop.recipes):
 			last_cloud_status = "error"
 			return false
 		last_cloud_status = "synced"
@@ -240,6 +240,9 @@ func validate_import_candidate(parsed: Variant) -> Dictionary:
 	if not (parsed is Dictionary):
 		return {"ok": false, "error": "Invalid JSON format (expected object)"}
 	var d: Dictionary = parsed as Dictionary
+	if not d.has("workshop") and d.has("citadel_builds") and d.citadel_builds is Array:
+		d = d.duplicate(true)
+		EstateData.normalize_machine_ids(d.citadel_builds)
 	var ver: int = int(d.get("schema_version", 0))
 	if ver < 1 or ver > SCHEMA_VERSION:
 		return {"ok": false, "error": "Unsupported schema_version: %d" % ver}
@@ -249,7 +252,7 @@ func validate_import_candidate(parsed: Variant) -> Dictionary:
 		return {"ok": false, "error": "Malformed unlocked_weapons field"}
 	if d.has("settings") and not (d["settings"] is Dictionary):
 		return {"ok": false, "error": "Malformed settings field"}
-	if not WorkshopJobs.valid_save(d,GameState.workshop.recipes):
+	if not EstateData.valid_import(d) or not WorkshopJobs.valid_save(d,GameState.workshop.recipes):
 		return {"ok":false,"error":"Invalid workstation queue, fuel or output data"}
 	if d.has("equipment_kit"):
 		if not d.equipment_kit is Dictionary or d.equipment_kit.get("version") != 1:

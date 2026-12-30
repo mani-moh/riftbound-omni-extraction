@@ -10,6 +10,7 @@ extends Control
 
 const NEXT_GOAL_SCENE: PackedScene = preload("res://ui/NextGoalWidget.tscn")
 const RETICLE_SCRIPT: Script = preload("res://ui/reticle_overlay.gd")
+const Catalog: Script = preload("res://ui/construction_catalog.gd")
 
 var _world: Node3D = null
 var _reticle: Control
@@ -78,10 +79,12 @@ var _last_buff_sig: String = ""
 
 # Bottom-Center Abilities & Hotbar
 var _ability_cards: Dictionary = {} # slot -> {panel, name_lbl, cd_bar, cd_lbl, key_badge}
+var _ability_row: HBoxContainer
 var _hotbar_box: HFlowContainer
 
 # Bottom-Right Weapon & Vehicle
 var _weapon_panel: PanelContainer
+var _right_stack: VBoxContainer
 var _weapon_name_lbl: Label
 var _weapon_elem_badge: PanelContainer
 var _weapon_elem_lbl: Label
@@ -97,6 +100,10 @@ var _vehicle_cargo_btn: Button
 # Raid Gadgets & Quick Potions HUD strip
 var _gadget_bar: HBoxContainer
 var _build_bar: PanelContainer
+var _build_slots: GridContainer
+var _build_preview: Label
+var _build_signature: String = ""
+var _overlay_btn: Button
 var _build_prefab_btns: Dictionary = {} # prefab_id -> {btn: Button, cost: Dictionary, name: String}
 var _build_piece_btns: Dictionary = {} # piece_id -> Button
 var _build_subtool_btns: Dictionary = {} # tool_id -> Button
@@ -531,6 +538,7 @@ func _build_hud() -> void:
 
 	var quick_defs: Array[Array] = [
 		["Hub [K]", "hub_command", UiTheme.BORDER_CYAN],
+		["Build [B]", "construction", UiTheme.ACCENT_TEAL],
 		["Bag [Tab]", "inventory", UiTheme.ACCENT_AMBER],
 		["Map [M]", "tactical_map", UiTheme.ACCENT_TEAL],
 		["Exfils [O]", "_toggle_exfils", UiTheme.ACCENT_GREEN],
@@ -542,6 +550,8 @@ func _build_hud() -> void:
 		btn.text = str(qd[0])
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.add_theme_font_size_override("font_size", 12)
+		if UiTheme.is_touch():
+			btn.custom_minimum_size.y = 42
 		var qcol: Color = qd[2]
 		btn.add_theme_stylebox_override("normal", UiTheme.make_panel_style(UiTheme.BG_HUD, Color(qcol.r, qcol.g, qcol.b, 0.55), 1, 4, 9, 5))
 		btn.add_theme_stylebox_override("hover", UiTheme.make_panel_style(UiTheme.BG_BTN_HOVER, qcol, 1, 4, 9, 5))
@@ -778,6 +788,7 @@ func _build_hud() -> void:
 	bot_row.add_child(center_bot)
 
 	var ab_row: HBoxContainer = HBoxContainer.new()
+	_ability_row = ab_row
 	ab_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ab_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	ab_row.add_theme_constant_override("separation", 6)
@@ -856,28 +867,31 @@ func _build_hud() -> void:
 	bb_v.add_theme_constant_override("separation", 4)
 	_build_bar.add_child(bb_v)
 
-	# Pass 23/24: Compact Sub-Tool switcher row + Live Power Grid Load pill
-	var subtool_row: HBoxContainer = HBoxContainer.new()
+	_build_preview = _hud_label("", 14, UiTheme.TEXT_PRIMARY, true)
+	_build_preview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_build_preview.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bb_v.add_child(_build_preview)
+	var subtool_row: HFlowContainer = HFlowContainer.new()
 	subtool_row.mouse_filter = Control.MOUSE_FILTER_PASS
-	subtool_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	subtool_row.add_theme_constant_override("separation", 5)
+	subtool_row.alignment = FlowContainer.ALIGNMENT_CENTER
+	subtool_row.add_theme_constant_override("h_separation", 5)
 	bb_v.add_child(subtool_row)
+	var browse: Button = _build_button("Catalogue [G]", UiTheme.ACCENT_TEAL)
+	browse.pressed.connect(func() -> void: EventBus.station_opened.emit("construction"))
+	subtool_row.add_child(browse)
 
 	var subtool_defs: Array[Array] = [
-		["place", "PLACE", UiTheme.BORDER_CYAN],
-		["upgrade", "UPGRADE / REPAIR [U]", UiTheme.ACCENT_GREEN],
-		["dismantle", "DISMANTLE [X]", UiTheme.ACCENT_RED],
-		["capture", "CAPTURE", UiTheme.ACCENT_AMBER],
+		["place", "Place", UiTheme.BORDER_CYAN],
+		["move", "Move", UiTheme.BORDER_CYAN],
+		["upgrade", "Repair / upgrade [U]", UiTheme.ACCENT_GREEN],
+		["dismantle", "Dismantle [X]", UiTheme.ACCENT_RED],
+		["capture", "Capture", UiTheme.ACCENT_AMBER],
 	]
 	for st_def: Array in subtool_defs:
 		var st_id: String = str(st_def[0])
 		var st_label: String = str(st_def[1])
 		var st_col: Color = st_def[2]
-		var stb: Button = Button.new()
-		stb.text = st_label
-		stb.focus_mode = Control.FOCUS_NONE
-		stb.add_theme_font_size_override("font_size", 10)
-		UiTheme.style_button_accent(stb, st_col, st_id == "place")
+		var stb: Button = _build_button(st_label, st_col)
 		var cap_st: String = st_id
 		stb.pressed.connect(func() -> void:
 			if is_instance_valid(_world):
@@ -888,19 +902,25 @@ func _build_hud() -> void:
 		)
 		subtool_row.add_child(stb)
 		_build_subtool_btns[st_id] = stb
+	_overlay_btn = _build_button("Overlay: Off", UiTheme.ACCENT_TEAL)
+	_overlay_btn.pressed.connect(_cycle_overlay)
+	subtool_row.add_child(_overlay_btn)
+	var manage: Button = _build_button("Manage", UiTheme.ACCENT_AMBER)
+	manage.pressed.connect(func() -> void: _world.construction.inspect())
+	subtool_row.add_child(manage)
 
 	_power_pill = PanelContainer.new()
 	_power_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_power_pill.add_theme_stylebox_override("panel", UiTheme.make_hud_pill(UiTheme.TEXT_SECONDARY, 8, 3, 2))
-	_power_lbl = _hud_label("⚡ 0W / 0W · OFFLINE", 10, UiTheme.TEXT_SECONDARY, true)
+	_power_lbl = _hud_label("GRID OFFLINE", 12, UiTheme.TEXT_SECONDARY, true)
 	_power_pill.add_child(_power_lbl)
-	subtool_row.add_child(_power_pill)
 
 	var pref_row := HFlowContainer.new()
 	pref_row.mouse_filter = Control.MOUSE_FILTER_PASS
 	pref_row.alignment = FlowContainer.ALIGNMENT_CENTER
 	pref_row.add_theme_constant_override("h_separation", 6)
 	bb_v.add_child(pref_row)
+	pref_row.add_child(_power_pill)
 
 	var prefab_defs: Array[Array] = [
 		["prefab_bunker", "tactical_bunker", "Tactical Bunker"],
@@ -917,39 +937,29 @@ func _build_hud() -> void:
 				prefab = op
 				break
 		var pcost: Dictionary = BlueprintEngine.compute_blueprint_meta(prefab).total_cost
-		var pb: Button = Button.new()
-		pb.text = "%s\n%s" % [pname, UiTheme.format_mats(pcost)]
-		pb.focus_mode = Control.FOCUS_NONE
-		pb.add_theme_font_size_override("font_size", 11)
-		UiTheme.style_button_accent(pb, UiTheme.ACCENT_AMBER, false)
+		var pb: Button = _build_button(pname, UiTheme.ACCENT_AMBER)
+		pb.tooltip_text = UiTheme.format_mats(pcost)
 		pb.pressed.connect(func() -> void:
 			if is_instance_valid(_world) and _world.has_method("stamp_blueprint"):
 				_world.call("stamp_blueprint", prefab)
 		)
 		pref_row.add_child(pb)
-		_build_prefab_btns[pid_key] = {"btn": pb, "cost": pcost, "name": pname}
+		_build_prefab_btns[pid_key] = {"btn": pb, "cost": pcost, "name": pname,"bp":prefab}
 
-	var piece_row := HFlowContainer.new()
-	piece_row.mouse_filter = Control.MOUSE_FILTER_PASS
-	piece_row.alignment = FlowContainer.ALIGNMENT_CENTER
-	piece_row.add_theme_constant_override("separation", 4)
-	bb_v.add_child(piece_row)
-	var quick_pieces: Array[Array] = [
-		["foundation", "Foundation"], ["wall", "Wall"], ["roof", "Roof"],
-		["workbench", "Workbench"], ["blast_furnace", "Furnace"], ["campfire", "Campfire"],
-		["anvil_reforger", "Anvil"], ["loom_tailor", "Loom"], ["arcane_table", "Arcane"],
-		["electronics_bench", "Electronics"], ["brewing_lab", "Lab"],
-		["turret", "Turret"], ["solar_panel", "Solar"], ["shield_gen", "Shield Gen"],
-	]
-	for qp: Array in quick_pieces:
-		var qid: String = str(qp[0])
-		var qname: String = str(qp[1])
-		var qb: Button = Button.new()
-		qb.text = qname
-		qb.tooltip_text = UiTheme.format_mats(Registry.BUILD_PIECES[qid].mats)
-		qb.focus_mode = Control.FOCUS_NONE
-		qb.add_theme_font_size_override("font_size", 10)
-		UiTheme.style_button_accent(qb, UiTheme.BORDER_CYAN, false)
+	_build_slots = GridContainer.new()
+	_build_slots.columns = 6
+	_build_slots.mouse_filter = Control.MOUSE_FILTER_PASS
+	_build_slots.add_theme_constant_override("h_separation", 5)
+	bb_v.add_child(_build_slots)
+	for qid: String in Registry.BUILD_PIECES:
+		var spec: Dictionary = Registry.BUILD_PIECES[qid]
+		if spec.cat == "Vehicle":
+			continue
+		var qb: Button = _build_button(str(spec.name), UiTheme.BORDER_CYAN)
+		qb.visible = false
+		qb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		qb.clip_text = true
+		qb.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		var cap_qid: String = qid
 		qb.pressed.connect(func() -> void:
 			if is_instance_valid(_world):
@@ -958,7 +968,7 @@ func _build_hud() -> void:
 					p_ref.selected_build_piece = cap_qid
 					p_ref.build_tool = "place"
 		)
-		piece_row.add_child(qb)
+		_build_slots.add_child(qb)
 		_build_piece_btns[qid] = qb
 
 	_gadget_bar = HBoxContainer.new()
@@ -975,6 +985,7 @@ func _build_hud() -> void:
 
 	# --- BOTTOM-RIGHT: Vehicle Telemetry + Weapon & Ammo Card ---
 	var right_bot: VBoxContainer = VBoxContainer.new()
+	_right_stack = right_bot
 	right_bot.mouse_filter = Control.MOUSE_FILTER_PASS
 	right_bot.size_flags_vertical = Control.SIZE_SHRINK_END
 	right_bot.add_theme_constant_override("separation", 5)
@@ -1066,6 +1077,79 @@ func _build_hud() -> void:
 	_dur_lbl = _hud_label("PRISTINE 100%", 11, UiTheme.TEXT_SECONDARY, false)
 	_dur_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	wv.add_child(_dur_lbl)
+
+
+func _build_button(text: String, color: Color) -> Button:
+	var btn: Button = Button.new()
+	btn.text = text
+	btn.add_theme_font_size_override("font_size", 12)
+	btn.custom_minimum_size.y = 42 if UiTheme.is_touch() else 30
+	_style_build_button(btn, color, false)
+	btn.set_meta("accent", color)
+	return btn
+
+
+func _style_build_button(btn: Button, color: Color, active: bool) -> void:
+	UiTheme.style_button_accent(btn, color, active)
+	for state: String in ["normal", "hover", "pressed"]:
+		var style: StyleBoxFlat = btn.get_theme_stylebox(state) as StyleBoxFlat
+		style.content_margin_left = 8
+		style.content_margin_right = 8
+
+
+func _cycle_overlay() -> void:
+	var modes: Array[String] = ["Off", "Power", "Stability"]
+	var next: int = (modes.find(str(_world.construction.overlay)) + 1) % modes.size()
+	_world.construction.set_overlay(modes[next])
+
+
+func _update_grid_pill(grid: Dictionary) -> void:
+	var produced: float = float(grid.get("total_gen", 0))
+	var load: float = float(grid.get("requested", 0))
+	var shortfall: float = float(grid.get("unserved", 0))
+	var capacity: float = float(grid.get("capacity", 0))
+	var text: String = "GRID    %.0f W gen  /  %.0f W load" % [produced, load]
+	var tone: Color = UiTheme.ACCENT_GREEN if produced > 0 or load > 0 else UiTheme.TEXT_SECONDARY
+	if capacity > 0:
+		text += "  /  %.0f%% battery" % (100.0 * float(grid.get("charge", 0)) / capacity)
+	if shortfall > 0:
+		tone = UiTheme.ACCENT_AMBER
+		text += "  /  %.0f W short" % shortfall
+	if _power_lbl.text != text:
+		_power_lbl.text = text
+		_power_lbl.add_theme_color_override("font_color", tone)
+		_power_pill.add_theme_stylebox_override("panel", UiTheme.make_hud_pill(tone, 8, 3, 2))
+
+
+func _sync_build_controls(player: Variant) -> void:
+	var active: String = str(player.selected_build_piece)
+	var tool: String = str(player.build_tool)
+	var slots: Array = GameState.estate.slots
+	var kit: bool = GameState.get_total_item_count("Tactical Turret Kit") > 0
+	var signature: String = str([slots, active, tool, player.build_theme, kit, GameState.in_raid])
+	if signature == _build_signature:
+		return
+	_build_signature = signature
+	for key: String in _build_subtool_btns:
+		var btn: Button = _build_subtool_btns[key]
+		_style_build_button(btn, btn.get_meta("accent"), tool == key)
+	for btn: Button in _build_piece_btns.values():
+		btn.hide()
+	for index: int in range(slots.size()):
+		var key: String = str(slots[index])
+		var btn: Button = _build_piece_btns.get(key)
+		if btn == null:
+			continue
+		_build_slots.move_child(btn, index)
+		btn.show()
+		var name_text: String = str(Registry.BUILD_PIECES[key].name)
+		var use_kit: bool = key == "turret" and kit
+		btn.text = "%d   %s" % [index + 1, "Turret • kit" if use_kit else name_text]
+		var cost: String = "Tactical Turret Kit" if use_kit else UiTheme.format_mats(BuildingEngine.bill(key, str(player.build_theme)))
+		btn.disabled = GameState.in_raid and Catalog.restricted(key)
+		btn.tooltip_text = name_text + "   /   " + ("Citadel only" if btn.disabled else cost)
+		var selected: bool = active == key and tool == "place"
+		_style_build_button(btn, UiTheme.ACCENT_GREEN if selected else UiTheme.BORDER_CYAN, selected)
 
 
 func _build_ability_card(slot_key: String, bind_key: String) -> Dictionary:
@@ -1437,6 +1521,7 @@ func _apply_responsive_layout() -> void:
 	var sz: Vector2 = get_viewport_rect().size
 	var is_phone_portrait: bool = sz.x < 560.0
 	var is_compact: bool = sz.x < 960.0
+	_build_slots.columns = 3 if is_compact else 6
 
 	var mx: int = 8 if is_phone_portrait else (12 if is_compact else 18)
 	var my: int = 8 if sz.y < 500.0 else 12
@@ -1751,56 +1836,42 @@ func _process(delta: float) -> void:
 			]
 
 	if is_instance_valid(_build_bar):
-		_build_bar.visible = p.build_mode
-		if p.build_mode:
-			var cur_tool: String = str(p.get("build_tool"))
-			var tool_cols: Dictionary = {
-				"place": UiTheme.BORDER_CYAN,
-				"upgrade": UiTheme.ACCENT_GREEN,
-				"dismantle": UiTheme.ACCENT_RED,
-				"capture": UiTheme.ACCENT_AMBER,
-			}
-			for st_k: String in _build_subtool_btns.keys():
-				var stb: Button = _build_subtool_btns[st_k] as Button
-				if is_instance_valid(stb):
-					UiTheme.style_button_accent(stb, tool_cols.get(st_k, UiTheme.BORDER_CYAN), cur_tool == st_k)
-			# Live Power Grid Load Pill
-			if is_instance_valid(_power_pill) and is_instance_valid(_power_lbl):
-				var pg: Variant = _world.get("power_grid_state")
-				var t_gen: float = float(pg.get("total_gen", 0.0)) if pg is Dictionary else 0.0
-				var t_draw: float = float(pg.get("total_draw", 0.0)) if pg is Dictionary else 0.0
-				var p_state: String = "OFFLINE"
-				var p_col: Color = UiTheme.TEXT_SECONDARY
-				if t_gen > 0.0 and t_draw <= t_gen:
-					p_state = "OVERCLOCKED"
-					p_col = UiTheme.ACCENT_GREEN
-				elif t_gen > 0.0 and t_draw > t_gen:
-					p_state = "BROWNOUT"
-					p_col = UiTheme.ACCENT_AMBER
-				_power_lbl.text = "⚡ %.0fW / %.0fW · %s" % [t_gen, t_draw, p_state]
-				_power_lbl.add_theme_color_override("font_color", p_col)
-				_power_pill.add_theme_stylebox_override("panel", UiTheme.make_hud_pill(p_col, 8, 3, 2))
+		var constructing: bool = p.build_mode or _ghost_banner.visible
+		_build_bar.visible = p.build_mode and not _ghost_banner.visible
+		_ability_row.visible = not constructing
+		_hotbar_box.visible = not constructing
+		_gadget_bar.visible = not constructing and _gadget_bar.get_child_count() > 0
+		_weapon_panel.visible = not constructing or (size.x >= 1200 and not UiTheme.is_touch())
+		# Keep touch controls clear of both the quick slots and the stamp prompt.
+		var touch: bool = UiTheme.is_touch() or bool(GameState.settings.get("show_touch_controls", false))
+		_right_stack.custom_minimum_size.x = 298 if constructing and touch and size.x >= 1080 else 0
+		if _build_bar.visible:
+			_sync_build_controls(p)
+			var selected_spec: Dictionary = Registry.BUILD_PIECES.get(p.selected_build_piece, {})
+			var tool_name: String = str(p.build_tool).to_upper()
+			if p.build_tool == "place":
+				tool_name = str(selected_spec.get("name", "Place")).to_upper()
+				if selected_spec.get("cat") in ["Structure", "Access"]:
+					tool_name += "  /  " + str(p.build_theme)
+			var info: String = str(_world.construction.preview_info)
+			_build_preview.text = tool_name + ("    •    " + info if not info.is_empty() else "")
+			_overlay_btn.text = "Overlay: " + str(_world.construction.overlay)
+			_update_grid_pill(_world.power_grid_state)
 			for pid_k: String in _build_prefab_btns.keys():
 				var entry: Dictionary = _build_prefab_btns[pid_k]
 				var pbtn: Button = entry["btn"] as Button
+				entry.cost=BlueprintEngine.action_cost(entry.bp)
 				var can_afford: bool = GameState.has_materials(entry["cost"])
 				if is_instance_valid(pbtn):
+					pbtn.tooltip_text=UiTheme.format_mats(entry.cost)
 					pbtn.disabled = not can_afford
 					pbtn.modulate.a = 1.0 if can_afford else 0.55
-			for qid_k: String in _build_piece_btns.keys():
-				var qbtn: Button = _build_piece_btns[qid_k] as Button
-				if qid_k=="turret":
-					var kit_ready := GameState.get_total_item_count("Tactical Turret Kit")>0
-					qbtn.text = "Turret • kit" if kit_ready else "Turret"
-					qbtn.tooltip_text = "Uses one Tactical Turret Kit" if kit_ready else UiTheme.format_mats(Registry.BUILD_PIECES.turret.mats)
-				if is_instance_valid(qbtn):
-					qbtn.modulate = UiTheme.ACCENT_GREEN if p.selected_build_piece == qid_k else Color.WHITE
 
 	# Pass 23/24: Target Inspect Card
 	if is_instance_valid(_inspect_card):
 		var it_var: Variant = _world.get("inspect_target_info")
 		var it_info: Dictionary = it_var if it_var is Dictionary else {}
-		if p.build_mode and not it_info.is_empty():
+		if _build_bar.visible and not it_info.is_empty():
 			_inspect_card.visible = true
 			var icol: Color = it_info.get("accent", UiTheme.BORDER_CYAN)
 			_inspect_card.add_theme_stylebox_override("panel", UiTheme.make_hud_pill(icol, 12, 7, 3))

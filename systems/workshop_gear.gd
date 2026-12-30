@@ -82,6 +82,7 @@ static func _repairs(out: Array, target: String,title: String,current: float,max
 	if limit <= current: q.error = "Above field repair limit." if field else "Already at full condition."
 	out.append(q)
 	if not field and price>0:
+		if GameState.estate_rooms.get("armory",false): price=maxi(1,roundi(price*0.9))
 		var paid := _quote("specialist:"+target,"specialist","Specialist • "+title,"Restore %.1f → %.1f durability for credits." % [current,maximum],price)
 		paid.limit = maximum
 		out.append(paid)

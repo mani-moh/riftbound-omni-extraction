@@ -32,7 +32,7 @@ func reset(duration_sec: float, mutators: Array = []) -> void:
 	wave_timer = 0.0
 
 
-func step(delta: float, player_pos: Vector3) -> Dictionary:
+func step(delta: float, player_pos: Vector3, transit_power := true) -> Dictionary:
 	elapsed += delta
 	var t: float = clampf(elapsed / storm_duration, 0.0, 1.0)
 	storm_radius = lerpf(Registry.MAP_HALF, 36.0, t)
@@ -45,7 +45,7 @@ func step(delta: float, player_pos: Vector3) -> Dictionary:
 	if extracting:
 		var dist_zone: float = Vector2(player_pos.x - extract_pos.x, player_pos.z - extract_pos.z).length()
 		extract_in_zone = dist_zone <= extract_zone_radius
-		if extract_in_zone:
+		if extract_in_zone and (extract_type!="Powered" or transit_power):
 			extract_progress += delta
 		var spec: Dictionary = Registry.EXTRACTION_TYPES.get(extract_type, Registry.EXTRACTION_TYPES["Loud"])
 		wave_timer += delta

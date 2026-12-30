@@ -136,6 +136,8 @@ func preview(key: String, id: String, qty := 1) -> Dictionary:
 		return _result("Requires " + source(r.name))
 	if GameState.session.is_active() and not r.field: return _result("Citadel production only.")
 	var s := state(key)
+	if kind=="electronics_bench" and key.contains("@") and r.tier>1 and not s.powered:
+		return _result("Advanced assembly requires 10 W. Core electronics remains available.")
 	if int(s.tier) < r.tier: return _result("Requires workstation tier %d." % r.tier)
 	if r.kind == "upgrade":
 		if qty != 1: return _result("One permanent upgrade per order.")
@@ -372,8 +374,11 @@ func _expand(id: String, batches: int, stock: Dictionary, plan: Dictionary, path
 		return
 	var r: Dictionary = recipes[id]
 	plan.cost += int(r.cost) * batches
-	for k in r.mats:
-		var qty := int(r.mats[k])*batches
+	_expand_bill(r.mats,batches,stock,plan,path+[id])
+
+func _expand_bill(mats: Dictionary,batches: int,stock: Dictionary,plan: Dictionary,path: Array) -> void:
+	for k in mats:
+		var qty := int(mats[k])*batches
 		var take := mini(qty,int(stock.get(k,0)))
 		Jobs.add(stock,k,-take)
 		var need := qty-take
@@ -383,13 +388,14 @@ func _expand(id: String, batches: int, stock: Dictionary, plan: Dictionary, path
 			Jobs.add(plan.missing,k,need)
 		else:
 			var n := ceili(float(need)/recipes[part].qty)
-			_expand(part,n,stock,plan,path+[id])
+			_expand(part,n,stock,plan,path)
 			Jobs.add(plan.steps,part,n)
 			Jobs.add(stock,k,n*int(recipes[part].qty)-need)
 
 func project(id: String) -> Dictionary:
 	var plan := {"missing":{},"steps":{},"transit":{},"pending":{},"cost":0,"cycle":false}
-	if not recipes.has(id): return plan
+	var build: Dictionary = GameState.estate.plans.get(id.trim_prefix("build:"),{}) if id.begins_with("build:") else {}
+	if not recipes.has(id) and build.is_empty(): return plan
 	var stock := GameState.stash.duplicate()
 	for s in home.values():
 		for j in s.queue: Jobs.add(plan.pending,j.name,j.qty)
@@ -397,11 +403,12 @@ func project(id: String) -> Dictionary:
 	for k in plan.pending: Jobs.add(stock,k,plan.pending[k])
 	var pending: Dictionary = plan.pending
 	plan.pending = {}
-	var label: String = recipes[id].name
+	var label: String = recipes[id].name if build.is_empty() else ""
 	if pending.has(label):
 		plan.pending[label] = pending[label]
 		return plan
-	_expand(id,1,stock,plan,[])
+	if build.is_empty(): _expand(id,1,stock,plan,[])
+	else: _expand_bill(build.mats,1,stock,plan,[])
 	for k in pending:
 		var allocated := int(pending[k])-int(stock.get(k,0))
 		if allocated > 0: plan.pending[k] = allocated
@@ -412,11 +419,16 @@ func project(id: String) -> Dictionary:
 	return plan
 
 func hint(item: String) -> String:
-	for id in pins:
+	for id in tracked():
 		var p := project(id)
 		if p.missing.has(item): return "Project • %s %d/%d" % [item,p.transit.get(item,0),p.missing[item]]
 		if p.steps.has(producer(item)): return "Project component • "+item
 	return ""
+
+func tracked() -> Array:
+	var list := []
+	for id in GameState.estate.plans: list.append("build:"+id)
+	return list+pins
 
 func tracker(id: String) -> String:
 	var p := project(id)
@@ -427,11 +439,12 @@ func tracker(id: String) -> String:
 	if not p.pending.is_empty(): return "Queued or ready • "+UiTheme.format_mats(p.pending)
 	if not p.steps.is_empty(): return "Next: "+str(recipes[p.steps.keys()[0]].name)
 	if p.cost > GameState.credits: return "Need %d more credits" % (p.cost-GameState.credits)
+	if id.begins_with("build:"): return "Materials ready • open Blueprints [P]"
 	return "Materials ready • " + source(recipes[id].name)
 
 func parts(id: String, commit: bool) -> Dictionary:
 	var out := {"ok":false,"error":"Queue parts at the Citadel.","summary":""}
-	if not GameState.session.can_edit_home() or not recipes.has(id): return out
+	if not GameState.session.can_edit_home() or not (recipes.has(id) or id in tracked()): return out
 	var key := "blast_furnace"
 	var s := state(key)
 	var plan := project(id)
@@ -442,7 +455,7 @@ func parts(id: String, commit: bool) -> Dictionary:
 	var bill := {}
 	# Protect ingredients needed for direct assembly from competing uses.
 	for part in [id]+plan.steps.keys():
-		var r: Dictionary = recipes[part]
+		var r: Dictionary = recipes[part] if recipes.has(part) else {"station":"build","mats":GameState.estate.plans[id.trim_prefix("build:")].mats}
 		if r.station == key: continue
 		for k in r.mats: Jobs.add(stock,k,-int(r.mats[k])*int(plan.steps.get(part,1)))
 	for part in plan.steps:

@@ -118,7 +118,7 @@ func can_open_modal(target_modal: String, _station_id: String = "") -> bool:
 			"CraftingGridModal", "CraftingCodexModal", "FurnaceModal",
 			"AnvilModal", "BrewingModal", "EnchantingModal", "LoomModal",
 			"CookingModal", "ElectronicsModal", "FishingMinigame",
-			"BlueprintModal", "ContraptionGarageModal",
+			"BlueprintModal", "ContraptionGarageModal", "ConstructionCatalog", "EstateConsole",
 		]
 	return true
 
@@ -160,6 +160,15 @@ func get_durable_payload(live_payload: Dictionary) -> Dictionary:
 		# Citadel machines consume only pre-paid inputs. During a raid they
 		# deliver to their own trays, never live inventory or XP.
 		if live_payload.has("workshop"): checkpoint.workshop = live_payload.workshop.duplicate(true)
+		# Layout preferences and saved designs contain no field stock. Only stationary
+		# energy may advance on the frozen estate during an expedition.
+		for k in ["estate","custom_blueprints"]:
+			if live_payload.has(k): checkpoint[k]=live_payload[k].duplicate(true)
+		var charges := {}
+		for r in live_payload.get("citadel_builds",[]):
+			if r.has("charge") and r.has("id"): charges[int(r.id)]=r.charge
+		for r in checkpoint.get("citadel_builds",[]):
+			if charges.has(int(r.get("id",0))): r.charge=charges[int(r.id)]
 		return checkpoint
 	return live_payload.duplicate(true)
 

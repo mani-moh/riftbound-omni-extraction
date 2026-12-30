@@ -53,6 +53,7 @@ func _ready() -> void:
 func open_with_context(_ctx: String, world: Node3D) -> void:
 	_world = world
 	if _ctx == "armory": _active_tab = "Armory"
+	if _ctx == "upgrades": _active_tab = "Upgrades"
 	if _ctx == "deploy": _active_tab = "Deploy"
 	_abandon_confirm_open = false
 	_abandon_confirm_run_id = GameState.session.active_run_id
