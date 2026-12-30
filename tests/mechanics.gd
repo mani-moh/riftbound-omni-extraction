@@ -88,6 +88,27 @@ func _initialize() -> void:
 	main.load_raid()
 	await process_frame
 	var world = main.current_world
+	var carried: Dictionary = gs.material_pouch.duplicate()
+	gs.material_pouch = {"Stone":1, "Coal":1, "Copper":1, "Gold":1, "Silicon":1, "Uranium":1, "Quartz":1, "Sulfur":1}
+	var ore := {"id":99, "node":null, "mat":"Iron", "alive":true, "pos":Vector3.ZERO, "hp":1.0}
+	world._hit_resource_node(ore, {})
+	expect(ore.alive and gs.raid_harvests == 0, "full pouch preserves vein and gives no harvest credit")
+	gs.material_pouch.erase("Quartz")
+	world._hit_resource_node(ore, {})
+	expect(not ore.alive and gs.material_pouch.get("Iron") == 2 and gs.raid_harvests == 1, "collect preserved vein once after making space")
+	gs.material_pouch.erase("Iron")
+	var salvage := {"id":90, "node":null, "mesh":null, "arch":"supply_crate", "alive":true, "pos":Vector3.ZERO, "hp":1.0}
+	world._hit_salvage_prop(salvage, 12.0)
+	expect(salvage.alive and gs.material_pouch.Copper == 1 and not gs.material_pouch.has("Iron"), "salvage is all or nothing")
+	gs.material_pouch.erase("Gold")
+	world._hit_salvage_prop(salvage, 12.0)
+	expect(not salvage.alive and gs.material_pouch.get("Wood") == 1 and gs.material_pouch.get("Iron") == 2 and gs.material_pouch.Copper == 2, "retry exact salvage bundle")
+	var drone = world.drone
+	drone.deploy("mk1_quarry", Vector3.ZERO)
+	var tree := {"id":102, "node":null, "mat":"Quartz", "alive":true, "pos":world.player.global_position, "hp":15.0}
+	drone.tick_drone(2.0, world.player, [tree], [])
+	expect(tree.alive and drone.runtime_state.items_collected == 0, "drone leaves uncollectable nodes intact")
+	gs.material_pouch = carried
 	var drawer = main.get_node("UILayer/LootContainerModal")
 	var items := [{"name":"Thermal Breacher", "revealed":true, "qty":1}, {"name":"Iron", "revealed":false, "qty":2}]
 	drawer.open_container({"pos":world.player.global_position, "loot_items":items}, world)
