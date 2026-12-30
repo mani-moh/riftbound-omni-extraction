@@ -193,6 +193,20 @@ func _initialize() -> void:
 	saves.load_game()
 	expect(gs.stash_fir_items.get("Encrypted Hard Drive") == 1 and gs.credits == post_credits, "Blitz extraction survives profile reload")
 	await _inventory(main, gs, saves)
+	gs.reset_to_fresh_defaults()
+	expect(gs.get("workshop") != null, "manufacturing service available for the drone journey")
+	if gs.get("workshop") != null:
+		var w = gs.workshop
+		var project: Dictionary = w.project("mk2_salvage")
+		expect(project.missing == {"Gold":1,"Cobalt":2}, "drone expands both smelts against the starting stash")
+		gs.stash.Gold = 1
+		gs.stash.Cobalt = 2
+		expect(w.parts("mk2_salvage",true).ok, "queue two missing drone components")
+		expect(w.fuel("blast_furnace","Coal Coke") == "", "load coal")
+		w.tick(30.0)
+		w.collect("blast_furnace")
+		expect(w.craft("electronics_bench","mk2_salvage").ok, "assemble MK-II drone")
+		expect(gs.drones_owned.get("mk2_salvage") == 1 and gs.credits == 270, "one drone, one payment")
 	main.queue_free()
 	await process_frame
 	print("PASS mechanics: " if failures == 0 else "FAILED mechanics: ", checks - failures, "/", checks)
