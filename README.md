@@ -2,7 +2,7 @@
 
 [Download the latest playtest](https://github.com/mani-moh/riftbound-omni-extraction/releases/latest) · [Release builds](https://github.com/mani-moh/riftbound-omni-extraction/actions/workflows/releases.yml)
 
-For a typical Windows PC, download **Riftbound-Windows-x86_64.zip**, extract it and run `Riftbound.exe` beside `Riftbound.pck`. The repository is private, so sign in to GitHub first. Each release also includes Windows x86 and ARM64, Linux x86/x64 and ARM32/ARM64, a universal Mac app, a signed Android playtest APK, a Web build for static hosting, and iOS/iPadOS and visionOS developer projects. Apple device builds require Xcode and your own signing team. Windows exports are unsigned and the Mac app is ad-hoc signed without notarization.
+For a typical Windows PC, [download Riftbound-Windows-x86_64.zip](https://github.com/mani-moh/riftbound-omni-extraction/releases/latest/download/Riftbound-Windows-x86_64.zip), extract it and run `Riftbound.exe` beside `Riftbound.pck`. Downloads are public. No GitHub account is required. Each release also includes Windows x86 and ARM64, Linux x86/x64 and ARM32/ARM64, a universal Mac app, a signed Android playtest APK, a Web build for static hosting, and iOS/iPadOS and visionOS developer projects. Apple device builds require Xcode and your own signing team. Windows exports are unsigned and the Mac app is ad-hoc signed without notarization.
 
 Single-player tactical extraction sandbox. Open `project.godot` in Godot 4.5 (GL Compatibility), then run `scenes/Main.tscn` with F5. The first import generates `.godot/` locally. The `pillowfort-v10` tag preserves the original uploaded source.
 
