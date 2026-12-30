@@ -1,5 +1,9 @@
 # Riftbound: Omni-Extraction
 
+[Download the latest playtest](https://github.com/mani-moh/riftbound-omni-extraction/releases/latest) · [Release builds](https://github.com/mani-moh/riftbound-omni-extraction/actions/workflows/releases.yml)
+
+For a typical Windows PC, download **Riftbound-Windows-x86_64.zip**, extract it and run `Riftbound.exe` beside `Riftbound.pck`. The repository is private, so sign in to GitHub first. Each release also includes Windows x86 and ARM64, Linux x86/x64 and ARM32/ARM64, a universal Mac app, a signed Android playtest APK, a Web build for static hosting, and iOS/iPadOS and visionOS developer projects. Apple device builds require Xcode and your own signing team. Windows exports are unsigned and the Mac app is ad-hoc signed without notarization.
+
 Single-player tactical extraction sandbox. Open `project.godot` in Godot 4.5 (GL Compatibility), then run `scenes/Main.tscn` with F5. The first import generates `.godot/` locally. The `pillowfort-v10` tag preserves the original uploaded source.
 
 ## First expedition
@@ -27,3 +31,9 @@ Run **F9 → Run engine sanity checks** in the Citadel or a raid. For the integr
 | Build toolbar bounds and home prefab preview | 42/44 | 44/44 |
 
 The inventory suite extends those cases with migration, grids, pointer dragging, field exchanges, partial reloads, loss, salvage and returned equipment. F9 separately runs 38 diagnostics. The desktop visual smoke test uses 1280×720. Browser exports, touch devices and a full-length balance playthrough still need independent validation.
+
+## Automatic releases
+
+Every push to `main` triggers **Publish Riftbound playtest**. The workflow tests the game, verifies the pinned Godot downloads, exports a clean copy, checks the packages and runs a headless Linux smoke test. It signs and verifies Android separately. Only the current tip of `main` can become Latest. The previous release remains available if any step fails. A manual run on `main` can retry a failed build; existing published commits are skipped.
+
+The Android application ID is `com.manimoh.riftbound.playtest`. Keep the same signing key for in-place upgrades. Repository Actions secrets `RIFTBOUND_ANDROID_KEYSTORE` (base64 PKCS#12, alias `riftbound`) and `RIFTBOUND_ANDROID_PASSWORD` supply it to the signing step. Back up the original key and password privately. Never put either in the project or a release. Without them publication stops before upload.

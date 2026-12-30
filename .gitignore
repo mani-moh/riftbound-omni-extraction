@@ -2,3 +2,6 @@
 build/
 export_credentials.cfg
 *.log
+*.p12
+*.keystore
+*.jks

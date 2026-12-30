@@ -1,0 +1,54 @@
+name: Publish Riftbound playtest
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: riftbound-releases
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install verified Godot 4.5 editor
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 4 https://github.com/godotengine/godot-builds/releases/download/4.5-stable/Godot_v4.5-stable_linux.x86_64.zip -o editor.zip
+          echo 'b5bd5d8a4dd3f44de1d123361beabaafa4825dd05b5e20fd2bfa540f32594f81d82e7c4e86fae420f4faee77d9def573b570f8b156e9c84a4dc2d5123d09e852  editor.zip' | sha512sum -c -
+          unzip -q editor.zip
+          mv Godot_v4.5-stable_linux.x86_64 godot
+          chmod +x godot
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Test mechanics and F9 in an isolated profile
+        run: tests/run.sh
+      - name: Install verified platform templates
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 4 https://github.com/godotengine/godot-builds/releases/download/4.5-stable/Godot_v4.5-stable_export_templates.tpz -o templates.tpz
+          echo '1643140ac56ba8e6d18be34eb27788ec6a216e4a3f45dbcc3e01caf2b28ae9c8229832061e30200e296a1be46cec61e2b54c6d9df190b921ea1d0ad5f3f25ed1  templates.tpz' | sha512sum -c -
+          dest="$HOME/.local/share/godot/export_templates/4.5.stable"
+          mkdir -p "$dest"
+          unzip -qo -j templates.tpz -d "$dest"
+          rm templates.tpz
+      - name: Export and validate desktop, Web, Android and Xcode projects
+        run: bash scripts/export-release.sh
+      - name: Sign and verify the Android playtest APK
+        env:
+          RIFTBOUND_ANDROID_KEYSTORE: ${{ secrets.RIFTBOUND_ANDROID_KEYSTORE }}
+          RIFTBOUND_ANDROID_PASSWORD: ${{ secrets.RIFTBOUND_ANDROID_PASSWORD }}
+        run: bash scripts/sign-android.sh
+      - name: Publish only the complete build of current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-release.sh
