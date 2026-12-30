@@ -22,7 +22,8 @@ func expect(ok: bool, label: String) -> void:
 
 func _initialize() -> void:
 	await process_frame
-	if not OS.get_environment("XDG_DATA_HOME").ends_with("/data") or FileAccess.file_exists("user://riftbound_save_v2.json"):
+	var profile := OS.get_environment("RIFTBOUND_TEST_PROFILE")
+	if profile.is_empty() or not OS.get_user_data_dir().begins_with(profile + "/data/") or FileAccess.file_exists("user://riftbound_save_v2.json"):
 		print("Use tests/run.sh with an isolated profile.")
 		quit(2)
 		return
@@ -34,6 +35,15 @@ func _initialize() -> void:
 	var registry = root.get_node("Registry")
 	var saves = root.get_node("SaveManager")
 	var diag = main.get_node("UILayer/DiagnosticsOverlay")
+	main.current_world.player.build_mode = true
+	for i in range(5):
+		await process_frame
+	var panel: Control = main.hud._weapon_panel
+	expect(panel.get_global_rect().end.x <= root.get_visible_rect().end.x, "build toolbar keeps weapon panel inside viewport")
+	main.hud._build_prefab_btns.prefab_bunker.btn.pressed.emit()
+	expect(main.current_world._ghost_active and gs.stash.Wood == 14, "Citadel prefab preview before payment")
+	main.current_world._cancel_ghost_stamp()
+	main.current_world.player.build_mode = false
 	gs.credits = 741
 	gs.settings.muted = true
 	expect(saves.save_game(), "save sentinel")

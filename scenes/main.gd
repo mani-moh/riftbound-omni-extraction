@@ -18,6 +18,11 @@ var active_modal: Control = null
 var modals: Dictionary = {}
 
 
+func _enter_tree() -> void:
+	# A project-level font is loaded before its TTFs are imported on a clean checkout.
+	ThemeDB.fallback_font = load("res://assets/fonts/default_font.tres")
+
+
 func _ready() -> void:
 	_register_modals()
 	EventBus.station_opened.connect(open_modal)
