@@ -363,11 +363,12 @@ func _rebuild_item_list() -> void:
 		)
 		act_r.add_child(bag_btn)
 
-		var can_safe: bool = GameState.safe_pocket.has(iname) or GameState.safe_pocket.size() < GameState.get_safe_pocket_capacity()
+		var safe_error := GameState.compartment_error("safe_pocket", iname, qty)
 		var safe_btn: Button = Button.new()
-		safe_btn.text = "STASH -> SAFE POCKET"
+		safe_btn.text = "SECURE" if safe_error.is_empty() else "SAFE UNAVAILABLE"
+		safe_btn.tooltip_text = safe_error
 		safe_btn.focus_mode = Control.FOCUS_NONE
-		safe_btn.disabled = not can_safe
+		safe_btn.disabled = not safe_error.is_empty()
 		safe_btn.add_theme_font_size_override("font_size", 10)
 		UiTheme.style_button_accent(safe_btn, UiTheme.ACCENT_GREEN, false)
 		safe_btn.pressed.connect(func() -> void: _take_item(cap_idx, true))
@@ -376,14 +377,23 @@ func _rebuild_item_list() -> void:
 	_take_all_btn.disabled = revealed_count == 0
 
 
+func _can_take() -> bool:
+	if not visible or not GameState.session.can_use_field_items() or not is_instance_valid(_world):
+		return false
+	var player: Node3D = _world.get("player")
+	return is_instance_valid(player) and not _container.get("used", false) and player.global_position.distance_to(_container.get("pos", player.global_position)) <= 8.0
+
+
 func _take_item(idx: int, to_safe_pocket: bool) -> void:
-	if not GameState.session.can_use_field_items() and not GameState.in_raid:
+	if not _can_take():
 		return
 	var items: Variant = _container.get("loot_items", [])
 	if not (items is Array) or idx < 0 or idx >= (items as Array).size():
 		return
 	var arr: Array = items as Array
 	var d: Dictionary = arr[idx] as Dictionary
+	if not d.get("revealed", false):
+		return
 	var iname: String = str(d.get("name", ""))
 	var qty: int = int(d.get("qty", 1))
 	var rar: String = str(d.get("rarity", "Common"))
@@ -391,7 +401,8 @@ func _take_item(idx: int, to_safe_pocket: bool) -> void:
 	var ok: bool = false
 	var dest_tag: String = "Raid Bag"
 	if to_safe_pocket:
-		if GameState.safe_pocket.has(iname) or GameState.safe_pocket.size() < GameState.get_safe_pocket_capacity():
+		var safe_error := GameState.compartment_error("safe_pocket", iname, qty)
+		if safe_error.is_empty():
 			GameState.safe_pocket[iname] = int(GameState.safe_pocket.get(iname, 0)) + qty
 			GameState.mark_item_fir(iname, qty)
 			GameState.session.record_world_acquisition(iname, qty)
@@ -399,7 +410,7 @@ func _take_item(idx: int, to_safe_pocket: bool) -> void:
 			ok = true
 			dest_tag = "Safe Pocket"
 		else:
-			EventBus.notification_pushed.emit("Safe Pocket is full!", "#fb7185")
+			EventBus.notification_pushed.emit(safe_error, "#fb7185")
 			return
 	else:
 		var routed: String = GameState.predict_field_route(iname)
@@ -435,7 +446,7 @@ func _take_item(idx: int, to_safe_pocket: bool) -> void:
 
 
 func _on_take_all() -> void:
-	if not GameState.session.can_use_field_items() and not GameState.in_raid:
+	if not _can_take():
 		return
 	var items: Variant = _container.get("loot_items", [])
 	if not (items is Array):

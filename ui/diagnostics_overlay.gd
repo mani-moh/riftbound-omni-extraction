@@ -1,8 +1,8 @@
 extends Control
 ## F9 Diagnostics & Engine Sanity Overlay: live FPS, draw calls, LOD counts, VFX pool usage,
-## spatial grid stats, and 1-click deterministic sanity test suite across all 30 systems.
+## spatial grid stats and deterministic sanity checks.
 
-const TOTAL_CHECKS: int = 30
+const TOTAL_CHECKS: int = 33
 
 var _world: Node3D = null
 var _fps_lbl: Label
@@ -410,6 +410,11 @@ func _run_fixture_checks() -> Dictionary:
 		bool(r30["ok"])
 	)
 
+	var starter_stats := ArmorEngine.compute_armor_stats({"Helm":"scavenger", "Chest":"scavenger", "Boots":"scavenger"})
+	var protected_load := InventoryEngine.compute_carry_weight({}, {}, {}, 32.0, {"Iron":2}, 5.0)
+	check.call("Armor and protected cargo", is_equal_approx(starter_stats.hp, 15.0) and starter_stats.bag_slots == 2 and protected_load.weight_kg == 5.5)
+	check.call("Vehicle refunds use paid costs", ContraptionEngine.recall_refund({"Iron":5, "Wood":1}) == {"Iron":2} and ContraptionEngine.recall_refund({}).is_empty())
+	check.call("Loadout restrictions", CombatPipeline.accepts_attachment("sg_breach", "holo_sight") and not CombatPipeline.accepts_attachment("tool_chrono", "ext_drum") and not GameState.compartment_error("safe_pocket", "Thermal Breacher", 1).is_empty())
 	var passed: int = int(counts["passed"])
 	var failed: int = int(counts["failed"])
 	var header: String = "[b]SUMMARY: %d / %d PASSED (%d FAILED)[/b]\n\n" % [passed, passed + failed, failed]
@@ -525,7 +530,7 @@ func _run_check_27_departure_and_boundaries() -> Dictionary:
 
 	# 2. HOME vs ACTIVE inventory boundaries & Skiff token isolation (Case D)
 	if err == "":
-		GameState.stash = {"Iron": 10, "Extract Beacon Token": 1}
+		GameState.stash = {"Iron": 10, "Extraction Beacon Token": 1}
 		GameState.credits = 149
 		GameState.selected_biome = "shattered_metropolis"
 		GameState.selected_difficulty = "Standard"
@@ -540,8 +545,8 @@ func _run_check_27_departure_and_boundaries() -> Dictionary:
 		else:
 			GameState.confirm_departure_commit()
 			# Skiff token is in HOME stash only, credits=149 -> Skiff unavailable
-			if GameState.get_accessible_item_count("Extract Beacon Token", "field_skiff_token") != 0:
-				err = "Expected 0 carried Skiff tokens during ACTIVE, got %d" % GameState.get_accessible_item_count("Extract Beacon Token", "field_skiff_token")
+			if GameState.get_accessible_item_count("Extraction Beacon Token", "field_skiff_token") != 0:
+				err = "Expected 0 carried Skiff tokens during ACTIVE, got %d" % GameState.get_accessible_item_count("Extraction Beacon Token", "field_skiff_token")
 			elif GameState.get_total_item_count("Iron") != 0:
 				err = "Expected 0 accessible Iron in ACTIVE when 10 left in stash, got %d" % GameState.get_total_item_count("Iron")
 			# UI selection edits during ACTIVE must not alter committed config
@@ -568,20 +573,20 @@ func _run_check_27_departure_and_boundaries() -> Dictionary:
 	# 3. Packed token works once in ACTIVE; pocketed token not auto-used
 	if err == "":
 		GameState.reset_to_fresh_defaults()
-		GameState.stash = {"Extract Beacon Token": 2}
-		var pk_tok: Dictionary = GameState.pack_item_from_home("stash", "Extract Beacon Token", 1, "tactical_rig")
-		var pk_safe: Dictionary = GameState.pack_item_from_home("stash", "Extract Beacon Token", 1, "safe_pocket")
+		GameState.stash = {"Extraction Beacon Token": 2}
+		var pk_tok: Dictionary = GameState.pack_item_from_home("stash", "Extraction Beacon Token", 1, "tactical_rig")
+		var pk_safe: Dictionary = GameState.pack_item_from_home("stash", "Extraction Beacon Token", 1, "safe_pocket")
 		if not bool(pk_tok.get("ok", false)) or not bool(pk_safe.get("ok", false)):
 			err = "Expected packing tokens ok, got rig=%s safe=%s" % [str(pk_tok), str(pk_safe)]
 		else:
 			GameState.prepare_departure_commit()
 			GameState.confirm_departure_commit()
-			var avail_tok: int = GameState.get_accessible_item_count("Extract Beacon Token", "field_skiff_token")
+			var avail_tok: int = GameState.get_accessible_item_count("Extraction Beacon Token", "field_skiff_token")
 			if avail_tok != 1:
 				err = "Expected 1 usable Skiff token (excluding safe_pocket), got %d" % avail_tok
 			else:
-				var spent_tok: bool = GameState.consume_materials({"Extract Beacon Token": 1}, "field_skiff_token")
-				if not spent_tok or int(GameState.tactical_rig.get("Extract Beacon Token", 0)) != 0 or int(GameState.safe_pocket.get("Extract Beacon Token", 0)) != 1:
+				var spent_tok: bool = GameState.consume_materials({"Extraction Beacon Token": 1}, "field_skiff_token")
+				if not spent_tok or int(GameState.tactical_rig.get("Extraction Beacon Token", 0)) != 0 or int(GameState.safe_pocket.get("Extraction Beacon Token", 0)) != 1:
 					err = "Expected rig token consumed and safe_pocket preserved"
 
 	_restore_runtime_state(snap)
@@ -645,10 +650,10 @@ func _run_check_28_consumables_and_conservation() -> Dictionary:
 		GameState.stash = {"Field Medkit": 3}
 		GameState.meals_owned = {"Rift Stew": 2}
 		GameState.potions_owned = {"Concentrated Thermal Tonic": 2}
-		GameState.drones_owned = {"mk1_scout": 2}
+		GameState.drones_owned = {"mk1_quarry": 2}
 		GameState.gadgets_owned = {"vault_bypass_keycard": 2}
 		GameState.pack_item_from_home("potions_owned", "Concentrated Thermal Tonic", 1, "tactical_rig")
-		GameState.pack_item_from_home("drones_owned", "mk1_scout", 1, "raid_bag")
+		GameState.pack_item_from_home("drones_owned", "mk1_quarry", 1, "raid_bag")
 		GameState.pack_item_from_home("gadgets_owned", "vault_bypass_keycard", 1, "tactical_rig")
 		GameState.prepare_departure_commit()
 		GameState.confirm_departure_commit()
@@ -664,12 +669,12 @@ func _run_check_28_consumables_and_conservation() -> Dictionary:
 		else:
 			# Consume carried copies and verify home copies untouched (1 remaining at home each)
 			var p_res: Dictionary = GameState.consume_potion("Concentrated Thermal Tonic")
-			var d_ok: bool = GameState.consume_drone("mk1_scout")
+			var d_ok: bool = GameState.consume_drone("mk1_quarry")
 			var k_ok: bool = GameState.consume_gadget("vault_bypass_keycard")
 			var p_second: Dictionary = GameState.consume_potion("Concentrated Thermal Tonic")
 			if not bool(p_res.get("ok", false)) or not d_ok or not k_ok or bool(p_second.get("ok", false)):
 				err = "Case B carried supply debit failed: p=%s d=%s k=%s p2=%s" % [str(p_res), str(d_ok), str(k_ok), str(p_second)]
-			elif int(GameState.potions_owned.get("Concentrated Thermal Tonic", 0)) != 1 or int(GameState.drones_owned.get("mk1_scout", 0)) != 1 or int(GameState.gadgets_owned.get("vault_bypass_keycard", 0)) != 1:
+			elif int(GameState.potions_owned.get("Concentrated Thermal Tonic", 0)) != 1 or int(GameState.drones_owned.get("mk1_quarry", 0)) != 1 or int(GameState.gadgets_owned.get("vault_bypass_keycard", 0)) != 1:
 				err = "Case B home copies mutated during raid"
 
 	# Case C: Non-satchel Ammo Crate 150 -> pickup 150 -> unpack 210 -> second unpack 210
@@ -715,9 +720,9 @@ func _run_check_29_outcome_and_recovery() -> Dictionary:
 
 	# Case E: Uninsured KIA removes only deployed unprotected sg_breach & nonstarter armor
 	if err == "":
-		GameState.unlocked_weapons.assign(["ar_vanguard", "tool_chrono", "sg_breach", "smg_arc", "pistol_pulse"])
-		GameState.hotbar_weapons.assign(["ar_vanguard", "tool_chrono", "sg_breach", "smg_arc", "", "", "", "", ""])
-		GameState.weapon_infusions["smg_arc"] = {"name": "Soulbound", "level": 3}
+		GameState.unlocked_weapons.assign(["ar_vanguard", "tool_chrono", "sg_breach", "smg_viper", "pistol_volt"])
+		GameState.hotbar_weapons.assign(["ar_vanguard", "tool_chrono", "sg_breach", "smg_viper", "", "", "", "", ""])
+		GameState.weapon_infusions["smg_viper"] = {"name": "Soulbound", "level": 3}
 		GameState.weapon_temper["sg_breach"] = 2
 		GameState.unlocked_armor = {"scavenger_Helm": true, "scavenger_Chest": true, "scavenger_Boots": true, "vanguard_Chest": true}
 		GameState.equipped_armor = {"Helm": "scavenger", "Chest": "vanguard", "Boots": "scavenger"}
@@ -732,8 +737,8 @@ func _run_check_29_outcome_and_recovery() -> Dictionary:
 			err = "Case E expected sg_breach recorded in discovered_weapons"
 		elif int(GameState.weapon_temper.get("sg_breach", 0)) != 0:
 			err = "Case E expected lost sg_breach temper cleared"
-		elif not GameState.unlocked_weapons.has("ar_vanguard") or not GameState.unlocked_weapons.has("tool_chrono") or not GameState.unlocked_weapons.has("smg_arc") or not GameState.unlocked_weapons.has("pistol_pulse"):
-			err = "Case E expected starters, Soulbound smg_arc, and undeployed pistol_pulse preserved"
+		elif not GameState.unlocked_weapons.has("ar_vanguard") or not GameState.unlocked_weapons.has("tool_chrono") or not GameState.unlocked_weapons.has("smg_viper") or not GameState.unlocked_weapons.has("pistol_volt"):
+			err = "Case E expected starters, Soulbound smg_viper, and undeployed pistol_volt preserved"
 		elif GameState.unlocked_armor.has("vanguard_Chest") or str(GameState.equipped_armor.get("Chest", "")) != "scavenger":
 			err = "Case E expected uninsured vanguard_Chest lost and reset to scavenger"
 
@@ -750,7 +755,7 @@ func _run_check_29_outcome_and_recovery() -> Dictionary:
 		if not bool(buy_ins.get("ok", false)) or GameState.credits != 1000 - prem:
 			err = "Case E2 insurance purchase expected %d cr left, got %d" % [1000 - prem, GameState.credits]
 		else:
-			GameState.faction_rep["aegis_guild"] = 350 # rep change after purchase
+			GameState.faction_rep["vanguard"] = 350 # rep change after purchase
 			var can_ins: Dictionary = GameState.cancel_insurance()
 			if not bool(can_ins.get("ok", false)) or int(can_ins.get("refund", 0)) != prem or GameState.credits != 1000:
 				err = "Case E2 cancel expected exact refund %d, got %s cr=%d" % [prem, str(can_ins), GameState.credits]
@@ -861,11 +866,11 @@ func _run_check_30_checkpoint_and_receipt() -> Dictionary:
 	GameState.meals_owned = {}
 	GameState.weapon_temper["ar_vanguard"] = 2
 	GameState.weapon_infusions["ar_vanguard"] = {"name": "Soulbound", "level": 3}
-	GameState.armor_durability["scavenger_Chest"] = 62.5
-	GameState.furnace_queue.assign([{"name": "Steel Ingot", "duration": 10.0, "progress": 4.5, "high_temp": false}])
+	GameState.armor_durability["Chest"] = 62.5
+	GameState.furnace_queue.assign([{"name": "Forged Iron Bar", "duration": 7.0, "progress": 4.5, "high_temp": false}])
 	GameState.furnace_fuel_remaining = 18.0
-	GameState.selected_biome = "frost_citadel"
-	GameState.selected_difficulty = "Hard"
+	GameState.selected_biome = "glacier_drift_station"
+	GameState.selected_difficulty = "Veteran"
 	GameState.selected_mutators.assign(["Blood Moon"])
 	var exported: Dictionary = GameState.serialize()
 
@@ -874,7 +879,7 @@ func _run_check_30_checkpoint_and_receipt() -> Dictionary:
 	GameState.credits = 99999
 	GameState.potions_owned = {"Thermal Tonic": 9}
 	GameState.stash = {"Rift Core": 50}
-	GameState.selected_biome = "obsidian_rift"
+	GameState.selected_biome = "zero_rift"
 	var migrated: Dictionary = SaveManager.migrate_save(exported)
 	GameState.hydrate(migrated)
 	if GameState.credits != 432 or int(GameState.stash.get("Iron", 0)) != 4 or GameState.stash.has("Rift Core"):
@@ -883,7 +888,9 @@ func _run_check_30_checkpoint_and_receipt() -> Dictionary:
 		err = "Case H1 expected empty potions & preserved packed bag/pouch"
 	elif GameState.furnace_queue.size() != 1 or absf(float((GameState.furnace_queue[0] as Dictionary).get("progress", 0.0)) - 4.5) > 0.01:
 		err = "Case H1 expected furnace queue progress 4.5 restored"
-	elif GameState.selected_biome != "frost_citadel" or GameState.selected_difficulty != "Hard":
+	elif GameState.armor_durability.Chest != 62.5:
+		err = "Case H1 expected chest condition to survive reload"
+	elif GameState.selected_biome != "glacier_drift_station" or GameState.selected_difficulty != "Veteran":
 		err = "Case H1 expected selected_biome/difficulty restored"
 
 	# Case H2: Durable payload selector returns departure checkpoint during ACTIVE & SETTLING (no live raid loot)
@@ -893,7 +900,9 @@ func _run_check_30_checkpoint_and_receipt() -> Dictionary:
 		GameState.add_item_to_active_storage("Zero-Point Artifact", 2, true)
 		var active_durable: Dictionary = SaveManager.get_durable_save_payload()
 		var active_bag: Dictionary = active_durable.get("raid_bag", {})
-		if active_bag.has("Zero-Point Artifact"):
+		if not GameState.session.is_active() or GameState.raid_bag.get("Zero-Point Artifact") != 2:
+			err = "Case H2 did not collect live raid loot"
+		elif active_bag.has("Zero-Point Artifact"):
 			err = "Case H2 expected durable payload during ACTIVE to exclude live loot"
 
 	# Case H3: Simulated local write failure at departure rolls back to HOME; at settlement holds pending_save

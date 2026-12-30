@@ -3,6 +3,18 @@ extends RefCounted
 ## Deterministic weapon stat aggregation, elemental priming/reactions, weakpoints, and infusion procs.
 
 
+static func accepts_attachment(wid: String, aid: String) -> bool:
+	if not Registry.WEAPONS.has(wid) or not Registry.ATTACHMENTS.has(aid):
+		return false
+	var weapon: Dictionary = Registry.WEAPONS[wid]
+	if weapon.get("is_melee", false):
+		return false
+	var socket: String = Registry.ATTACHMENTS[aid].slot
+	if weapon["class"] in ["Bow", "Launcher"]:
+		return socket in ["Optic", "Ammo"]
+	return true
+
+
 static func compute_weapon_stats(weapon_id: String, attachments: Dictionary = {}, temper_level: int = 0, durability_ratio: float = 1.0, active_buffs: Dictionary = {}, mutators: Array = []) -> Dictionary:
 	var base: Dictionary = Registry.get_weapon(weapon_id)
 	var dmg: float = float(base.get("dmg", 25.0))
@@ -17,7 +29,7 @@ static func compute_weapon_stats(weapon_id: String, attachments: Dictionary = {}
 	# Apply 4-slot attachments
 	for slot: String in attachments.keys():
 		var att_id: String = str(attachments[slot])
-		if not Registry.ATTACHMENTS.has(att_id):
+		if not accepts_attachment(weapon_id, att_id) or Registry.ATTACHMENTS[att_id].slot != slot:
 			continue
 		var att: Dictionary = Registry.ATTACHMENTS[att_id]
 		dmg *= float(att.get("dmg_mult", 1.0))

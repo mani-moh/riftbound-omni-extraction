@@ -40,7 +40,10 @@ func _initialize() -> void:
 	var saved := FileAccess.get_file_as_string(saves.SAVE_PATH)
 	var report: Dictionary = diag.run_all_sanity_checks()
 	print("F9 home: ", report.passed, "/", report.total)
-	expect(report.failed == 0 and report.total >= 30, "baseline F9")
+	for line: String in report.lines:
+		if line.contains("FAIL"):
+			print(line)
+	expect(report.failed == 0 and report.total == diag.TOTAL_CHECKS, "baseline F9")
 	expect(FileAccess.get_file_as_string(saves.SAVE_PATH) == saved, "F9 must never replace a player's file with an insurance fixture")
 	expect(not FileAccess.file_exists(saves.BACKUP_PATH), "F9 must not rotate backups")
 	expect(gs.get_effective_max_health() == 175.0, "full Scavenger set grants 15 HP total")

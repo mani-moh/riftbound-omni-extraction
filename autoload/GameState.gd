@@ -309,6 +309,31 @@ func is_raw_material(item_name: String) -> bool:
 	return Registry.MATERIALS.has(item_name)
 
 
+func compartment_error(dest: String, item: String, qty: int) -> String:
+	if qty < 1 or item.is_empty():
+		return "Invalid stack."
+	var bag := get_compartment_dict(dest)
+	match dest:
+		"tactical_rig":
+			if not is_rig_consumable(item):
+				return "Rig accepts quick-use supplies only."
+		"material_pouch":
+			if not is_raw_material(item):
+				return "Pouch accepts raw materials only."
+		"safe_pocket":
+			var meta := LootEngine.get_item_meta(item)
+			if meta.has("weapon_id") or meta.has("armor_set") or meta.has("drone_id") or RaidSession.AMMO_CRATE_GRANTS.has(item):
+				return "Too large for the Safe Pocket."
+			var limit := 3 if is_raw_material(item) else (2 if is_rig_consumable(item) else 1)
+			if int(bag.get(item, 0)) + qty > limit:
+				return "Safe limit: %d. Move smaller quantities from your pack." % limit
+		"raid_bag": pass
+		_: return "Unknown compartment."
+	if not bag.has(item) and bag.size() >= get_compartment_capacity(dest):
+		return "No free slots."
+	return ""
+
+
 func is_potion_item(item_name: String) -> bool:
 	var base_n: String = item_name.replace("Concentrated ", "")
 	for p: Dictionary in Registry.POTIONS:
@@ -423,7 +448,7 @@ func is_rig_consumable(item_name: String) -> bool:
 		"Bandage Roll", "Field Medkit", "Nano-Shield Cell", "Ammo Crate",
 		"Scrap Ammo Pack", "Combat Stim", "Thermal Tonic", "Vault Keycard",
 		"Vault Bypass Keycard", "Tactical Signal Flare", "Portable EMP Mine",
-		"Flare Beacon", "Cryo Grenade Pack",
+		"Flare Beacon", "Cryo Grenade Pack", "Extraction Beacon Token",
 	]:
 		return true
 	if is_potion_item(item_name) or is_meal_item(item_name):
@@ -653,6 +678,8 @@ func equip_weapon_to_slot(weapon_id: String, slot_idx: int) -> Dictionary:
 	var target_cur: String = hotbar_weapons[slot_idx]
 	# Never allow ar_vanguard or tool_chrono to disappear
 	var is_target_starter: bool = (target_cur == "ar_vanguard" or target_cur == "tool_chrono")
+	if is_target_starter and weapon_id.is_empty():
+		return {"ok": false, "error": "Starter gear stays on your belt."}
 	var prev_idx: int = -1
 	if not weapon_id.is_empty():
 		for i: int in range(hotbar_weapons.size()):
@@ -687,8 +714,43 @@ func equip_weapon_to_slot(weapon_id: String, slot_idx: int) -> Dictionary:
 	return {"ok": true, "slot": slot_idx}
 
 
+func change_attachment(slot: int, expected_weapon: String, aid: String) -> String:
+	if not session.can_edit_home() or slot < 0 or slot >= hotbar_weapons.size() or hotbar_weapons[slot] != expected_weapon:
+		return "Loadout changed. Select a weapon again."
+	if is_gear_insured():
+		return "Cancel insurance before changing your loadout."
+	if not CombatPipeline.accepts_attachment(expected_weapon, aid):
+		return "This attachment does not fit."
+	var part: Dictionary = Registry.ATTACHMENTS[aid]
+	var fittings: Dictionary = weapon_attachments.get(expected_weapon, {}).duplicate()
+	var removing: bool = fittings.get(part.slot, "") == aid
+	var buying := not removing and not unlocked_attachments.has(aid)
+	var price: int = part.cost if buying else 0
+	if credits < price:
+		return "Need %d more credits." % (price - credits)
+	var previous := weapon_attachments.duplicate(true)
+	if removing:
+		fittings.erase(part.slot)
+	else:
+		fittings[part.slot] = aid
+	weapon_attachments[expected_weapon] = fittings
+	if buying:
+		credits -= price
+		unlocked_attachments.append(aid)
+	if not SaveManager.save_game():
+		weapon_attachments = previous
+		if buying:
+			credits += price
+			unlocked_attachments.erase(aid)
+		return "Could not save. Fitting unchanged."
+	if slot == active_hotbar_slot:
+		EventBus.active_weapon_changed.emit(slot, expected_weapon)
+	EventBus.inventory_changed.emit()
+	return ""
+
+
 func equip_newly_acquired_weapon(weapon_id: String) -> int:
-	if not unlocked_weapons.has(weapon_id):
+	if not session.can_edit_home() or is_gear_insured() or not unlocked_weapons.has(weapon_id):
 		return -1
 	if not discovered_weapons.has(weapon_id):
 		discovered_weapons.append(weapon_id)
@@ -1003,6 +1065,8 @@ func consume_materials(mats: Dictionary, action: String = "") -> bool:
 func pack_item_from_home(source_store: String, item_key: String, qty: int, target_comp: String = "") -> Dictionary:
 	if not session.can_edit_home():
 		return {"ok": false, "error": "Packing is only available in the Citadel."}
+	if source_store not in ["stash", "potions_owned", "meals_owned", "gadgets_owned", "drones_owned"]:
+		return {"ok": false, "error": "Select an item from a Citadel store."}
 	if qty <= 0 or item_key.is_empty():
 		return {"ok": false, "error": "Invalid quantity."}
 	var src_dict: Dictionary = get_compartment_dict(source_store)
@@ -1024,12 +1088,10 @@ func pack_item_from_home(source_store: String, item_key: String, qty: int, targe
 				dest_comp = fb
 	if dest_comp.is_empty() or dest_comp == source_store:
 		return {"ok": false, "error": "Destination compartment is full."}
-	if not (dest_comp in ["tactical_rig", "raid_bag", "safe_pocket", "material_pouch"]):
-		return {"ok": false, "error": "Invalid destination compartment."}
+	var error := compartment_error(dest_comp, carried_key, qty)
+	if not error.is_empty():
+		return {"ok": false, "error": error}
 	var dest_dict: Dictionary = get_compartment_dict(dest_comp)
-	var cap: int = get_compartment_capacity(dest_comp)
-	if not dest_dict.has(carried_key) and dest_dict.size() >= cap:
-		return {"ok": false, "error": "%s is full (%d/%d)." % [dest_comp, dest_dict.size(), cap]}
 	# Deduct source & credit destination
 	var new_have: int = have - qty
 	if new_have <= 0:
@@ -1088,13 +1150,16 @@ func unpack_item_to_home(source_comp: String, item_key: String, qty: int) -> Dic
 
 
 func transfer_raid_item(from_comp: String, to_comp: String, item_key: String, qty: int) -> Dictionary:
-	if not session.can_use_field_items() and not in_raid:
+	if not session.can_use_field_items():
 		return {"ok": false, "error": "Field transfers require an active raid."}
 	if from_comp == to_comp or qty <= 0 or item_key.is_empty():
 		return {"ok": false, "error": "Invalid transfer."}
 	var valid_comps: Array[String] = ["tactical_rig", "raid_bag", "safe_pocket", "material_pouch"]
 	if not (from_comp in valid_comps) or not (to_comp in valid_comps):
 		return {"ok": false, "error": "Invalid field compartment."}
+	var error := compartment_error(to_comp, item_key, qty)
+	if not error.is_empty():
+		return {"ok": false, "error": error}
 	var from_d: Dictionary = get_compartment_dict(from_comp)
 	var to_d: Dictionary = get_compartment_dict(to_comp)
 	var cap: int = get_compartment_capacity(to_comp)
@@ -2218,6 +2283,16 @@ func hydrate(data: Dictionary) -> void:
 			unlocked_attachments.append(str(a))
 	if data.get("weapon_attachments") is Dictionary:
 		weapon_attachments = data["weapon_attachments"].duplicate(true)
+		# Preserve ownership of old fittings, but detach parts from incompatible sockets.
+		for wid: String in weapon_attachments.keys():
+			if not weapon_attachments[wid] is Dictionary:
+				weapon_attachments.erase(wid)
+				continue
+			var fitted: Dictionary = weapon_attachments[wid]
+			for socket: String in fitted.keys():
+				var aid := str(fitted[socket])
+				if not CombatPipeline.accepts_attachment(wid, aid) or Registry.ATTACHMENTS[aid].slot != socket:
+					fitted.erase(socket)
 	if data.get("weapon_durability") is Dictionary:
 		weapon_durability = data["weapon_durability"].duplicate(true)
 	if data.get("weapon_temper") is Dictionary:

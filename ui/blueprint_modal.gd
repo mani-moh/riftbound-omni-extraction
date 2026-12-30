@@ -163,7 +163,8 @@ func _add_blueprint_card(grid: GridContainer, bp: Dictionary, custom_idx: int) -
 
 	var bp_ref: Dictionary = bp
 	var sbtn: Button = Button.new()
-	sbtn.text = "SPAWN" if is_veh else "STAMP"
+	sbtn.text = ("DEPLOY" if GameState.in_raid else "TEST DRIVE") if is_veh else "STAMP"
+	sbtn.disabled = is_veh and GameState.in_raid and not GameState.has_materials(total_cost)
 	UiTheme.style_button_accent(sbtn, acc, true)
 	sbtn.pressed.connect(func() -> void: stamp_blueprint_requested.emit(bp_ref))
 	actions.add_child(sbtn)

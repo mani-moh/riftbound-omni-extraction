@@ -518,7 +518,38 @@ func _build_armory_tab() -> void:
 		)
 		hb_flow.add_child(sb)
 
-	_tab_content.add_child(UiTheme.make_section_header("Weapons Armory (24 Weapons — Equip to Slot %d)" % (_selected_hotbar_slot + 1), UiTheme.BORDER_CYAN))
+	var slot := _selected_hotbar_slot
+	var selected: String = GameState.hotbar_weapons[slot]
+	var weight := GameState.get_carry_weight_info()
+	var loadout_row := HFlowContainer.new()
+	_tab_content.add_child(loadout_row)
+	loadout_row.add_child(UiTheme.make_stat_pill("Load", "%.1f / %.1f kg · %s" % [weight.weight_kg, weight.max_kg, weight.state], UiTheme.ACCENT_AMBER))
+	if not selected.is_empty():
+		var fittings: Dictionary = GameState.weapon_attachments.get(selected, {})
+		var level := int(GameState.weapon_temper.get(selected, 0))
+		var max_d := DurabilityEngine.get_max_durability(selected, level)
+		var durability := float(GameState.weapon_durability.get(selected, max_d))
+		var stats := CombatPipeline.compute_weapon_stats(selected, fittings, level, durability / max_d)
+		loadout_row.add_child(UiTheme.make_stat_pill("Slot %d" % (slot + 1), "%s · %.1f kg" % [stats.name, InventoryEngine.weapon_weight(selected, fittings)], UiTheme.BORDER_CYAN))
+		loadout_row.add_child(UiTheme.make_stat_pill("Condition", DurabilityEngine.get_condition(durability, max_d), UiTheme.ACCENT_GREEN))
+		if selected not in ["ar_vanguard", "tool_chrono"]:
+			var store := Button.new()
+			store.text = "STORE AT HOME"
+			store.disabled = GameState.is_gear_insured()
+			store.pressed.connect(func() -> void:
+				if GameState.hotbar_weapons[slot] == selected:
+					_equip_and_save("", slot)
+			)
+			loadout_row.add_child(store)
+		if not stats.is_melee:
+			var detail := Label.new()
+			detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			detail.text = "Fitted stats   ·   %.1f damage × %d   ·   %s   ·   %d %s   ·   %.0f m   ·   %.2f s reload" % [stats.dmg, stats.pellets, stats.element, stats.mag, GameState.get_ammo_class_for_weapon(selected), stats.range, stats.reload]
+			_tab_content.add_child(detail)
+			_build_fittings(slot, selected)
+	if GameState.is_gear_insured():
+		_tab_content.add_child(UiTheme.make_section_header("Insured kit locked · Purchases stay at home", UiTheme.ACCENT_AMBER))
+	_tab_content.add_child(UiTheme.make_section_header("Armory · Destination: slot %d" % (slot + 1), UiTheme.BORDER_CYAN))
 	var w_grid: GridContainer = GridContainer.new()
 	w_grid.columns = UiTheme.responsive_columns(self, 3, 2, 1)
 	w_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -526,7 +557,6 @@ func _build_armory_tab() -> void:
 	w_grid.add_theme_constant_override("v_separation", 8)
 	_tab_content.add_child(w_grid)
 
-	var active_w: String = GameState.get_active_weapon_id()
 	for wid: String in Registry.WEAPONS.keys():
 		var w: Dictionary = Registry.WEAPONS[wid]
 		var owned: bool = GameState.unlocked_weapons.has(wid)
@@ -535,7 +565,15 @@ func _build_armory_tab() -> void:
 		var rar_col: Color = UiTheme.get_rarity_color(str(w["rarity"]))
 		var btn: Button = Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var action_s: String = ("SLOT %d" % (eq_slot + 1)) if eq_slot >= 0 else ("EQUIP -> SLOT %d" % (_selected_hotbar_slot + 1) if owned else (("REPLACE %d cr" if lost_before else "BUY %d cr") % int(w["cost"])))
+		var action_s := "EQUIP → %d" % (slot + 1)
+		if not owned:
+			var destination := "HOME" if GameState.is_gear_insured() or not selected.is_empty() else "SLOT %d" % (slot + 1)
+			action_s = "%s %d cr → %s" % ["REPLACE" if lost_before else "BUY", w.cost, destination]
+		elif eq_slot == slot:
+			action_s = "EQUIPPED"
+		elif eq_slot >= 0:
+			action_s = "MOVE %d → %d" % [eq_slot + 1, slot + 1]
+		btn.disabled = owned and (eq_slot == slot or GameState.is_gear_insured())
 		btn.text = "%s  [%s]\n%s • %s • DMG %.0f\n%s" % [str(w["name"]), str(w["rarity"]), str(w["class"]), str(w["element"]), float(w["dmg"]), action_s]
 		UiTheme.style_button_accent(btn, rar_col, eq_slot >= 0)
 		var w_id: String = wid
@@ -543,27 +581,44 @@ func _build_armory_tab() -> void:
 			if not GameState.session.can_edit_home():
 				return
 			if GameState.unlocked_weapons.has(w_id):
-				var eres: Dictionary = GameState.equip_weapon_to_slot(w_id, _selected_hotbar_slot)
-				if bool(eres.get("ok", false)):
-					SaveManager.save_game()
-				else:
-					EventBus.notification_pushed.emit(str(eres.get("error", "Cannot equip")), "#fbbf24")
+				_equip_and_save(w_id, slot)
+				return
 			elif GameState.credits >= int(w["cost"]):
+				var prev := GameState.serialize()
 				GameState.credits -= int(w["cost"])
 				GameState.unlocked_weapons.append(w_id)
 				if not GameState.discovered_weapons.has(w_id):
 					GameState.discovered_weapons.append(w_id)
 				GameState.weapon_durability[w_id] = DurabilityEngine.get_max_durability(w_id, 0)
-				if not GameState.is_gear_insured():
-					GameState.equip_newly_acquired_weapon(w_id)
-				SaveManager.save_game()
+				if not GameState.is_gear_insured() and GameState.hotbar_weapons[slot].is_empty():
+					GameState.equip_weapon_to_slot(w_id, slot)
+				_save_loadout(prev)
 			else:
 				EventBus.notification_pushed.emit("Need %d cr to buy %s." % [int(w["cost"]), str(w["name"])], "#fb7185")
 			refresh_ui()
 		)
 		w_grid.add_child(btn)
 
-	_tab_content.add_child(UiTheme.make_section_header("Weapon Attachments (Applies to Active Weapon)", UiTheme.ACCENT_TEAL))
+
+func _save_loadout(previous: Dictionary) -> void:
+	if not SaveManager.save_game():
+		GameState.hydrate(previous)
+		EventBus.active_weapon_changed.emit(GameState.active_hotbar_slot, GameState.get_active_weapon_id())
+		EventBus.notification_pushed.emit("Save failed. Loadout restored.", "#fb7185")
+
+
+func _equip_and_save(wid: String, slot: int) -> void:
+	var previous := GameState.serialize()
+	var result := GameState.equip_weapon_to_slot(wid, slot)
+	if result.ok:
+		_save_loadout(previous)
+	else:
+		EventBus.notification_pushed.emit(result.error, "#fbbf24")
+	refresh_ui()
+
+
+func _build_fittings(slot: int, active_w: String) -> void:
+	_tab_content.add_child(UiTheme.make_section_header("Attachments · Slot %d" % (slot + 1), UiTheme.ACCENT_TEAL))
 	var a_grid: GridContainer = GridContainer.new()
 	a_grid.columns = UiTheme.responsive_columns(self, 5, 3, 2)
 	a_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -573,26 +628,21 @@ func _build_armory_tab() -> void:
 
 	var cur_atts: Dictionary = GameState.weapon_attachments.get(active_w, {})
 	for aid: String in Registry.ATTACHMENTS.keys():
+		if not CombatPipeline.accepts_attachment(active_w, aid):
+			continue
 		var att: Dictionary = Registry.ATTACHMENTS[aid]
 		var owned_a: bool = GameState.unlocked_attachments.has(aid)
 		var installed: bool = str(cur_atts.get(str(att["slot"]), "")) == aid
 		var ab: Button = Button.new()
 		ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ab.text = "%s\n[%s] %s" % [str(att["name"]), str(att["slot"]), "INSTALLED" if installed else ("ATTACH" if owned_a else ("%d cr" % int(att["cost"])))]
+		ab.text = "%s\n%s · %s" % [att.name, att.slot, "REMOVE" if installed else ("FIT" if owned_a else "%d cr" % att.cost)]
+		ab.disabled = GameState.is_gear_insured()
 		UiTheme.style_button_accent(ab, UiTheme.ACCENT_TEAL, installed)
 		var a_id: String = aid
 		ab.pressed.connect(func() -> void:
-			if not GameState.session.can_edit_home():
-				return
-			if not GameState.unlocked_attachments.has(a_id):
-				if GameState.credits < int(att["cost"]):
-					return
-				GameState.credits -= int(att["cost"])
-				GameState.unlocked_attachments.append(a_id)
-			var wmap: Dictionary = GameState.weapon_attachments.get(active_w, {})
-			wmap[str(att["slot"])] = a_id
-			GameState.weapon_attachments[active_w] = wmap
-			SaveManager.save_game()
+			var error := GameState.change_attachment(slot, active_w, a_id)
+			if not error.is_empty():
+				EventBus.notification_pushed.emit(error, "#fbbf24")
 			refresh_ui()
 		)
 		a_grid.add_child(ab)

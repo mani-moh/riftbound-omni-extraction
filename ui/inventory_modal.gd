@@ -62,6 +62,7 @@ func refresh_ui() -> void:
 	_body.add_child(stats)
 
 	stats.add_child(UiTheme.make_stat_pill("Weight", "%.1f / %.1f kg (%s)" % [w_kg, max_kg, enc_state], enc_col))
+	stats.add_child(UiTheme.make_stat_pill("Equipped", "%.1f kg" % float(cw.equipped_kg), UiTheme.TEXT_SECONDARY))
 	stats.add_child(UiTheme.make_stat_pill("Tactical Rig", "%d / %d" % [GameState.tactical_rig.size(), GameState.get_tactical_rig_capacity()], UiTheme.ACCENT_TEAL))
 	stats.add_child(UiTheme.make_stat_pill("Backpack", "%d / %d ($%d)" % [GameState.raid_bag.size(), GameState.get_backpack_capacity(), InventoryEngine.compute_bag_value(GameState.raid_bag)], UiTheme.BORDER_CYAN))
 	stats.add_child(UiTheme.make_stat_pill("Safe Pocket", "%d / %d" % [GameState.safe_pocket.size(), GameState.get_safe_pocket_capacity()], UiTheme.ACCENT_GREEN))
@@ -240,9 +241,11 @@ func _render_selected_panel(is_home: bool, is_active: bool, w_kg: float, max_kg:
 			act_row.add_child(pall)
 
 			# Also allow packing directly into Safe Pocket at HOME
-			var can_sp: bool = GameState.safe_pocket.has(carried_k) or GameState.safe_pocket.size() < GameState.get_safe_pocket_capacity()
+			var safe_error := GameState.compartment_error("safe_pocket", carried_k, 1)
+			var can_sp := safe_error.is_empty()
 			var psp: Button = Button.new()
-			psp.text = "PACK 1 -> SAFE POCKET" if can_sp else "SAFE POCKET FULL"
+			psp.text = "PACK 1 -> SAFE POCKET" if can_sp else "SAFE UNAVAILABLE"
+			psp.tooltip_text = safe_error
 			psp.disabled = not can_sp
 			UiTheme.style_button_accent(psp, UiTheme.ACCENT_GREEN, false)
 			psp.pressed.connect(func() -> void:
@@ -314,9 +317,10 @@ func _render_selected_panel(is_home: bool, is_active: bool, w_kg: float, max_kg:
 				continue
 			if target_c == "tactical_rig" and not GameState.is_rig_consumable(item_cap):
 				continue
-			var tbag: Dictionary = GameState.get_compartment_dict(target_c)
-			var can_mv: bool = tbag.has(item_cap) or tbag.size() < GameState.get_compartment_capacity(target_c)
+			var move_error := GameState.compartment_error(target_c, item_cap, 1)
+			var can_mv := move_error.is_empty()
 			var mv_btn: Button = Button.new()
+			mv_btn.tooltip_text = move_error
 			mv_btn.text = "MOVE 1 -> %s" % _pretty_comp(target_c).to_upper()
 			mv_btn.disabled = not can_mv
 			UiTheme.style_button_accent(mv_btn, UiTheme.BORDER_CYAN, false)
