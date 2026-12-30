@@ -220,7 +220,7 @@ const CITADEL_NPCS: Array[Dictionary] = [
 
 const BACKPACK_TIERS: Array[Dictionary] = [
 	{"level": 1, "name": "Scout Pack", "slots": 12, "cost": 0, "mats": {}},
-	{"level": 2, "name": "Tactical Rig", "slots": 20, "cost": 420, "mats": {"Iron": 6, "Copper": 4}},
+	{"level": 2, "name": "Trail Pack", "slots": 20, "cost": 420, "mats": {"Iron": 6, "Copper": 4}},
 	{"level": 3, "name": "Exo-Hauler", "slots": 30, "cost": 960, "mats": {"Titanium": 4, "Cobalt": 4}},
 	{"level": 4, "name": "Void Vault Pack", "slots": 44, "cost": 1850, "mats": {"Mithril": 3, "Aether Shard": 2}},
 ]
@@ -232,10 +232,10 @@ const SAFE_POCKET_TIERS: Array[Dictionary] = [
 ]
 
 const STASH_TIERS: Array[Dictionary] = [
-	{"level": 1, "name": "Citadel Locker", "slots": 40, "cost": 0, "mats": {}},
-	{"level": 2, "name": "Reinforced Bay", "slots": 72, "cost": 480, "mats": {"Iron": 8, "Wood": 10}},
-	{"level": 3, "name": "Armored Vault", "slots": 112, "cost": 1120, "mats": {"Titanium": 5, "Silicon": 6}},
-	{"level": 4, "name": "Chrono Archive", "slots": 168, "cost": 2150, "mats": {"Mithril": 4, "Aether Shard": 2}},
+	{"level": 1, "name": "Citadel Locker", "slots": 80, "cost": 0, "mats": {}},
+	{"level": 2, "name": "Reinforced Bay", "slots": 140, "cost": 480, "mats": {"Iron": 8, "Wood": 10}},
+	{"level": 3, "name": "Armored Vault", "slots": 220, "cost": 1120, "mats": {"Titanium": 5, "Silicon": 6}},
+	{"level": 4, "name": "Chrono Archive", "slots": 340, "cost": 2150, "mats": {"Mithril": 4, "Aether Shard": 2}},
 ]
 
 const QUEUE_SPEED_TIERS: Array[Dictionary] = [
@@ -774,6 +774,7 @@ func get_biome(biome_id: String) -> Dictionary:
 
 
 func get_weapon(weapon_id: String) -> Dictionary:
+	weapon_id = weapon_id.get_slice("~", 0)
 	if WEAPONS.has(weapon_id):
 		return WEAPONS[weapon_id]
 	return WEAPONS["ar_vanguard"]
@@ -813,6 +814,8 @@ func get_next_build_theme(theme_name: String) -> Dictionary:
 
 
 func get_item_value(item_name: String) -> int:
+	if item_name.ends_with(" rounds"):
+		return 1
 	if MATERIALS.has(item_name):
 		return int(MATERIALS[item_name]["value"])
 	for r: Dictionary in SMELT_RECIPES:

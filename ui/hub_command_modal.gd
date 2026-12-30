@@ -52,9 +52,11 @@ func _ready() -> void:
 
 func open_with_context(_ctx: String, world: Node3D) -> void:
 	_world = world
+	if _ctx == "armory": _active_tab = "Armory"
+	if _ctx == "deploy": _active_tab = "Deploy"
 	_abandon_confirm_open = false
 	_abandon_confirm_run_id = GameState.session.active_run_id
-	_selected_hotbar_slot = clampi(GameState.active_hotbar_slot, 0, 8)
+	_selected_hotbar_slot = clampi(GameState.active_hotbar_slot, 0, 1)
 	refresh_ui()
 
 
@@ -274,17 +276,17 @@ func _build_deploy_tab() -> void:
 
 	var mut_s: String = ", ".join(GameState.selected_mutators) if not GameState.selected_mutators.is_empty() else "None"
 	var packed_summary: String = "Rig %d/%d · Bag %d/%d · Safe %d/%d · Pouch %d/%d" % [
-		GameState.tactical_rig.size(), GameState.get_tactical_rig_capacity(),
-		GameState.raid_bag.size(), GameState.get_backpack_capacity(),
-		GameState.safe_pocket.size(), GameState.get_safe_pocket_capacity(),
-		GameState.material_pouch.size(), GameState.get_material_pouch_capacity(),
+		PackGrid.cells(GameState.tactical_rig), GameState.get_tactical_rig_capacity(),
+		PackGrid.cells(GameState.raid_bag), GameState.get_backpack_capacity(),
+		PackGrid.cells(GameState.safe_pocket), GameState.get_safe_pocket_capacity(),
+		PackGrid.cells(GameState.material_pouch), GameState.get_material_pouch_capacity(),
 	]
 	var rw_names: Array[String] = []
 	for wid_r: String in risk["weapons"]:
-		rw_names.append(str(Registry.get_weapon(wid_r).get("name", wid_r)))
+		rw_names.append(PackGrid.label("gun:" + wid_r))
 	var prot_names: Array[String] = []
 	for wid_p: String in risk.get("protected_weapons", []):
-		prot_names.append(str(Registry.get_weapon(wid_p).get("name", wid_p)))
+		prot_names.append(PackGrid.label("gun:" + wid_p))
 	var ra_names: Array = risk["armor"]
 
 	var ins_status_s: String = ""
@@ -310,6 +312,21 @@ func _build_deploy_tab() -> void:
 		GameState.get_safe_pocket_capacity(),
 	]
 	bv.add_child(det_lbl)
+	var reserves: Array[String] = []
+	for uid: String in GameState.hotbar_weapons:
+		if uid == "": continue
+		var family := GameState.get_ammo_class_for_weapon(uid)
+		if family.is_empty(): continue
+		var count := GameState.kit.spare(family)
+		var suffix := ""
+		if count == 0: suffix = " · no spare rounds"
+		if count == 0 and GameState.kit.remaining(uid) == 0: suffix = " · emergency magazine" if uid == "ar_vanguard" else " · EMPTY"
+		reserves.append("%s: %d loaded / %d %s%s" % [PackGrid.label("gun:"+uid),GameState.kit.remaining(uid),count,family,suffix])
+	var ammo := Label.new()
+	ammo.text = "\n".join(reserves)
+	ammo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ammo.add_theme_color_override("font_color",UiTheme.ACCENT_AMBER)
+	bv.add_child(ammo)
 
 	if not has_meds:
 		var med_warn: Label = Label.new()
@@ -498,16 +515,15 @@ func _build_deploy_tab() -> void:
 
 
 func _build_armory_tab() -> void:
-	# Explicit 9-slot Hotbar Selector
-	_tab_content.add_child(UiTheme.make_section_header("Target Hotbar Slot (1–9 — Select Destination Before Equipping)", UiTheme.ACCENT_AMBER))
+	_tab_content.add_child(UiTheme.make_section_header("Weapon slots · 3 is reserved for the multitool · 4–9 quick use", UiTheme.ACCENT_AMBER))
 	var hb_flow: HFlowContainer = HFlowContainer.new()
 	hb_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb_flow.add_theme_constant_override("h_separation", 6)
 	hb_flow.add_theme_constant_override("v_separation", 6)
 	_tab_content.add_child(hb_flow)
-	for si: int in range(9):
+	for si: int in range(2):
 		var swid: String = GameState.hotbar_weapons[si] if si < GameState.hotbar_weapons.size() else ""
-		var sname: String = str(Registry.get_weapon(swid).get("name", swid)) if not swid.is_empty() else "[Empty]"
+		var sname: String = PackGrid.label("gun:" + swid) if not swid.is_empty() else "[Empty]"
 		var sb: Button = Button.new()
 		sb.text = "[%d] %s" % [si + 1, sname]
 		UiTheme.style_button_accent(sb, UiTheme.ACCENT_AMBER, _selected_hotbar_slot == si)
@@ -518,6 +534,10 @@ func _build_armory_tab() -> void:
 		)
 		hb_flow.add_child(sb)
 
+	var storage := Button.new()
+	storage.text = "MANAGE STASH [Tab]"
+	storage.pressed.connect(func() -> void: open_other_modal.emit("InventoryModal"))
+	hb_flow.add_child(storage)
 	var slot := _selected_hotbar_slot
 	var selected: String = GameState.hotbar_weapons[slot]
 	var weight := GameState.get_carry_weight_info()
@@ -532,7 +552,7 @@ func _build_armory_tab() -> void:
 		var stats := CombatPipeline.compute_weapon_stats(selected, fittings, level, durability / max_d)
 		loadout_row.add_child(UiTheme.make_stat_pill("Slot %d" % (slot + 1), "%s · %.1f kg" % [stats.name, InventoryEngine.weapon_weight(selected, fittings)], UiTheme.BORDER_CYAN))
 		loadout_row.add_child(UiTheme.make_stat_pill("Condition", DurabilityEngine.get_condition(durability, max_d), UiTheme.ACCENT_GREEN))
-		if selected not in ["ar_vanguard", "tool_chrono"]:
+		if selected != "tool_chrono":
 			var store := Button.new()
 			store.text = "STORE AT HOME"
 			store.disabled = GameState.is_gear_insured()
@@ -549,6 +569,29 @@ func _build_armory_tab() -> void:
 			_build_fittings(slot, selected)
 	if GameState.is_gear_insured():
 		_tab_content.add_child(UiTheme.make_section_header("Insured kit locked · Purchases stay at home", UiTheme.ACCENT_AMBER))
+	_tab_content.add_child(UiTheme.make_section_header("Reserve ammunition · Buy for stash",UiTheme.ACCENT_AMBER))
+	var supplies := HFlowContainer.new()
+	_tab_content.add_child(supplies)
+	for family: String in PackGrid.ROUNDS:
+		var price := int({"Kinetic":45,"Energy":60,"Shells":50,"Heavy":70}[family])
+		var rounds := int(PackGrid.ROUNDS[family])
+		var key := family + " rounds"
+		var buy := Button.new()
+		buy.text = "%s ×%d · %d cr" % [family,rounds,price]
+		buy.disabled = GameState.credits < price
+		buy.pressed.connect(func() -> void:
+			if not GameState.session.can_edit_home() or GameState.credits < price: return
+			var stock := GameState.kit.stock("stash")
+			stock[key] = int(stock.get(key,0)) + rounds
+			if not GameState.kit.can_fit("stash",stock):
+				EventBus.notification_pushed.emit("Free a stash cell before buying rounds.","#fbbf24")
+				return
+			var before := GameState.serialize()
+			GameState.credits -= price
+			GameState.stash[key] = stock[key]
+			_save_loadout(before)
+			refresh_ui())
+		supplies.add_child(buy)
 	_tab_content.add_child(UiTheme.make_section_header("Armory · Destination: slot %d" % (slot + 1), UiTheme.BORDER_CYAN))
 	var w_grid: GridContainer = GridContainer.new()
 	w_grid.columns = UiTheme.responsive_columns(self, 3, 2, 1)
@@ -557,41 +600,48 @@ func _build_armory_tab() -> void:
 	w_grid.add_theme_constant_override("v_separation", 8)
 	_tab_content.add_child(w_grid)
 
-	for wid: String in Registry.WEAPONS.keys():
-		var w: Dictionary = Registry.WEAPONS[wid]
-		var owned: bool = GameState.unlocked_weapons.has(wid)
-		var lost_before: bool = (not owned) and GameState.discovered_weapons.has(wid)
-		var eq_slot: int = GameState.hotbar_weapons.find(wid)
+	var offers: Array = GameState.unlocked_weapons.duplicate()
+	for model: String in Registry.WEAPONS:
+		if Registry.WEAPONS[model].cost > 0: offers.append("buy:" + model)
+	for offer: String in offers:
+		if offer == "tool_chrono": continue
+		var wid := offer.trim_prefix("buy:")
+		var w: Dictionary = Registry.get_weapon(wid)
+		var owned := not offer.begins_with("buy:")
+		var eq_slot: int = GameState.hotbar_weapons.find(wid) if owned else -1
 		var rar_col: Color = UiTheme.get_rarity_color(str(w["rarity"]))
 		var btn: Button = Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var action_s := "EQUIP → %d" % (slot + 1)
 		if not owned:
 			var destination := "HOME" if GameState.is_gear_insured() or not selected.is_empty() else "SLOT %d" % (slot + 1)
-			action_s = "%s %d cr → %s" % ["REPLACE" if lost_before else "BUY", w.cost, destination]
+			action_s = "BUY %d cr → %s" % [w.cost, destination]
 		elif eq_slot == slot:
 			action_s = "EQUIPPED"
 		elif eq_slot >= 0:
 			action_s = "MOVE %d → %d" % [eq_slot + 1, slot + 1]
 		btn.disabled = owned and (eq_slot == slot or GameState.is_gear_insured())
-		btn.text = "%s  [%s]\n%s • %s • DMG %.0f\n%s" % [str(w["name"]), str(w["rarity"]), str(w["class"]), str(w["element"]), float(w["dmg"]), action_s]
+		btn.text = "%s  [%s]\n%s • %s • DMG %.0f\n%s" % [PackGrid.label("gun:" + wid), str(w["rarity"]), str(w["class"]), str(w["element"]), float(w["dmg"]), action_s]
 		UiTheme.style_button_accent(btn, rar_col, eq_slot >= 0)
 		var w_id: String = wid
 		btn.pressed.connect(func() -> void:
 			if not GameState.session.can_edit_home():
 				return
-			if GameState.unlocked_weapons.has(w_id):
+			if owned:
 				_equip_and_save(w_id, slot)
 				return
 			elif GameState.credits >= int(w["cost"]):
 				var prev := GameState.serialize()
+				if GameState.is_gear_insured() or not GameState.hotbar_weapons[slot].is_empty():
+					var stock := GameState.kit.stock("stash")
+					stock["gun:" + w_id + "~pending"] = 1
+					if not GameState.kit.can_fit("stash",stock):
+						EventBus.notification_pushed.emit("No room for this weapon. Sort your stash or choose an empty slot.","#fbbf24")
+						return
 				GameState.credits -= int(w["cost"])
-				GameState.unlocked_weapons.append(w_id)
-				if not GameState.discovered_weapons.has(w_id):
-					GameState.discovered_weapons.append(w_id)
-				GameState.weapon_durability[w_id] = DurabilityEngine.get_max_durability(w_id, 0)
+				var copy := GameState.kit.issue_weapon(w_id, "Purchased")
 				if not GameState.is_gear_insured() and GameState.hotbar_weapons[slot].is_empty():
-					GameState.equip_weapon_to_slot(w_id, slot)
+					GameState.equip_weapon_to_slot(copy, slot)
 				_save_loadout(prev)
 			else:
 				EventBus.notification_pushed.emit("Need %d cr to buy %s." % [int(w["cost"]), str(w["name"])], "#fb7185")

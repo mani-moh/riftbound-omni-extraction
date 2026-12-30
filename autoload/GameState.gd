@@ -26,11 +26,12 @@ var hydroponics_level: int = 1
 var multitool_tier: int = 1
 
 var session: RaidSession = RaidSession.new()
+var kit := EquipmentKit.new()
 
 # Unlocks & Loadout
 var unlocked_weapons: Array[String] = ["ar_vanguard", "tool_chrono"]
 var discovered_weapons: Array[String] = ["ar_vanguard", "tool_chrono"]
-var hotbar_weapons: Array[String] = ["ar_vanguard", "tool_chrono", "", "", "", "", "", "", ""]
+var hotbar_weapons: Array[String] = ["ar_vanguard", "", "tool_chrono"]
 var active_hotbar_slot: int = 0
 
 var unlocked_attachments: Array[String] = ["holo_sight"]
@@ -57,6 +58,7 @@ var armor_durability: Dictionary = {"Helm": 100.0, "Chest": 100.0, "Boots": 100.
 
 # Inventories: item_name -> qty
 var stash: Dictionary = {
+	"Kinetic rounds":60, "Energy rounds":40, "Shells rounds":16, "Heavy rounds":8,
 	"Wood": 14, "Stone": 12, "Coal": 8, "Copper": 8, "Iron": 10,
 	"Sulfur": 4, "Silicon": 4, "Quartz": 4, "Field Medkit": 3, "Nano-Shield Cell": 2,
 	"Bandage Roll": 4, "Ammo Crate": 2,
@@ -68,7 +70,7 @@ var material_pouch: Dictionary = {}
 var raid_fir_items: Dictionary = {} # item_name -> FiR qty acquired during active raid
 var stash_fir_items: Dictionary = {} # item_name -> FiR qty banked in Citadel stash
 var packed_stash_fir: Dictionary = {} # item_name -> stash FiR qty packed at HOME (restored if unpacked pre-launch, cleared on deploy)
-var raid_ammo_reserve: Dictionary = {"Kinetic": 150, "Energy": 120, "Shells": 40, "Heavy": 30}
+var raid_ammo_reserve: Dictionary = {"Kinetic":0, "Energy":0, "Shells":0, "Heavy":0}
 var potions_owned: Dictionary = {"Antidote Vial": 1, "Thermal Tonic": 1}
 var meals_owned: Dictionary = {"Rift Stew": 2}
 var drones_owned: Dictionary = {"mk1_quarry": 1}
@@ -263,8 +265,7 @@ func get_combined_inventory(action: String = "") -> Dictionary:
 func get_backpack_capacity() -> int:
 	var idx: int = clampi(backpack_level - 1, 0, Registry.BACKPACK_TIERS.size() - 1)
 	var base_slots: int = int(Registry.BACKPACK_TIERS[idx]["slots"])
-	var cargo_slots: int = vehicle_cargo_bonus_slots if in_raid else 0
-	return base_slots + get_armor_bag_bonus() + cargo_slots
+	return base_slots + get_armor_bag_bonus()
 
 
 func get_tactical_rig_capacity() -> int:
@@ -272,7 +273,7 @@ func get_tactical_rig_capacity() -> int:
 		str(equipped_armor.get("Chest", "scavenger")) != "scavenger"
 		or str(equipped_armor.get("Helm", "scavenger")) != "scavenger"
 	)
-	return 4 + (2 if upgraded_vest else 0)
+	return 6 + (2 if upgraded_vest else 0)
 
 
 func get_material_pouch_capacity() -> int:
@@ -299,6 +300,14 @@ func get_carry_weight_info() -> Dictionary:
 	for wid: String in hotbar_weapons:
 		if not wid.is_empty():
 			equipped_kg += InventoryEngine.weapon_weight(wid, weapon_attachments.get(wid, {}))
+			equipped_kg += kit.remaining(wid) * InventoryEngine.get_item_weight(get_ammo_class_for_weapon(wid) + " rounds")
+	for family: String in raid_ammo_reserve:
+		equipped_kg += int(raid_ammo_reserve[family]) * InventoryEngine.get_item_weight(family + " rounds")
+	for key: String in raid_bag:
+		if key.begins_with("gun:"):
+			var uid := key.trim_prefix("gun:")
+			equipped_kg += kit.remaining(uid) * InventoryEngine.get_item_weight(get_ammo_class_for_weapon(uid) + " rounds")
+			equipped_kg += InventoryEngine.weapon_weight(uid, weapon_attachments.get(uid, {})) - InventoryEngine.get_item_weight(key)
 	for slot: String in equipped_armor:
 		var set_id: String = equipped_armor[slot]
 		equipped_kg += InventoryEngine.get_item_weight("armor_%s_%s" % [set_id, slot.to_lower()])
@@ -329,8 +338,9 @@ func compartment_error(dest: String, item: String, qty: int) -> String:
 				return "Safe limit: %d. Move smaller quantities from your pack." % limit
 		"raid_bag": pass
 		_: return "Unknown compartment."
-	if not bag.has(item) and bag.size() >= get_compartment_capacity(dest):
-		return "No free slots."
+	var projected := bag.duplicate()
+	projected[item] = int(bag.get(item,0)) + qty
+	if not kit.can_fit(dest, projected): return "No space for this stack. Try sorting or rotating gear."
 	return ""
 
 
@@ -444,6 +454,7 @@ func resolve_supply_meta(item_key: String, hint_store: String = "") -> Dictionar
 
 
 func is_rig_consumable(item_name: String) -> bool:
+	if item_name.ends_with(" rounds"): return true
 	if item_name in [
 		"Bandage Roll", "Field Medkit", "Nano-Shield Cell", "Ammo Crate",
 		"Scrap Ammo Pack", "Combat Stim", "Thermal Tonic", "Vault Keycard",
@@ -587,7 +598,7 @@ func compute_risked_loadout() -> Dictionary:
 		var sid: String = str(equipped_armor.get(slot, "scavenger"))
 		if sid != "scavenger" and Registry.ARMOR_SETS.has(sid):
 			risked_armor.append("%s %s" % [str(Registry.ARMOR_SETS[sid]["name"]), slot])
-			risked_armor_keys.append("%s_%s" % [sid, slot])
+			risked_armor_keys.append(kit.armor_uid(slot))
 			risked_val += int(Registry.ARMOR_SETS[sid].get("piece_cost", 200))
 	var rig_val: int = InventoryEngine.compute_bag_value(tactical_rig)
 	var has_eligible: bool = (not risked_weapons.is_empty()) or (not risked_armor_keys.is_empty())
@@ -671,41 +682,13 @@ func equip_weapon_to_slot(weapon_id: String, slot_idx: int) -> Dictionary:
 		return {"ok": false, "error": "Equipment cannot be changed during a raid."}
 	if is_gear_insured():
 		return {"ok": false, "error": "Cancel active insurance before modifying loadout."}
-	if slot_idx < 0 or slot_idx >= hotbar_weapons.size():
+	if slot_idx not in [0,1] or weapon_id == "tool_chrono":
 		return {"ok": false, "error": "Invalid hotbar slot."}
 	if not weapon_id.is_empty() and not unlocked_weapons.has(weapon_id):
 		return {"ok": false, "error": "Weapon not owned (replace lost weapon first)."}
-	var target_cur: String = hotbar_weapons[slot_idx]
-	# Never allow ar_vanguard or tool_chrono to disappear
-	var is_target_starter: bool = (target_cur == "ar_vanguard" or target_cur == "tool_chrono")
-	if is_target_starter and weapon_id.is_empty():
-		return {"ok": false, "error": "Starter gear stays on your belt."}
-	var prev_idx: int = -1
-	if not weapon_id.is_empty():
-		for i: int in range(hotbar_weapons.size()):
-			if hotbar_weapons[i] == weapon_id:
-				prev_idx = i
-				break
-	if is_target_starter and weapon_id != target_cur:
-		if prev_idx >= 0:
-			# Swap slots so starter is preserved
-			hotbar_weapons[prev_idx] = target_cur
-			hotbar_weapons[slot_idx] = weapon_id
-		else:
-			# Move starter to first empty slot
-			var free_i: int = -1
-			for i: int in range(hotbar_weapons.size()):
-				if hotbar_weapons[i].is_empty():
-					free_i = i
-					break
-			if free_i < 0:
-				return {"ok": false, "error": "Cannot overwrite starter %s without a free slot." % target_cur}
-			hotbar_weapons[free_i] = target_cur
-			hotbar_weapons[slot_idx] = weapon_id
-	else:
-		if prev_idx >= 0 and prev_idx != slot_idx:
-			hotbar_weapons[prev_idx] = ""
-		hotbar_weapons[slot_idx] = weapon_id
+	var prev_idx := hotbar_weapons.find(weapon_id) if not weapon_id.is_empty() else -1
+	if prev_idx >= 0: hotbar_weapons[prev_idx] = hotbar_weapons[slot_idx]
+	hotbar_weapons[slot_idx] = weapon_id
 	repair_loadout_invariants()
 	if not hotbar_weapons[slot_idx].is_empty():
 		active_hotbar_slot = slot_idx
@@ -729,19 +712,26 @@ func change_attachment(slot: int, expected_weapon: String, aid: String) -> Strin
 	if credits < price:
 		return "Need %d more credits." % (price - credits)
 	var previous := weapon_attachments.duplicate(true)
+	var previous_parts := unlocked_attachments.duplicate()
+	var old: String = fittings.get(part.slot, "")
+	if not old.is_empty(): unlocked_attachments.append(old)
 	if removing:
 		fittings.erase(part.slot)
 	else:
 		fittings[part.slot] = aid
+		if not buying: unlocked_attachments.erase(aid)
 	weapon_attachments[expected_weapon] = fittings
+	if kit.remaining(expected_weapon) > kit.mag_capacity(expected_weapon):
+		weapon_attachments = previous
+		unlocked_attachments = previous_parts
+		return "Unload the magazine before reducing capacity."
 	if buying:
 		credits -= price
-		unlocked_attachments.append(aid)
 	if not SaveManager.save_game():
 		weapon_attachments = previous
+		unlocked_attachments = previous_parts
 		if buying:
 			credits += price
-			unlocked_attachments.erase(aid)
 		return "Could not save. Fitting unchanged."
 	if slot == active_hotbar_slot:
 		EventBus.active_weapon_changed.emit(slot, expected_weapon)
@@ -767,6 +757,8 @@ func equip_newly_acquired_weapon(weapon_id: String) -> int:
 
 
 func clear_lost_weapon_state(weapon_id: String) -> void:
+	kit.magazines.erase(weapon_id)
+	kit.origins.erase(weapon_id)
 	weapon_durability.erase(weapon_id)
 	weapon_temper.erase(weapon_id)
 	weapon_attachments.erase(weapon_id)
@@ -779,51 +771,29 @@ func repair_loadout_invariants() -> void:
 	if not unlocked_weapons.has("tool_chrono"):
 		unlocked_weapons.append("tool_chrono")
 	for wid: String in unlocked_weapons:
-		if not discovered_weapons.has(wid):
-			discovered_weapons.append(wid)
-	while hotbar_weapons.size() < 9:
-		hotbar_weapons.append("")
-	if hotbar_weapons.size() > 9:
-		hotbar_weapons.resize(9)
-	# Deduplicate and strip unowned weapons from hotbar
-	var seen: Dictionary = {}
-	for i: int in range(9):
-		var w: String = hotbar_weapons[i]
-		if w.is_empty():
-			continue
-		if not unlocked_weapons.has(w) or seen.has(w):
-			hotbar_weapons[i] = ""
-		else:
-			seen[w] = true
-	# Ensure starters exist on hotbar
-	for starter: String in ["ar_vanguard", "tool_chrono"]:
-		if not seen.has(starter):
-			var placed: bool = false
-			for i: int in range(9):
-				if hotbar_weapons[i].is_empty():
-					hotbar_weapons[i] = starter
-					seen[starter] = true
-					placed = true
-					break
-			if not placed:
-				var fallback_slot: int = 0 if starter == "ar_vanguard" else 1
-				hotbar_weapons[fallback_slot] = starter
-				seen[starter] = true
-	# Ensure active_hotbar_slot points to a valid non-empty weapon
-	if active_hotbar_slot < 0 or active_hotbar_slot >= 9 or hotbar_weapons[active_hotbar_slot].is_empty():
-		active_hotbar_slot = 0
-		for i: int in range(9):
-			if not hotbar_weapons[i].is_empty():
-				active_hotbar_slot = i
-				break
+		var model := wid.get_slice("~", 0)
+		if not discovered_weapons.has(model): discovered_weapons.append(model)
+	var active := get_active_weapon_id()
+	if hotbar_weapons.size() != 3 or hotbar_weapons[2] != "tool_chrono":
+		var guns: Array[String] = []
+		for uid: String in hotbar_weapons:
+			if uid != "tool_chrono" and unlocked_weapons.has(uid) and not guns.has(uid): guns.append(uid)
+		if guns.size() > 2 and guns.has("ar_vanguard"): guns.erase("ar_vanguard")
+		guns.resize(2)
+		guns.append("tool_chrono")
+		hotbar_weapons = guns
+	for i in 2:
+		if not unlocked_weapons.has(hotbar_weapons[i]) or hotbar_weapons.find(hotbar_weapons[i]) != i or hotbar_weapons[i] == "tool_chrono": hotbar_weapons[i] = ""
+	active_hotbar_slot = hotbar_weapons.find(active)
+	if active_hotbar_slot < 0:
+		active_hotbar_slot = 0 if not hotbar_weapons[0].is_empty() else (1 if not hotbar_weapons[1].is_empty() else 2)
 	# Ensure starter armor is owned and equipped armor is valid
 	for aslot: String in ["Helm", "Chest", "Boots"]:
 		var skey: String = "scavenger_%s" % aslot
 		unlocked_armor[skey] = true
 		discovered_armor[skey] = true
 		var cur_set: String = str(equipped_armor.get(aslot, "scavenger"))
-		var cur_key: String = "%s_%s" % [cur_set, aslot]
-		if not Registry.ARMOR_SETS.has(cur_set) or not bool(unlocked_armor.get(cur_key, false)):
+		if not Registry.ARMOR_SETS.has(cur_set) or not bool(unlocked_armor.get(kit.armor_uid(aslot), false)):
 			equipped_armor[aslot] = "scavenger"
 	for ak: Variant in unlocked_armor.keys():
 		if bool(unlocked_armor[ak]):
@@ -951,17 +921,13 @@ func get_effective_max_shield() -> float:
 	return base_sh * float(tp["max_shield_mult"])
 
 
-func predict_field_route(item_name: String) -> String:
+func predict_field_route(item_name: String, qty: int = 1) -> String:
 	var meta: Dictionary = resolve_supply_meta(item_name)
 	var pref: String = str(meta.get("preferred_comp", "raid_bag"))
 	var fb: String = str(meta.get("fallback_comp", ""))
-	var pref_bag: Dictionary = get_compartment_dict(pref)
-	if pref_bag.has(item_name) or pref_bag.size() < get_compartment_capacity(pref):
+	if compartment_error(pref, item_name, qty).is_empty():
 		return pref
-	if not fb.is_empty():
-		var fb_bag: Dictionary = get_compartment_dict(fb)
-		if fb_bag.has(item_name) or fb_bag.size() < get_compartment_capacity(fb):
-			return fb
+	if not fb.is_empty() and compartment_error(fb, item_name, qty).is_empty(): return fb
 	return ""
 
 
@@ -969,10 +935,27 @@ func add_item_to_active_storage(item_name: String, qty: int, mark_fir: bool = fa
 	if qty <= 0 or item_name.is_empty():
 		return false
 	if _get_effective_phase_for_access() == RaidSession.Phase.ACTIVE:
-		var dest_comp: String = predict_field_route(item_name)
+		var dest_comp: String = predict_field_route(item_name, qty)
 		if dest_comp.is_empty():
 			return false
 		var dest_bag: Dictionary = get_compartment_dict(dest_comp)
+		var meta := LootEngine.get_item_meta(item_name)
+		if meta.has("weapon_id") and not item_name.begins_with("gun:"):
+			for i in qty:
+				var key := "gun:" + kit.issue_weapon(meta.weapon_id, "Recovered", true)
+				dest_bag[key] = 1
+				if mark_fir: mark_item_fir(key)
+				session.record_world_acquisition(key, 1)
+			EventBus.inventory_changed.emit()
+			return true
+		if meta.has("armor_slot") and not item_name.begins_with("armor:"):
+			for i in qty:
+				var key := kit.found_armor(meta)
+				dest_bag[key] = 1
+				if mark_fir: mark_item_fir(key)
+				session.record_world_acquisition(key,1)
+			EventBus.inventory_changed.emit()
+			return true
 		dest_bag[item_name] = int(dest_bag.get(item_name, 0)) + qty
 		if mark_fir:
 			mark_item_fir(item_name, qty)
@@ -991,13 +974,12 @@ func collect_salvage(drops: Dictionary) -> bool:
 	# would either erase the remainder or let a retry duplicate the first stack.
 	if not session.can_use_field_items() or drops.is_empty():
 		return false
-	var occupied := material_pouch.size()
+	var projected := material_pouch.duplicate()
 	for item: String in drops:
 		if not is_raw_material(item) or int(drops[item]) <= 0:
 			return false
-		if not material_pouch.has(item):
-			occupied += 1
-	if occupied > get_material_pouch_capacity():
+		projected[item] = int(projected.get(item,0)) + int(drops[item])
+	if not kit.can_fit("material_pouch", projected):
 		return false
 	for item: String in drops:
 		var qty := int(drops[item])
@@ -1098,15 +1080,7 @@ func pack_item_from_home(source_store: String, item_key: String, qty: int, targe
 	var carried_key: String = str(smeta["carried_key"])
 	var dest_comp: String = target_comp
 	if dest_comp.is_empty():
-		var pref: String = str(smeta["preferred_comp"])
-		var fb: String = str(smeta["fallback_comp"])
-		var pref_d: Dictionary = get_compartment_dict(pref)
-		if pref_d.has(carried_key) or pref_d.size() < get_compartment_capacity(pref):
-			dest_comp = pref
-		elif not fb.is_empty():
-			var fb_d: Dictionary = get_compartment_dict(fb)
-			if fb_d.has(carried_key) or fb_d.size() < get_compartment_capacity(fb):
-				dest_comp = fb
+		dest_comp = predict_field_route(carried_key, qty)
 	if dest_comp.is_empty() or dest_comp == source_store:
 		return {"ok": false, "error": "Destination compartment is full."}
 	var error := compartment_error(dest_comp, carried_key, qty)
@@ -1171,8 +1145,8 @@ func unpack_item_to_home(source_comp: String, item_key: String, qty: int) -> Dic
 
 
 func transfer_raid_item(from_comp: String, to_comp: String, item_key: String, qty: int) -> Dictionary:
-	if not session.can_use_field_items():
-		return {"ok": false, "error": "Field transfers require an active raid."}
+	if not session.can_use_field_items() and not session.can_edit_home():
+		return {"ok": false, "error": "Kit is locked."}
 	if from_comp == to_comp or qty <= 0 or item_key.is_empty():
 		return {"ok": false, "error": "Invalid transfer."}
 	var valid_comps: Array[String] = ["tactical_rig", "raid_bag", "safe_pocket", "material_pouch"]
@@ -1647,7 +1621,7 @@ func reset_raid_transient_state() -> void:
 	# and NEVER converts Ammo Crates implicitly!
 	active_buffs.clear()
 	raid_fir_items.clear()
-	raid_ammo_reserve = {"Kinetic": 150, "Energy": 120, "Shells": 40, "Heavy": 30}
+	raid_ammo_reserve = {"Kinetic":0, "Energy":0, "Shells":0, "Heavy":0}
 	raid_has_vault_core = false
 	raid_boss_defeated = false
 	raid_kills = 0
@@ -1708,6 +1682,9 @@ func build_departure_manifest(validated_cfg: Dictionary) -> Dictionary:
 func prepare_departure_commit() -> Dictionary:
 	if not session.can_deploy():
 		return {"ok": false, "error": "Deployment blocked in phase %s." % session.get_phase_name()}
+	for place: String in PackGrid.FIELD:
+		if not kit.can_fit(place, get_compartment_dict(place)):
+			return {"ok":false,"error":"Sort or unpack overflow from %s before deploying." % place.replace("_"," ")}
 	var v: Dictionary = RaidSession.validate_departure_config(
 		selected_biome, selected_difficulty, selected_raid_mode, selected_mutators
 	)
@@ -1730,6 +1707,7 @@ func confirm_departure_commit() -> bool:
 	packed_stash_fir.clear()
 	in_raid = true
 	reset_raid_transient_state()
+	kit.start_run()
 	return true
 
 
@@ -1875,6 +1853,11 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 				if q > 0:
 					combined_final[ks] = int(combined_final.get(ks, 0)) + q
 
+		for uid in hotbar_weapons:
+			if kit.field_weapons.has(uid): combined_final["gun:" + uid] = 1
+		for slot: String in equipped_armor:
+			var worn_uid := kit.armor_uid(slot)
+			if kit.field_armor.has(worn_uid): combined_final["armor:" + worn_uid] = 1
 		var haul_calc: Dictionary = RaidSession.compute_new_haul_and_fir(combined_final, packed_totals, world_acq, fir_budget)
 		new_haul_items = haul_calc["new_haul"]
 		var fir_awarded: Dictionary = haul_calc["fir_awarded"]
@@ -1887,7 +1870,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 			var qty: int = int(combined_final[k])
 			var fir_q: int = int(fir_awarded.get(k, 0))
 			var pres: Dictionary = _return_item_to_home_once(k, qty, fir_q)
-			brought_home[k] = qty
+			brought_home[PackGrid.label(k)] = qty
 			var ulabel: String = str(pres.get("unlocked_label", ""))
 			if not ulabel.is_empty():
 				unlocked_items.append(ulabel)
@@ -1940,6 +1923,24 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 		# KIA or ABANDONED: zero success fee, zero pocket-value payout, zero duplicate salvage, zero crew/hydroponics
 		grade = "D"
 		var protected_keys: Dictionary = {}
+		# A weapon moved off the sling is still the exact insured or bound copy.
+		var policy: Dictionary = manifest.get("insurance", {})
+		for uid: String in kit.field_armor.keys():
+			if equipped_armor.keys().any(func(slot: String) -> bool: return kit.armor_uid(slot) == uid): continue
+			var covered: bool = policy.get("active",false) and policy.get("armor_keys",[]).has(uid)
+			if covered or uid.begins_with("scavenger_"):
+				kit.bank_armor(uid)
+				snap_bag.erase("armor:" + uid)
+				recovered_gear.append(PackGrid.label("armor:" + uid))
+				insured_saved = insured_saved or covered
+		for uid: String in kit.field_weapons.keys():
+			if hotbar_weapons.has(uid): continue
+			var covered: bool = policy.get("active",false) and policy.get("weapons",[]).has(uid)
+			if covered or is_weapon_protected(uid):
+				kit.bank_weapon(uid)
+				snap_bag.erase("gun:" + uid)
+				recovered_gear.append(PackGrid.label("gun:" + uid))
+				insured_saved = insured_saved or covered
 		var sb_lv: int = get_soulbound_level()
 		if sb_lv > 0 and not snap_bag.is_empty():
 			var keys_sorted: Array = snap_bag.keys()
@@ -1955,16 +1956,17 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 			var keep_slots: int = mini(keys_sorted.size(), sb_lv * 2)
 			for si: int in range(keep_slots):
 				var sk: String = str(keys_sorted[si])
-				var sq: int = int(snap_bag[sk])
+				var sq: int = mini(int(snap_bag[sk]), PackGrid.limit(sk))
 				_return_item_to_home_once(sk, sq, 0)
-				protected_bag_items[sk] = sq
-				protected_keys[sk] = true
+				protected_bag_items[PackGrid.label(sk)] = sq
+				snap_bag[sk] -= sq
+				if snap_bag[sk] == 0: protected_keys[sk] = true
 				soulbound_saved += 1
 
 		for lk_v: Variant in snap_bag.keys():
 			var lk: String = str(lk_v)
 			if not protected_keys.has(lk):
-				lost_items[lk] = int(lost_items.get(lk, 0)) + int(snap_bag[lk])
+				lost_items[PackGrid.label(lk)] = int(lost_items.get(PackGrid.label(lk), 0)) + int(snap_bag[lk])
 		for mk_v: Variant in snap_pouch.keys():
 			var mk: String = str(mk_v)
 			lost_items[mk] = int(lost_items.get(mk, 0)) + int(snap_pouch[mk])
@@ -1996,7 +1998,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 			var wid: String = hotbar_weapons[i]
 			if wid.is_empty() or is_weapon_protected(wid):
 				continue
-			var wname: String = str(Registry.get_weapon(wid).get("name", wid))
+			var wname: String = PackGrid.label("gun:" + wid)
 			if ins_active and covered_weapons.has(wid):
 				insured_saved = true
 				recovered_gear.append(wname)
@@ -2004,8 +2006,8 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 				lost_gear.append(wname)
 				hotbar_weapons[i] = ""
 				unlocked_weapons.erase(wid)
-				if not discovered_weapons.has(wid):
-					discovered_weapons.append(wid)
+				var model := wid.get_slice("~", 0)
+				if not discovered_weapons.has(model): discovered_weapons.append(model)
 				clear_lost_weapon_state(wid)
 
 		# Armor equipped
@@ -2013,7 +2015,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 			var sid: String = str(equipped_armor.get(aslot, "scavenger"))
 			if sid == "scavenger":
 				continue
-			var akey: String = "%s_%s" % [sid, aslot]
+			var akey: String = kit.armor_uid(aslot)
 			var sname: String = str(Registry.ARMOR_SETS.get(sid, {}).get("name", sid))
 			var alabel: String = "%s %s" % [sname, aslot]
 			if ins_active and covered_armor_keys.has(akey):
@@ -2022,7 +2024,9 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 			else:
 				lost_gear.append(alabel)
 				equipped_armor[aslot] = "scavenger"
-				armor_durability[aslot] = 100.0
+				kit.worn.erase(aslot)
+				armor_durability[aslot] = float(kit.stored_condition.get("scavenger_" + aslot, 100.0))
+				kit.stored_condition.erase("scavenger_" + aslot)
 				unlocked_armor.erase(akey)
 				discovered_armor[akey] = true
 
@@ -2039,6 +2043,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 
 	# Switch in_raid to false BEFORE publishing result & clear transient state
 	var kills_final: int = raid_kills
+	kit.finish_run(extracted, lost_items, brought_home)
 	var boss_final: bool = raid_boss_defeated
 	in_raid = false
 	reset_raid_transient_state()
@@ -2092,6 +2097,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 
 
 func reset_to_fresh_defaults() -> void:
+	kit = EquipmentKit.new()
 	schema_version = 2
 	credits = 650
 	essence = 120
@@ -2113,7 +2119,7 @@ func reset_to_fresh_defaults() -> void:
 	multitool_tier = 1
 	unlocked_weapons = ["ar_vanguard", "tool_chrono"]
 	discovered_weapons = ["ar_vanguard", "tool_chrono"]
-	hotbar_weapons = ["ar_vanguard", "tool_chrono", "", "", "", "", "", "", ""]
+	hotbar_weapons = ["ar_vanguard", "", "tool_chrono"]
 	active_hotbar_slot = 0
 	unlocked_attachments = ["holo_sight"]
 	weapon_attachments = {}
@@ -2134,6 +2140,7 @@ func reset_to_fresh_defaults() -> void:
 	equipped_armor = {"Helm": "scavenger", "Chest": "scavenger", "Boots": "scavenger"}
 	armor_durability = {"Helm": 100.0, "Chest": 100.0, "Boots": 100.0}
 	stash = {
+		"Kinetic rounds":60, "Energy rounds":40, "Shells rounds":16, "Heavy rounds":8,
 		"Wood": 14, "Stone": 12, "Coal": 8, "Copper": 8, "Iron": 10,
 		"Sulfur": 4, "Silicon": 4, "Quartz": 4, "Field Medkit": 3, "Nano-Shield Cell": 2,
 		"Bandage Roll": 4, "Ammo Crate": 2,
@@ -2193,6 +2200,7 @@ func reset_to_fresh_defaults() -> void:
 
 func serialize() -> Dictionary:
 	return {
+		"equipment_kit": kit.serialize(),
 		"schema_version": schema_version,
 		"credits": credits,
 		"essence": essence,
@@ -2285,7 +2293,7 @@ func hydrate(data: Dictionary) -> void:
 		unlocked_weapons.clear()
 		for w: Variant in data["unlocked_weapons"]:
 			var ws: String = str(w)
-			if Registry.WEAPONS.has(ws) and not unlocked_weapons.has(ws):
+			if Registry.WEAPONS.has(ws.get_slice("~",0)) and not unlocked_weapons.has(ws):
 				unlocked_weapons.append(ws)
 	if data.get("discovered_weapons") is Array:
 		discovered_weapons.clear()
@@ -2295,8 +2303,8 @@ func hydrate(data: Dictionary) -> void:
 				discovered_weapons.append(dws)
 	if data.get("hotbar_weapons") is Array:
 		var arr: Array = data["hotbar_weapons"]
-		for i: int in range(9):
-			hotbar_weapons[i] = str(arr[i]) if i < arr.size() else ""
+		hotbar_weapons.clear()
+		for i: int in mini(9, arr.size()): hotbar_weapons.append(str(arr[i]))
 	active_hotbar_slot = clampi(int(data.get("active_hotbar_slot", 0)), 0, 8)
 	if data.get("unlocked_attachments") is Array:
 		unlocked_attachments.clear()
@@ -2446,6 +2454,7 @@ func hydrate(data: Dictionary) -> void:
 			if data["settings"].has(sk):
 				settings[sk] = data["settings"][sk]
 
+	kit.restore(data.get("equipment_kit", {}) if data.get("equipment_kit") is Dictionary else {})
 	repair_loadout_invariants()
 	EventBus.settings_changed.emit()
 	EventBus.inventory_changed.emit()

@@ -1178,10 +1178,16 @@ func _get_player_luck_mult() -> float:
 	return float(eff.get("loot_luck", 1.0))
 
 
-func _spawn_loot_satchel(world_pos: Vector3, container_kind: String = "enemy_satchel", tier_override: int = 0) -> Dictionary:
+func drop_inventory_stack(stack: Dictionary) -> void:
+	var entry := _spawn_loot_satchel(player.global_position, "dropped", 1, [stack])
+	entry.title = "Dropped items"
+	entry.label = "[E] Recover %s" % PackGrid.label(stack.name)
+
+
+func _spawn_loot_satchel(world_pos: Vector3, container_kind: String = "enemy_satchel", tier_override: int = 0, contents: Array[Dictionary] = []) -> Dictionary:
 	var snapped: Vector3 = Vector3(world_pos.x, BiomeKits.get_terrain_height(world_pos.x, world_pos.z), world_pos.z)
 	var tier: int = tier_override if tier_override > 0 else WorldDetails.get_threat_tier(snapped)
-	var items: Array[Dictionary] = LootEngine.roll_container_loot(container_kind, tier, _get_player_luck_mult())
+	var items: Array[Dictionary] = contents if not contents.is_empty() else LootEngine.roll_container_loot(container_kind, tier, _get_player_luck_mult())
 	var top_rar: String = LootEngine.get_highest_rarity(items)
 	var rcol: Color = Registry.get_rarity_color(top_rar)
 
@@ -2487,7 +2493,7 @@ func _on_ability_world(ab_id: String, origin: Vector3, dir: Vector3, aim_pos: Ve
 						var li: int = arr_l.size() - 1
 						while li >= 0:
 							var entry: Dictionary = arr_l[li] as Dictionary
-							if GameState.add_item_to_active_storage(str(entry["name"]), int(entry["qty"]), true):
+							if entry.get("revealed",false) and not entry.get("returned",false) and GameState.add_item_to_active_storage(str(entry["name"]), int(entry["qty"]), true):
 								arr_l.remove_at(li)
 							li -= 1
 						if arr_l.is_empty():
@@ -3224,7 +3230,7 @@ func spawn_contraption_from_blueprint(bp: Dictionary, spawn_pos: Vector3) -> Nod
 	contraptions.append(c)
 	_recompute_vehicle_cargo_bonus()
 	if c.has_method("get_cargo_slot_bonus") and int(c.call("get_cargo_slot_bonus")) > 0:
-		EventBus.notification_pushed.emit("Cargo Pod active: +%d Raid Bag slots!" % int(c.call("get_cargo_slot_bonus")), "#38bdf8")
+		EventBus.notification_pushed.emit("Cargo pod: %d vehicle storage cells" % int(c.call("get_cargo_slot_bonus")), "#38bdf8")
 	return c
 
 
@@ -3233,6 +3239,13 @@ func recall_contraption(v: Node3D) -> void:
 		return
 	if not is_instance_valid(v) or not contraptions.has(v) or v.is_queued_for_deletion():
 		return
+	if not v.cargo_storage.is_empty():
+		var projected := GameState.raid_bag.duplicate()
+		for key: String in v.cargo_storage:
+			projected[key] = int(projected.get(key,0)) + int(v.cargo_storage[key])
+		if not GameState.kit.can_fit("raid_bag",projected):
+			EventBus.notification_pushed.emit("Free backpack space to recover cargo before recall.", "#fbbf24")
+			return
 	var refund := ContraptionEngine.recall_refund(v.paid_materials)
 	var slots := GameState.material_pouch.size()
 	for mk: String in refund:
@@ -3270,6 +3283,13 @@ func _on_contraption_destroyed(v: Node3D) -> void:
 		EventBus.contraption_dismounted.emit(int(v.get("contraption_id")))
 	if v.has_method("return_cargo_to_player"):
 		v.call("return_cargo_to_player", false)
+	if not v.cargo_storage.is_empty():
+		var contents: Array[Dictionary] = []
+		for key: String in v.cargo_storage:
+			contents.append({"name":key,"qty":v.cargo_storage[key],"revealed":true,"returned":true})
+		var wreck := _spawn_loot_satchel(v.global_position,"dropped",1,contents)
+		wreck.title = "Vehicle cargo"
+		wreck.label = "[E] Recover vehicle cargo"
 	vfx_pool.spawn_burst(v.global_position + Vector3(0.0, 1.0, 0.0), Color("#f97316"), 22, 12.0)
 	AudioManager.play_sfx_3d("barrel_explosion", v.global_position)
 	contraptions.erase(v)

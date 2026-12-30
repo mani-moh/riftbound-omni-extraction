@@ -2,7 +2,7 @@ extends Control
 ## F9 Diagnostics & Engine Sanity Overlay: live FPS, draw calls, LOD counts, VFX pool usage,
 ## spatial grid stats and deterministic sanity checks.
 
-const TOTAL_CHECKS: int = 34
+const TOTAL_CHECKS: int = 38
 
 var _world: Node3D = null
 var _fps_lbl: Label
@@ -423,6 +423,22 @@ func _run_fixture_checks() -> Dictionary:
 	var refused: bool = not GameState.collect_salvage(batch) and GameState.material_pouch.Copper == 1 and not GameState.material_pouch.has("Iron")
 	GameState.material_pouch.erase("Quartz")
 	check.call("Salvage fits as a complete bundle", refused and GameState.collect_salvage(batch) and GameState.material_pouch.Copper == 2 and GameState.material_pouch.Iron == 2)
+	var grid := PackGrid.arrange({"Iron":41}, "material_pouch", 8)
+	var split := PackGrid.reposition(grid,0,4,5,false,8,8)
+	check.call("Grid stacks, split and collision", grid.size() == 3 and split.size() == 4 and split[0].qty == 16 and PackGrid.reposition(grid,1,20,0,false,8,8).is_empty())
+	var rifle := PackGrid.arrange({"gun:ar_vanguard":1}, "stash", 80)
+	check.call("Weapon rotation at stash edge", PackGrid.reposition(rifle,0,1,8,false,10,80).is_empty() and not PackGrid.reposition(rifle,0,1,8,true,10,80).is_empty())
+	GameState.reset_to_fresh_defaults()
+	var gun_a := GameState.kit.issue_weapon("sg_breach","Crafted")
+	var gun_b := GameState.kit.issue_weapon("sg_breach","Recovered")
+	GameState.equip_weapon_to_slot(gun_b,1)
+	GameState.hydrate(JSON.parse_string(JSON.stringify(GameState.serialize())))
+	check.call("Independent weapon copies survive save", gun_a != gun_b and GameState.kit.remaining(gun_a) == 8 and GameState.kit.remaining(gun_b) == 4 and GameState.hotbar_weapons[1] == gun_b)
+	GameState.pack_item_from_home("stash","Shells rounds",2,"tactical_rig")
+	GameState.prepare_departure_commit()
+	GameState.confirm_departure_commit()
+	var loaded := GameState.kit.load_mag(gun_b)
+	check.call("Partial reload spends packed rounds only",loaded == 2 and GameState.kit.remaining(gun_b) == 6 and GameState.kit.spare("Shells") == 0 and GameState.kit.remaining(gun_a) == 8)
 	var passed: int = int(counts["passed"])
 	var failed: int = int(counts["failed"])
 	var header: String = "[b]SUMMARY: %d / %d PASSED (%d FAILED)[/b]\n\n" % [passed, passed + failed, failed]

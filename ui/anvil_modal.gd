@@ -105,7 +105,7 @@ func refresh_ui() -> void:
 
 		var lbl: Label = Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.text = "%s +%d  [%s] — Dur: %.0f / %.0f" % [str(w["name"]), tl, cond, cd, md]
+		lbl.text = "%s +%d  [%s] — Dur: %.0f / %.0f" % [PackGrid.label("gun:" + wid), tl, cond, cd, md]
 		lbl.add_theme_font_override("font", UiTheme.get_bold_font())
 		row.add_child(lbl)
 
@@ -155,18 +155,17 @@ func refresh_ui() -> void:
 			if str(wr["station"]) == "anvil_reforger":
 				var wid2: String = str(wr["weapon_id"])
 				var w2: Dictionary = Registry.get_weapon(wid2)
-				var owned2: bool = GameState.unlocked_weapons.has(wid2)
+				var ready := GameState.credits >= int(wr.cost) and GameState.has_materials(wr.mats)
 				var wb: Button = Button.new()
-				wb.text = "FORGE %s — %s" % [str(w2["name"]).to_upper(), "OWNED" if owned2 else ("%d cr + %s" % [int(wr["cost"]), UiTheme.format_mats(wr["mats"])])]
-				wb.disabled = owned2
-				UiTheme.style_button_accent(wb, UiTheme.ACCENT_AMBER, not owned2)
+				wb.text = "FORGE %s — %d cr + %s" % [w2.name, wr.cost, UiTheme.format_mats(wr.mats)]
+				wb.disabled = not ready
+				UiTheme.style_button_accent(wb, UiTheme.ACCENT_AMBER, ready)
 				wb.pressed.connect(func() -> void:
 					if not GameState.session.can_edit_home():
 						return
-					if not GameState.unlocked_weapons.has(wid2) and GameState.credits >= int(wr["cost"]) and GameState.consume_materials(wr["mats"]):
+					if GameState.credits >= int(wr["cost"]) and GameState.consume_materials(wr["mats"]):
 						GameState.credits -= int(wr["cost"])
-						GameState.unlocked_weapons.append(wid2)
-						GameState.equip_newly_acquired_weapon(wid2)
+						GameState.kit.issue_weapon(wid2, "Forged")
 						SaveManager.save_game()
 						refresh_ui()
 				)

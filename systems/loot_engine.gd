@@ -244,6 +244,12 @@ static func get_registered_pool(pool_id: String) -> Array:
 
 static func get_item_meta(item_key: String) -> Dictionary:
 	_ensure_meta_cache()
+	if item_key.begins_with("gun:"):
+		item_key = "weapon_" + item_key.trim_prefix("gun:").get_slice("~", 0)
+	elif item_key.begins_with("armor:"):
+		item_key = "armor_" + item_key.trim_prefix("armor:").get_slice("~", 0).to_lower()
+	elif item_key.begins_with("part:"):
+		item_key = "att_" + item_key.trim_prefix("part:")
 	if _meta_cache.has(item_key):
 		return _meta_cache[item_key]
 	return {}
@@ -490,41 +496,28 @@ static func process_extracted_item(item_name: String, qty: int) -> Dictionary:
 		return result
 
 	if cat == "weapon" and meta.has("weapon_id"):
-		var wid: String = str(meta["weapon_id"])
-		if not GameState.unlocked_weapons.has(wid):
-			GameState.unlocked_weapons.append(wid)
-			var wspec: Dictionary = Registry.get_weapon(wid)
-			var rspec: Dictionary = Registry.RARITIES.get(str(wspec.get("rarity", "Common")), Registry.RARITIES["Common"])
-			GameState.weapon_durability[wid] = float(rspec.get("base_durability", 150))
-			result["unlocked_label"] = "Weapon: %s" % item_name
-			# Extra copies if qty > 1 salvage for credits + parts
-			if qty > 1:
-				var extra_cr: int = int(meta.get("base_value", 200)) * (qty - 1)
-				result["duplicate_credits"] = extra_cr
-				GameState.stash["Iron"] = int(GameState.stash.get("Iron", 0)) + 2 * (qty - 1)
-				GameState.stash["Silicon"] = int(GameState.stash.get("Silicon", 0)) + (qty - 1)
+		if item_name.begins_with("gun:"):
+			GameState.kit.bank_weapon(item_name.trim_prefix("gun:"))
 		else:
-			result["duplicate_credits"] = int(meta.get("base_value", 200)) * qty
-			GameState.stash["Iron"] = int(GameState.stash.get("Iron", 0)) + 3 * qty
-			GameState.stash["Silicon"] = int(GameState.stash.get("Silicon", 0)) + 2 * qty
+			for i in qty:
+				GameState.kit.issue_weapon(meta.weapon_id, "Recovered")
+		result["unlocked_label"] = "Weapon: %s ×%d" % [PackGrid.label(item_name), qty]
 		return result
 
 	if cat == "gear":
 		if meta.has("attachment_id"):
 			var aid: String = str(meta["attachment_id"])
-			if not GameState.unlocked_attachments.has(aid):
+			for i in qty:
 				GameState.unlocked_attachments.append(aid)
-				result["unlocked_label"] = "Attachment: %s" % item_name
-			else:
-				result["duplicate_credits"] = int(meta.get("base_value", 180)) * qty
+			result["unlocked_label"] = "Attachment: %s ×%d" % [item_name, qty]
 			return result
 		if meta.has("armor_set") and meta.has("armor_slot"):
 			var akey: String = "%s_%s" % [str(meta["armor_set"]), str(meta["armor_slot"])]
-			if not GameState.unlocked_armor.has(akey):
-				GameState.unlocked_armor[akey] = true
-				result["unlocked_label"] = "Armor: %s" % item_name
+			if item_name.begins_with("armor:"):
+				GameState.kit.bank_armor(item_name.trim_prefix("armor:"))
 			else:
-				result["duplicate_credits"] = int(meta.get("base_value", 160)) * qty
+				for i in qty: GameState.kit.issue_armor(akey)
+			result["unlocked_label"] = "Armor: %s ×%d" % [item_name, qty]
 			return result
 		if meta.has("drone_id"):
 			var did: String = str(meta["drone_id"])

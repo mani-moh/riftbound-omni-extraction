@@ -4,6 +4,7 @@ extends RefCounted
 
 
 static func accepts_attachment(wid: String, aid: String) -> bool:
+	wid = wid.get_slice("~", 0)
 	if not Registry.WEAPONS.has(wid) or not Registry.ATTACHMENTS.has(aid):
 		return false
 	var weapon: Dictionary = Registry.WEAPONS[wid]

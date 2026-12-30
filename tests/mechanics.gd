@@ -20,6 +20,33 @@ func expect(ok: bool, label: String) -> void:
 		failures += 1
 		print("FAIL: ", label)
 
+
+func pointer(at: Vector2, down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.position = root.get_final_transform()*at
+	e.global_position = e.position
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = down
+	e.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+	Input.parse_input_event(e)
+	await process_frame
+
+
+func drag(from: Vector2, to: Vector2) -> void:
+	await pointer(from,true)
+	var last := root.get_final_transform()*from
+	for i in 6:
+		var e := InputEventMouseMotion.new()
+		e.position = root.get_final_transform()*from.lerp(to,float(i+1)/6.0)
+		e.global_position = e.position
+		e.relative = e.position-last
+		e.button_mask = MOUSE_BUTTON_MASK_LEFT
+		last = e.position
+		Input.parse_input_event(e)
+		await process_frame
+	await pointer(to,false)
+	await process_frame
+
 func _initialize() -> void:
 	await process_frame
 	var profile := OS.get_environment("RIFTBOUND_TEST_PROFILE")
@@ -64,30 +91,28 @@ func _initialize() -> void:
 	expect(gs.pack_item_from_home("stash", "Iron", 2, "safe_pocket").ok, "pack protected samples")
 	expect(is_equal_approx(gs.get_carry_weight_info().weight_kg, start_kg + 0.5), "safe items have weight")
 	expect(gs.unpack_item_to_home("safe_pocket", "Iron", 2).ok, "unpack samples")
-	gs.unlocked_weapons.append("sg_breach")
-	gs.equip_weapon_to_slot("sg_breach", 2)
+	gs.kit.issue_weapon("sg_breach", "Crafted")
+	gs.equip_weapon_to_slot("sg_breach", 1)
 	expect(gs.get_carry_weight_info().weight_kg > start_kg, "equipped guns carry weight")
-	gs.equip_weapon_to_slot("", 2)
+	gs.equip_weapon_to_slot("", 1)
 	expect(not gs.compute_risked_loadout().weapons.has("sg_breach"), "stored weapon excluded from risk")
-	gs.hotbar_weapons[2] = "sg_breach"
+	gs.hotbar_weapons[1] = "sg_breach"
 	gs.active_hotbar_slot = 0
 	main.open_modal("hub_command")
 	var armory = main.active_modal
 	armory._active_tab = "Armory"
 	armory.refresh_ui()
-	expect(press_label(armory, "[3]"), "select shotgun slot")
+	expect(press_label(armory, "[2]"), "select shotgun slot")
 	expect(press_label(armory, "Holo Sight"), "fit selected weapon")
 	expect(gs.weapon_attachments.get("sg_breach", {}).get("Optic") == "holo_sight" and not gs.weapon_attachments.has("ar_vanguard"), "fit selected gun, not currently held rifle")
 	press_label(armory, "Holo Sight")
 	expect(gs.weapon_attachments.get("sg_breach", {}).is_empty() and not gs.weapon_attachments.has("ar_vanguard"), "remove installed fitting without paying again")
-	expect(press_label(armory, "STORE") and gs.hotbar_weapons[2].is_empty(), "leave gun at home with one action")
+	expect(press_label(armory, "STORE") and gs.hotbar_weapons[1].is_empty(), "leave gun at home with one action")
 	press_label(armory, "[2]")
-	expect(not press_label(armory, "Ext Drum"), "no magazine on a tool")
-	press_label(armory, "[6]")
+	expect(not gs.change_attachment(2,"tool_chrono","ext_drum").is_empty(), "no magazine on a tool")
 	press_label(armory, "Volt Sidearm")
-	expect(gs.hotbar_weapons[5] == "pistol_volt", "new purchase uses selected empty slot")
-	gs.equip_weapon_to_slot("", 5)
-	gs.equip_weapon_to_slot("", 2)
+	expect(gs.hotbar_weapons[1] == "pistol_volt", "new purchase uses selected empty slot")
+	gs.equip_weapon_to_slot("", 1)
 	main.close_active_modal()
 	expect(not gs.pack_item_from_home("stash", "Iron", 1, "tactical_rig").ok, "rig rejects ore")
 	expect(not gs.pack_item_from_home("stash", "Ammo Crate", 1, "safe_pocket").ok, "case rejects bulk crates")
@@ -167,7 +192,153 @@ func _initialize() -> void:
 	main._on_debrief_return_citadel()
 	saves.load_game()
 	expect(gs.stash_fir_items.get("Encrypted Hard Drive") == 1 and gs.credits == post_credits, "Blitz extraction survives profile reload")
+	await _inventory(main, gs, saves)
 	main.queue_free()
 	await process_frame
 	print("PASS mechanics: " if failures == 0 else "FAILED mechanics: ", checks - failures, "/", checks)
 	quit(0 if failures == 0 else 1)
+
+
+func _inventory(main: Node, gs: Node, saves: Node) -> void:
+	gs.reset_to_fresh_defaults()
+	var legacy: Dictionary = gs.serialize()
+	legacy.erase("equipment_kit")
+	legacy.unlocked_weapons.assign(["ar_vanguard","tool_chrono","sg_breach","smg_viper","pistol_volt"])
+	legacy.hotbar_weapons.assign(["ar_vanguard","tool_chrono","sg_breach","smg_viper","pistol_volt","","","",""])
+	legacy.weapon_attachments = {"sg_breach":{"Optic":"holo_sight"}}
+	legacy.weapon_temper = {"sg_breach":2}
+	legacy.weapon_durability = {"sg_breach":93.0}
+	gs.hydrate(legacy)
+	expect(gs.hotbar_weapons == ["sg_breach","smg_viper","tool_chrono"], "old hotbar becomes two combat slots and a tool")
+	expect(gs.kit.stock("stash").has("gun:pistol_volt") and gs.kit.stock("stash").has("gun:ar_vanguard"), "surplus guns stored")
+	expect(gs.weapon_durability.sg_breach == 93.0 and gs.weapon_temper.sg_breach == 2 and not gs.unlocked_attachments.has("holo_sight"), "migration preserves fitted part once and keeps wear")
+	var second: String = gs.kit.issue_weapon("sg_breach","Crafted")
+	gs.equip_weapon_to_slot(second,1)
+	expect(gs.hotbar_weapons[0] != gs.hotbar_weapons[1] and gs.weapon_durability[second] != 93.0, "identical shotgun models have independent wear")
+	gs.kit.magazines[second] = 2
+	gs.kit.magazines.sg_breach = 5
+	gs.weapon_infusions[second] = {"name":"Soulbound","level":1}
+	var armor_a: String = gs.kit.issue_armor("vanguard_Chest")
+	var armor_b: String = gs.kit.issue_armor("vanguard_Chest")
+	gs.kit.wear(armor_a)
+	gs.armor_durability.Chest = 27.0
+	gs.kit.wear(armor_b)
+	expect(gs.armor_durability.Chest == 100.0, "second vest has its own condition")
+	gs.kit.wear(armor_a)
+	expect(gs.armor_durability.Chest == 27.0, "re-equipping a damaged vest does not repair it")
+	var exported: Dictionary = JSON.parse_string(saves.export_save_json())
+	gs.hydrate(exported)
+	expect(gs.kit.remaining(second) == 2 and gs.kit.remaining("sg_breach") == 5 and gs.unlocked_weapons.size() == 6, "save roundtrip preserves gun copy IDs and magazines")
+	expect(gs.kit.armor_uid("Chest") == armor_a and gs.kit.stored_condition[armor_b] == 100.0, "armor copies survive JSON")
+	var grid = load("res://systems/pack_grid.gd")
+	var rows: Array = grid.arrange({"Iron":41},"material_pouch",8)
+	expect(rows.size() == 3 and rows[0].qty == 20 and rows[2].qty == 1, "large quantities occupy separate cells")
+	var split: Array = grid.reposition(rows,0,4,5,false,8,8)
+	expect(split.size() == 4 and split[0].qty == 16 and rows[0].qty == 20, "split preserves source until commit")
+	expect(grid.reposition(split,3,4,0,false,8,8).size() == 3, "merge matching stacks")
+	expect(grid.reposition(rows,1,20,0,false,8,8).is_empty(), "reject over-limit merge")
+	var weapons: Array = grid.arrange({"gun:sg_breach":1},"stash",80)
+	expect(grid.reposition(weapons,0,1,8,false,10,80).is_empty(), "gun cannot cross right edge")
+	var rotated: Array = grid.reposition(weapons,0,1,8,true,10,80)
+	expect(rotated.size() == 1 and rotated[0].h == 4, "rotated shotgun fits two-column gap")
+	gs.kit.layouts.stash = rotated
+	gs.equip_weapon_to_slot("",0)
+	gs.hydrate(JSON.parse_string(saves.export_save_json()))
+	var restored: Array = gs.kit.grid("stash")
+	expect(restored[0].key == "gun:sg_breach" and restored[0].pos == 8 and restored[0].rot, "rotation and position survive save")
+	gs.equip_weapon_to_slot("sg_breach",0)
+	gs.tactical_rig.clear()
+	gs.pack_item_from_home("stash","Shells rounds",2,"tactical_rig")
+	gs.purchase_insurance()
+	main.load_raid()
+	await process_frame
+	var player = main.current_world.player
+	expect(gs.kit.spare("Shells") == 2 and gs.kit.spare("Energy") == 0, "no automatic reserves")
+	player.select_hotbar_slot(1)
+	player.start_reload()
+	player.select_hotbar_slot(0)
+	expect(player.reload_timer == 0 and gs.kit.spare("Shells") == 2 and gs.kit.remaining(second) == 2, "swap cancels reload without spending")
+	expect(gs.kit.load_mag(second) == 2 and gs.kit.remaining(second) == 4 and gs.kit.spare("Shells") == 0, "partial reload conserves rounds")
+	var drawer = main.loot_container_modal
+	var drops := [{"name":"Thermal Breacher","revealed":true,"qty":1}]
+	drawer.open_container({"pos":player.global_position,"loot_items":drops},main.current_world)
+	drawer._take_item(0,false)
+	var found: String = gs.raid_bag.keys()[0]
+	expect(found.begins_with("gun:sg_breach~") and drops.is_empty(), "search retrieves a physical shotgun")
+	var uid := found.trim_prefix("gun:")
+	expect(gs.kit.exchange_weapon(found,0) == "" and gs.raid_bag.has("gun:sg_breach"), "field swap keeps replaced weapon")
+	gs.kit.unload(uid)
+	expect(gs.kit.spare("Shells") == 4 and gs.kit.remaining(uid) == 0, "strip ammo from recovered weapon")
+	main.current_world._finish_raid(false)
+	expect(gs.unlocked_weapons.has("sg_breach") and gs.unlocked_weapons.has(second) and not gs.unlocked_weapons.has(uid), "insurance and Soulbound protect exact copies")
+	main._on_debrief_return_citadel()
+	main.load_raid()
+	await process_frame
+	gs.add_item_to_active_storage("Thermal Breacher",1,true)
+	var recovered := str(gs.raid_bag.keys()[0]).trim_prefix("gun:")
+	main.current_world._finish_raid(true)
+	expect(gs.unlocked_weapons.has(recovered) and gs.kit.remaining(recovered) == 4 and gs.session.get_committed_summary().duplicate_credits == 0, "extracted duplicate kept as a separate gun")
+	main._on_debrief_return_citadel()
+	gs.stash_level = 2
+	main.open_modal("inventory")
+	var inv = main.active_modal
+	var board = inv.boards.stash
+	var iron := -1
+	for i in board.rows.size():
+		if board.rows[i].key == "Iron": iron = i
+	inv.select_stack(board,iron,false,false)
+	var payload := {"place":"stash", "row":board.rows[iron], "index":iron, "revision":inv.revision}
+	expect(not inv.can_drop_stack(payload,"tactical_rig",0), "drag rejects ore on rig")
+	inv.drop_stack(payload,"material_pouch",4)
+	expect(gs.material_pouch.get("Iron") == 10 and inv.boards.material_pouch.rows[0].pos == 4, "drag places ore at exact destination")
+	expect(not inv.can_drop_stack(payload,"material_pouch",5), "reject old drag after refresh")
+	for i in 4: await process_frame
+	var from: Vector2 = inv.boards.material_pouch.global_position + inv.boards.material_pouch.rect_for(inv.boards.material_pouch.rows[0]).get_center()
+	var to: Vector2 = inv.boards.material_pouch.global_position + Vector2(18,18)
+	await drag(from,to)
+	expect(inv.boards.material_pouch.rows[0].pos == 0, "real pointer drag moves stack")
+	inv.select_stack(inv.boards.material_pouch,0,false,false)
+	inv._qty = 3
+	inv._begin_split()
+	inv.click_empty("material_pouch",3)
+	expect(inv.boards.material_pouch.rows.size() == 2 and gs.material_pouch.Iron == 10, "split into free cell from actions")
+	inv.select_stack(inv.boards.material_pouch,1,false,false)
+	inv._move("stash")
+	expect(gs.stash.get("Iron") == 3 and gs.material_pouch.Iron == 7, "split quantity alone unpacks")
+	main.close_active_modal()
+	gs.reset_to_fresh_defaults()
+	main.load_raid()
+	await process_frame
+	var loot := [{"name":"Thermal Breacher","revealed":true,"qty":1}]
+	drawer.open_container({"pos":main.current_world.player.global_position,"loot_items":loot},main.current_world)
+	drawer.select_stack(drawer.boards.loot,0,false,false)
+	drawer._equip(1)
+	expect(gs.hotbar_weapons[1].begins_with("sg_breach~") and loot.is_empty() and gs.raid_bag.is_empty(), "direct case equip to free slot")
+	var equipped: String = gs.hotbar_weapons[1]
+	gs.add_item_to_active_storage("Holo Sight",1,true)
+	expect(gs.kit.field_fitting(equipped,"holo_sight",false) == "" and not gs.raid_bag.has("Holo Sight"), "fit a found optic and debit the loose part")
+	expect(gs.kit.field_fitting(equipped,"holo_sight",true) == "" and gs.raid_bag.get("Holo Sight") == 1, "strip a field optic once")
+	expect(not gs.kit.field_fitting(equipped,"holo_sight",true).is_empty() and gs.raid_bag.get("Holo Sight") == 1, "reject repeat stripping")
+	gs.kit.field_fitting(equipped,"holo_sight",false)
+	gs.add_item_to_active_storage("Vanguard Composite Chest",1,true)
+	var vest: String = gs.raid_bag.keys()[0]
+	expect(gs.kit.swap_armor(vest) == "" and gs.equipped_armor.Chest == "vanguard" and gs.armor_durability.Chest == 72.0, "field vest swap applies found condition")
+	expect(gs.raid_bag.has("armor:scavenger_Chest"), "old vest becomes physical cargo")
+	gs.armor_durability.Chest = 45.0
+	gs.kit.swap_armor("armor:scavenger_Chest")
+	expect(gs.kit.stored_condition[vest.trim_prefix("armor:")] == 45.0, "removed vest keeps wear")
+	gs.add_item_to_active_storage("Enemy Dogtag",1,true)
+	main.open_modal("inventory")
+	for i in inv.boards.raid_bag.rows.size():
+		if inv.boards.raid_bag.rows[i].key == "Enemy Dogtag": inv.select_stack(inv.boards.raid_bag,i,false,false)
+	inv._discard()
+	var drop: Dictionary = main.current_world.interactables.back()
+	expect(drop.container_kind == "dropped" and not gs.raid_bag.has("Enemy Dogtag"), "dropping creates a real recoverable container")
+	main.close_active_modal()
+	drawer.open_container(drop,main.current_world)
+	drawer._on_take_all()
+	expect(gs.raid_bag.get("Enemy Dogtag") == 1 and gs.session.world_acquired_counts["Enemy Dogtag"] == 1, "recover once without extra acquisition credit")
+	main.current_world._finish_raid(true)
+	main._on_debrief_return_citadel()
+	expect(gs.unlocked_armor.has(vest.trim_prefix("armor:")) and gs.weapon_attachments[equipped].Optic == "holo_sight", "extraction retains swapped vest and found optic")
+	expect(gs.kit.stock("stash").get("part:holo_sight") == 1, "only the original loose sight is in the stash")

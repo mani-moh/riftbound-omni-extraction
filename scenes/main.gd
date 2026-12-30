@@ -219,7 +219,7 @@ func open_modal(station_or_modal_id: String) -> void:
 
 func _map_station_to_modal(id: String) -> String:
 	match id:
-		"hub_command", "HubCommandModal": return "HubCommandModal"
+		"hub_command", "HubCommandModal", "deploy", "armory": return "HubCommandModal"
 		"inventory", "InventoryModal": return "InventoryModal"
 		"tactical_map", "TacticalMapModal": return "TacticalMapModal"
 		"workbench", "field_craft", "CraftingGridModal": return "CraftingGridModal"

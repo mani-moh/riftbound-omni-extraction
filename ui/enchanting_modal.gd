@@ -110,18 +110,17 @@ func refresh_ui() -> void:
 			if str(wr["station"]) == "arcane_table":
 				var wid2: String = str(wr["weapon_id"])
 				var w2: Dictionary = Registry.get_weapon(wid2)
-				var owned2: bool = GameState.unlocked_weapons.has(wid2)
+				var ready := GameState.credits >= int(wr.cost) and GameState.has_materials(wr.mats)
 				var wb: Button = Button.new()
-				wb.text = "ATTUNE %s — %s" % [str(w2["name"]).to_upper(), "OWNED" if owned2 else ("%d cr + %s" % [int(wr["cost"]), UiTheme.format_mats(wr["mats"])])]
-				wb.disabled = owned2
-				UiTheme.style_button_accent(wb, UiTheme.ACCENT_AMBER, not owned2)
+				wb.text = "ATTUNE %s — %d cr + %s" % [w2.name, wr.cost, UiTheme.format_mats(wr.mats)]
+				wb.disabled = not ready
+				UiTheme.style_button_accent(wb, UiTheme.ACCENT_AMBER, ready)
 				wb.pressed.connect(func() -> void:
 					if not GameState.session.can_edit_home():
 						return
-					if not GameState.unlocked_weapons.has(wid2) and GameState.credits >= int(wr["cost"]) and GameState.consume_materials(wr["mats"]):
+					if GameState.credits >= int(wr["cost"]) and GameState.consume_materials(wr["mats"]):
 						GameState.credits -= int(wr["cost"])
-						GameState.unlocked_weapons.append(wid2)
-						GameState.equip_newly_acquired_weapon(wid2)
+						GameState.kit.issue_weapon(wid2, "Attuned")
 						SaveManager.save_game()
 						refresh_ui()
 				)

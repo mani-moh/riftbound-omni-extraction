@@ -4,10 +4,16 @@ Single-player tactical extraction sandbox. Open `project.godot` in Godot 4.5 (GL
 
 ## First expedition
 
-- **K → Armory:** select a slot before fitting a weapon. Buy into an empty slot to carry it immediately. With an occupied slot or insured kit, purchases stay home. Choose **Store at home** to leave a nonstarter weapon behind. Installed parts can be removed and reused.
-- **Tab:** select supplies to pack. Your displayed load includes armor, equipped weapons, fitted parts and all four carried compartments. The Safe Pocket keeps small items on death but removes their Found-in-Raid status. It accepts up to three raw samples, two quick-use supplies or one other eligible item per type. Weapons, armor, drones and sealed ammo packs stay outside it.
+- **K → Armory:** select a slot before fitting a weapon. Buy into an empty slot to carry it immediately. With an occupied slot or insured kit, purchases stay home. Buy reserve ammunition here and pack it in the inventory. Your first Vanguard starts with 36 loaded rounds. If you deploy with an empty Vanguard and no spare Kinetic rounds you get one temporary magazine. It cannot be unloaded or sold.
+- **Tab:** drag between equipment, carried grids and the Citadel stash. Shift-click for fast transfer. Right-click or select an item for actions. Use **R** to rotate, or **Split** and select a free cell. Set the quantity before selecting a destination button. Search and category filters dim nonmatches without disturbing your layout. Sort consolidates partial stacks. Oversized returns appear below the grid as overflow.
+- **1 / 2** select combat weapons, **3** selects the protected tool. Select a carried supply and press **4–9** to bind it. In a raid, press its number to use it. Equipped weapons and armor, fittings, ammunition and all four carried compartments count toward weight. The secure case accepts up to three raw samples, two quick-use supplies or one other eligible item per type. Contents kept on death lose Found-in-Raid status.
+- **E** searches nearby containers. Revealed guns can go directly to a combat slot if the displaced gun fits the backpack. Select one to compare, unload or strip fittings. You can drop items in the field and collect them again. Gear insurance follows the specific weapon and armor copies listed at departure. The Citadel shop and storage remain offline during a raid.
 - **K → Deploy:** review your exposure, choose a destination and launch. **E** interacts, **H** treats injuries, **M** opens the map and **O** shows exits. **B** toggles construction. Select a prefab to preview it, **R** rotates, left click confirms and right click cancels.
-- Field vehicles cost the parts listed on their blueprint. Recall returns half the paid quantity of each material, rounded down. Home test drives are free. If an ore vein or salvage bundle won't fit, make space and retry.
+- Field vehicles cost the parts listed on their blueprint. Cargo pods add four local cells each. Recall returns half the paid quantity of each material, rounded down. Home test drives are free. If an ore vein or salvage bundle won't fit, make space and retry.
+
+## Save compatibility
+
+Export a backup from **K → Settings & Save** before updating. The new kit stores per-copy magazines, provenance, armor condition, positions and shortcut assignments within schema v2. Each old owned weapon becomes one copy; excess equipped guns stay in the Citadel. Existing attached parts stay with their weapons. Keep your backup for older builds, which cannot interpret the new per-copy IDs.
 
 ## Verification
 
@@ -20,4 +26,4 @@ Run **F9 → Run engine sanity checks** in the Citadel or a raid. For the integr
 | Harvest, salvage and drone capacity | 37/42 | 42/42 |
 | Build toolbar bounds and home prefab preview | 42/44 | 44/44 |
 
-These are behavioral assertions, not a line-coverage measurement. F9 separately runs 34 diagnostics. The desktop visual smoke test uses 1280×720. Browser exports, touch devices and a full-length balance playthrough still need independent validation.
+The inventory suite extends those cases with migration, grids, pointer dragging, field exchanges, partial reloads, loss, salvage and returned equipment. F9 separately runs 38 diagnostics. The desktop visual smoke test uses 1280×720. Browser exports, touch devices and a full-length balance playthrough still need independent validation.

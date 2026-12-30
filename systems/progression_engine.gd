@@ -7,7 +7,7 @@ static func get_next_goal(state: Node) -> Dictionary:
 	if state.raids_completed == 0:
 		return {"title": "Deploy to Shattered Metropolis", "detail": "Step into the Sector Portal or press [K] to launch your first extraction raid.", "progress": "0/1"}
 	if state.backpack_level < 2:
-		return {"title": "Upgrade to Tactical Rig (Lv.2)", "detail": "Gather 420 cr, 6 Iron & 4 Copper to expand your Raid Bag to 20 slots.", "progress": "%d/420 cr" % state.credits}
+		return {"title": "Upgrade to Trail Pack (Lv.2)", "detail": "Gather 420 cr, 6 Iron & 4 Copper for a 20-cell backpack before armor bonuses.", "progress": "%d/420 cr" % state.credits}
 	if state.multitool_tier < 2:
 		return {"title": "Forge Stone-Edge Extractor (T2)", "detail": "Upgrade your Multitool in the Hub to harvest Tier 3 nodes (Iron, Silicon, Quartz).", "progress": "Tier %d/6" % state.multitool_tier}
 	if state.bosses_defeated_count == 0:

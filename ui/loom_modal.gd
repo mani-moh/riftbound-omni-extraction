@@ -98,7 +98,7 @@ func refresh_ui() -> void:
 					GameState.credits -= int(s["piece_cost"])
 					GameState.unlocked_armor[ky] = true
 					GameState.discovered_armor[ky] = true
-				GameState.equipped_armor[sl] = sid
+				GameState.kit.wear(ky)
 				AudioManager.play_sfx("loom_weave")
 				EventBus.inventory_changed.emit()
 				SaveManager.save_game()

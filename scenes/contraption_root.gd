@@ -116,11 +116,12 @@ func toggle_cargo_transfer() -> Dictionary:
 	if not GameState.raid_bag.is_empty():
 		var moved: int = 0
 		for k: String in GameState.raid_bag.keys().duplicate():
-			if not cargo_storage.has(k) and cargo_storage.size() >= cap:
-				continue
 			var qty: int = int(GameState.raid_bag[k])
 			if qty <= 0:
 				continue
+			var proposed := cargo_storage.duplicate()
+			proposed[k] = int(proposed.get(k,0)) + qty
+			if PackGrid.cells(proposed) > cap: continue
 			cargo_storage[k] = int(cargo_storage.get(k, 0)) + qty
 			GameState.raid_bag.erase(k)
 			moved += 1
@@ -145,9 +146,11 @@ func return_cargo_to_player(to_stash: bool = false) -> int:
 		if to_stash or not GameState.in_raid:
 			GameState.stash[k] = int(GameState.stash.get(k, 0)) + qty
 		else:
+			if GameState.session.is_active() and not GameState.compartment_error("raid_bag",k,qty).is_empty():
+				continue
 			GameState.raid_bag[k] = int(GameState.raid_bag.get(k, 0)) + qty
+		cargo_storage.erase(k)
 		count += 1
-	cargo_storage.clear()
 	EventBus.inventory_changed.emit()
 	return count
 

@@ -28,6 +28,8 @@ static func compute_bag_value(bag: Dictionary) -> int:
 
 
 static func get_item_weight(item_name: String) -> float:
+	if item_name.ends_with(" rounds"):
+		return {"Kinetic":0.012, "Energy":0.018, "Shells":0.04, "Heavy":0.08}.get(item_name.trim_suffix(" rounds"), 0.02)
 	if Registry.MATERIALS.has(item_name):
 		return 0.25
 	match item_name:
@@ -77,6 +79,7 @@ static func get_item_weight(item_name: String) -> float:
 
 
 static func weapon_weight(wid: String, fittings: Dictionary = {}) -> float:
+	wid = wid.get_slice("~", 0)
 	if not Registry.WEAPONS.has(wid):
 		return 0.0
 	var kg := get_item_weight("weapon_" + wid)

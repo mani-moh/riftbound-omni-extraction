@@ -237,7 +237,7 @@ func show_summary(s: Dictionary) -> void:
 		bh_block += (", ".join(bh_parts) if not bh_parts.is_empty() else "None")
 		var unlocked: Array = s.get("unlocked_items", []) as Array
 		if not unlocked.is_empty():
-			bh_block += "\n • Unlocked: " + ", ".join(unlocked)
+			bh_block += "\n • Recovered equipment: " + ", ".join(unlocked)
 		var hy: int = int(s.get("hydro_yield", 0))
 		if hy > 0:
 			bh_block += "\n • Hydroponics Yield: +%d Wood" % hy

@@ -107,7 +107,7 @@ func refresh_ui() -> void:
 	if not matched.is_empty():
 		var max_c: int = ShapedCrafting.get_max_craftable(matched, func(m: String) -> int: return GameState.get_total_item_count(m))
 		var out_item: String = str(matched["output"])
-		var can_fit: bool = (not GameState.session.is_active()) or (not GameState.predict_field_route(out_item).is_empty())
+		var can_fit: bool = (not GameState.session.is_active()) or (not GameState.predict_field_route(out_item, matched.qty).is_empty())
 		_status.text = "MATCHED: %s x%d  (Craftable: %d%s)" % [out_item, int(matched["qty"]), max_c, "" if can_fit else " — CARRIED FULL"]
 		_status.add_theme_font_override("font", UiTheme.get_bold_font())
 		_status.add_theme_color_override("font_color", UiTheme.ACCENT_GREEN if (max_c > 0 and can_fit) else UiTheme.ACCENT_AMBER)
@@ -119,7 +119,7 @@ func refresh_ui() -> void:
 		craft_btn.pressed.connect(func() -> void:
 			if GameState.session.is_settling() or GameState.session.is_debrief():
 				return
-			if GameState.session.is_active() and GameState.predict_field_route(out_item).is_empty():
+			if GameState.session.is_active() and GameState.predict_field_route(out_item, matched.qty).is_empty():
 				EventBus.notification_pushed.emit("Carried compartments full — free space first!", "#fb7185")
 				return
 			var ing: Dictionary = ShapedCrafting.get_recipe_ingredients(matched)
@@ -165,18 +165,17 @@ func refresh_ui() -> void:
 			if str(wr["station"]) == "workbench":
 				var wid: String = str(wr["weapon_id"])
 				var w: Dictionary = Registry.get_weapon(wid)
-				var owned: bool = GameState.unlocked_weapons.has(wid)
+				var ready := GameState.credits >= int(wr.cost) and GameState.has_materials(wr.mats)
 				var wb: Button = Button.new()
-				wb.text = "%s — %s" % [str(w["name"]), "OWNED" if owned else ("%d cr + %s" % [int(wr["cost"]), UiTheme.format_mats(wr["mats"])])]
-				wb.disabled = owned
-				UiTheme.style_button_accent(wb, UiTheme.ACCENT_AMBER, not owned)
+				wb.text = "%s — %d cr + %s" % [w.name, wr.cost, UiTheme.format_mats(wr.mats)]
+				wb.disabled = not ready
+				UiTheme.style_button_accent(wb, UiTheme.ACCENT_AMBER, ready)
 				wb.pressed.connect(func() -> void:
 					if not GameState.session.can_edit_home():
 						return
-					if not GameState.unlocked_weapons.has(wid) and GameState.credits >= int(wr["cost"]) and GameState.consume_materials(wr["mats"]):
+					if GameState.credits >= int(wr["cost"]) and GameState.consume_materials(wr["mats"]):
 						GameState.credits -= int(wr["cost"])
-						GameState.unlocked_weapons.append(wid)
-						GameState.equip_newly_acquired_weapon(wid)
+						GameState.kit.issue_weapon(wid, "Crafted")
 						SaveManager.save_game()
 						EventBus.notification_pushed.emit("Crafted %s!" % str(w["name"]), "#fbbf24")
 						refresh_ui()

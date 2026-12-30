@@ -56,7 +56,7 @@ var muzzle_timer: float = 0.0
 var fire_cooldown: float = 0.0
 var reload_timer: float = 0.0
 var reload_duration: float = 1.0
-var mag_ammo: Dictionary = {} # weapon_id -> current_ammo
+var mag_ammo: Dictionary = {} # Citadel practice only; field magazines belong to equipment.
 var ability_cooldowns: Dictionary = {"Movement": 0.0, "Tactical": 0.0, "Utility": 0.0, "Ultimate": 0.0}
 var shield_regen_delay: float = 0.0
 var mounted_contraption: Node3D = null
@@ -130,7 +130,15 @@ func _ready() -> void:
 	_apply_camera_mode()
 	EventBus.settings_changed.connect(refresh_stats_from_state)
 	EventBus.active_weapon_changed.connect(_on_weapon_changed)
-	EventBus.inventory_changed.connect(_rebuild_player_model)
+	EventBus.inventory_changed.connect(_refresh_equipment)
+
+
+var _last_armor: Dictionary = {}
+
+func _refresh_equipment() -> void:
+	if _last_armor != GameState.equipped_armor:
+		_last_armor = GameState.equipped_armor.duplicate()
+		_rebuild_player_model()
 
 
 func refresh_stats_from_state() -> void:
@@ -263,7 +271,7 @@ func _rebuild_viewmodel() -> void:
 		c.queue_free()
 	_muzzle_flash_mesh = null
 
-	var wid: String = GameState.get_active_weapon_id()
+	var wid: String = GameState.get_active_weapon_id().get_slice("~", 0)
 	var w: Dictionary = Registry.get_weapon(wid)
 	var cls: String = str(w.get("class", "Rifle"))
 	var elem_col: Color = Registry.get_element_color(str(w.get("element", "Kinetic")))
@@ -546,6 +554,7 @@ func get_active_camera() -> Camera3D:
 
 
 func _can_control_combat() -> bool:
+	if _inventory_open(): return false
 	if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 		return true
 	return DisplayServer.is_touchscreen_available() or bool(GameState.settings.get("show_touch_controls", false))
@@ -687,7 +696,13 @@ func add_look_delta(delta_xy: Vector2) -> void:
 	_look_sway.y = clampf(_look_sway.y + delta_xy.y * 0.012, -1.0, 1.0)
 
 
+func _inventory_open() -> bool:
+	var main := get_tree().current_scene
+	return main != null and main.has_node("UILayer/InventoryModal") and (main.get_node("UILayer/InventoryModal").visible or main.get_node("UILayer/LootContainerModal").visible)
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if _inventory_open(): return
 	if GameState.session.is_settling() or GameState.session.is_debrief():
 		return
 	if Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED:
@@ -753,12 +768,54 @@ func _unhandled_input(event: InputEvent) -> void:
 	else:
 		for i: int in range(9):
 			if event.is_action_pressed("hotbar_%d" % (i + 1)):
-				select_hotbar_slot(i)
+				if i < 3: select_hotbar_slot(i)
+				else: use_bound_item(str(i + 1))
 				break
 
 
+func use_bound_item(binding: String) -> void:
+	var key: String = GameState.kit.shortcuts.get(binding, "")
+	if not GameState.session.can_use_field_items() or key.is_empty(): return
+	var source := "tactical_rig" if GameState.tactical_rig.has(key) else "raid_bag"
+	if not GameState.get_compartment_dict(source).has(key):
+		EventBus.notification_pushed.emit("No carried " + key, "#fbbf24")
+		return
+	use_carried_item(source, key)
+
+
+func use_carried_item(source: String, key: String) -> void:
+	if not GameState.session.can_use_field_items() or source not in ["tactical_rig", "raid_bag"]: return
+	if not GameState.get_compartment_dict(source).has(key): return
+	var drone_id := GameState.get_drone_id_for_display_name(key)
+	if not drone_id.is_empty():
+		get_parent().deploy_collector_drone(drone_id)
+	elif RaidSession.AMMO_CRATE_GRANTS.has(key):
+		if GameState.unpack_ammo_crate(source,key).ok: AudioManager.play_sfx("reload_lock")
+	elif GameState.is_potion_item(key): drink_potion(key)
+	elif key == "Portable EMP Mine": get_parent().deploy_emp_mine()
+	elif key == "Tactical Signal Flare": get_parent().use_signal_flare()
+	elif key in ["Combat Stim","Cryo Grenade Pack"]:
+		var stock := GameState.get_compartment_dict(source)
+		if int(stock.get(key,0)) < 1: return
+		stock[key] -= 1
+		if stock[key] == 0: stock.erase(key)
+		GameState._clamp_raid_fir_to_carried(key)
+		if key == "Combat Stim":
+			GameState.active_buffs["dmg_boost"] = maxf(15.0,float(GameState.active_buffs.get("dmg_boost",0)))
+			AudioManager.play_sfx("potion_drink")
+		else:
+			var target: Vector3 = get_aim_ray(26.0).aim_point
+			get_parent()._apply_aoe_damage(target,5.5,65.0,"Ice",{})
+			get_parent().vfx_pool.spawn_burst(target,Color("#67e8f9"),18,7.0)
+			get_parent().emit_noise(target,55.0)
+		EventBus.inventory_changed.emit()
+	elif key in ["Field Medkit","Nano-Shield Cell","Bandage Roll"] or GameState.is_meal_item(key):
+		use_quick_heal(source, key)
+	else: EventBus.notification_pushed.emit("Use %s at its destination." % key, "#94a3b8")
+
+
 func select_hotbar_slot(slot_idx: int) -> void:
-	if slot_idx < 0 or slot_idx >= 9:
+	if slot_idx < 0 or slot_idx >= GameState.hotbar_weapons.size():
 		return
 	if GameState.hotbar_weapons[slot_idx].is_empty():
 		return
@@ -768,8 +825,8 @@ func select_hotbar_slot(slot_idx: int) -> void:
 
 func cycle_weapon(dir: int) -> void:
 	var cur: int = GameState.active_hotbar_slot
-	for step: int in range(1, 10):
-		var idx: int = (cur + dir * step + 9) % 9
+	for step: int in range(1, 4):
+		var idx: int = (cur + dir * step + 3) % 3
 		if not GameState.hotbar_weapons[idx].is_empty():
 			select_hotbar_slot(idx)
 			return
@@ -790,6 +847,7 @@ func get_current_weapon_stats() -> Dictionary:
 
 
 func get_ammo_in_mag(weapon_id: String, max_mag: int) -> int:
+	if GameState.in_raid: return GameState.kit.remaining(weapon_id)
 	if not mag_ammo.has(weapon_id):
 		mag_ammo[weapon_id] = max_mag
 	return int(mag_ammo[weapon_id])
@@ -805,7 +863,7 @@ func start_reload() -> void:
 		return
 	var ammo_cls: String = GameState.get_ammo_class_for_weapon(wid)
 	if GameState.in_raid and not ammo_cls.is_empty():
-		var reserve: int = int(GameState.raid_ammo_reserve.get(ammo_cls, 0))
+		var reserve: int = GameState.kit.spare(ammo_cls)
 		if reserve <= 0:
 			EventBus.notification_pushed.emit("Out of %s reserve ammo! Loot Ammo Crates or enemy satchels." % ammo_cls, "#fb7185")
 			AudioManager.play_sfx("ui_click")
@@ -825,15 +883,15 @@ func get_build_aim_point() -> Vector3:
 	return BuildingEngine.snap_position(p)
 
 
-func use_quick_heal() -> void:
+func use_quick_heal(source: String = "", selected: String = "") -> void:
 	if med_channel_active or GameState.session.is_settling() or GameState.session.is_debrief():
 		return
 	var in_active_raid: bool = GameState.session.is_active() or GameState.in_raid
 	var need_hp: bool = health < max_health - 0.5
 	var need_shield: bool = shield < max_shield - 0.5
 	var pick: Dictionary = InventoryEngine.pick_best_quick_heal_for_state(
-		GameState.tactical_rig,
-		GameState.raid_bag,
+		GameState.tactical_rig if selected.is_empty() else ({selected:1} if source == "tactical_rig" else {}),
+		GameState.raid_bag if selected.is_empty() else ({selected:1} if source == "raid_bag" else {}),
 		GameState.stash,
 		GameState.meals_owned,
 		is_bleeding,
@@ -842,6 +900,8 @@ func use_quick_heal() -> void:
 		need_shield,
 		not in_active_raid
 	)
+	if not selected.is_empty() and GameState.is_meal_item(selected):
+		pick = InventoryEngine._pick_carried_or_home_meal({selected:1} if source == "tactical_rig" else {}, {selected:1} if source == "raid_bag" else {}, {}, false, false, false)
 	if pick.is_empty():
 		if not is_bleeding and not is_fractured and not need_hp and not need_shield:
 			EventBus.notification_pushed.emit("Health & shield full — no treatment needed.", "#94a3b8")
@@ -1298,7 +1358,7 @@ func _physics_process(delta: float) -> void:
 
 	# Tick Timed Medical Channel (Fire or Sprint safely cancels without consuming item)
 	if med_channel_active:
-		if Input.is_action_just_pressed("fire") or Input.is_action_just_pressed("sprint"):
+		if not _inventory_open() and (Input.is_action_just_pressed("fire") or Input.is_action_just_pressed("sprint")):
 			cancel_med_channel(false)
 		else:
 			med_channel_timer -= delta
@@ -1376,6 +1436,7 @@ func _physics_process(delta: float) -> void:
 	var move_2d: Vector2 = _touch_move
 	if move_2d.length_squared() < 0.01:
 		move_2d = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if _inventory_open(): move_2d = Vector2.ZERO
 	var wish: Vector3 = (transform.basis * Vector3(move_2d.x, 0.0, move_2d.y))
 	wish.y = 0.0
 	if wish.length_squared() > 1.0:
@@ -1462,7 +1523,7 @@ func _physics_process(delta: float) -> void:
 				glide_mult = 0.18
 		velocity.y -= grav * glide_mult * delta
 
-	if Input.is_action_just_pressed("jump"):
+	if not _inventory_open() and Input.is_action_just_pressed("jump"):
 		var max_jumps: int = 2 if bool(GameState.get_active_rule_setting("double_jump", true)) else 1
 		if is_on_floor() or jumps_used < max_jumps:
 			var jf: float = float(GameState.get_active_rule_setting("jump_force", 9.2))
@@ -1484,14 +1545,9 @@ func _physics_process(delta: float) -> void:
 			var st: Dictionary = get_current_weapon_stats()
 			var r_wid: String = str(st["id"])
 			var max_mag: int = int(st["mag"])
-			var cur_mag: int = get_ammo_in_mag(r_wid, max_mag)
 			var ammo_cls: String = GameState.get_ammo_class_for_weapon(r_wid)
 			if GameState.in_raid and not ammo_cls.is_empty():
-				var avail: int = int(GameState.raid_ammo_reserve.get(ammo_cls, 0))
-				var needed: int = maxi(0, max_mag - cur_mag)
-				var loaded: int = mini(needed, avail)
-				GameState.raid_ammo_reserve[ammo_cls] = avail - loaded
-				mag_ammo[r_wid] = cur_mag + loaded
+				GameState.kit.load_mag(r_wid)
 			else:
 				mag_ammo[r_wid] = max_mag
 			AudioManager.play_sfx("reload_lock")
@@ -1505,7 +1561,7 @@ func _physics_process(delta: float) -> void:
 	is_ads = Input.is_action_pressed("ads") and not build_mode and mech_timer <= 0.0 and reload_timer <= 0.0 and not is_melee_w and combat_ready
 
 	var firing_held: bool = (Input.is_action_pressed("fire") or _touch_firing) and combat_ready
-	if firing_held and GameState.get_active_weapon_id() == "energy_solar_beam":
+	if firing_held and active_w.id == "energy_solar_beam":
 		_solar_ramp = minf(1.0, _solar_ramp + delta * 0.42)
 	else:
 		_solar_ramp = maxf(0.0, _solar_ramp - delta * 1.4)
@@ -1574,7 +1630,10 @@ func _try_fire_weapon() -> void:
 		if cur_m <= 0:
 			start_reload()
 			return
-		mag_ammo[wid] = cur_m - 1
+		if GameState.in_raid:
+			GameState.kit.magazines[wid] = cur_m - 1
+			if wid == "ar_vanguard": GameState.kit.emergency = maxi(0, GameState.kit.emergency - 1)
+		else: mag_ammo[wid] = cur_m - 1
 
 	var eff_rof: float = float(stats["rof"]) * (1.45 if berserk else 1.0)
 	fire_cooldown = 1.0 / maxf(0.3, eff_rof)

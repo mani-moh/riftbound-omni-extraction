@@ -1197,12 +1197,26 @@ func _refresh_hotbar() -> void:
 		cls_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		top_r.add_child(cls_lbl)
 
-		var wname: String = str(w.get("name", wid))
+		var wname: String = PackGrid.label("gun:" + wid)
 		var name_lbl: Label = _hud_label(wname, 11 if compact else 12, Color.WHITE if is_active else UiTheme.TEXT_PRIMARY, is_active)
 		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		sv.add_child(name_lbl)
 
 		_hotbar_box.add_child(slot_p)
+	if GameState.in_raid:
+		for i in range(4,10):
+			var item: String = GameState.kit.shortcuts.get(str(i),"")
+			var count := int(GameState.tactical_rig.get(item,0)) + int(GameState.raid_bag.get(item,0))
+			if count <= 0: continue
+			var key := str({"Field Medkit":"Med", "Bandage Roll":"Wrap", "Nano-Shield Cell":"Cell"}.get(item,item.left(6)))
+			var quick := Button.new()
+			quick.text = "[%d]\n%s ×%d" % [i,key,count]
+			quick.tooltip_text = item
+			quick.focus_mode = Control.FOCUS_NONE
+			quick.add_theme_font_size_override("font_size",10)
+			quick.pressed.connect(func() -> void:
+				if is_instance_valid(_world) and is_instance_valid(_world.player): _world.player.use_bound_item(str(i)))
+			_hotbar_box.add_child(quick)
 	_refresh_gadget_bar()
 
 
@@ -1540,7 +1554,7 @@ func _process(delta: float) -> void:
 		_diff_badge.visible = true
 		_diff_lbl.text = GameState.get_active_difficulty().to_upper()
 		_cr_lbl.text = "CR %d" % GameState.credits
-		_ess_lbl.text = "BAG %d/%d" % [GameState.raid_bag.size(), GameState.get_backpack_capacity()]
+		_ess_lbl.text = "BAG %d/%d" % [PackGrid.cells(GameState.raid_bag), GameState.get_backpack_capacity()]
 		_tr_lbl.text = GameState.current_weather.to_upper()
 
 		_raid_panel.visible = true
@@ -1708,7 +1722,7 @@ func _process(delta: float) -> void:
 	var wid: String = str(wstats["id"])
 	var temper: int = int(GameState.weapon_temper.get(wid, 0))
 	var t_tag: String = " +%d" % temper if temper > 0 else ""
-	_weapon_name_lbl.text = "%s%s" % [str(wstats["name"]), t_tag]
+	_weapon_name_lbl.text = "%s%s%s" % [str(wstats["name"]), PackGrid.serial(wid), t_tag]
 
 	var elem_name: String = str(wstats.get("element", "Kinetic"))
 	var elem_col: Color = UiTheme.get_element_color(elem_name)
@@ -1823,7 +1837,7 @@ func _process(delta: float) -> void:
 		_ammo_big_lbl.add_theme_color_override("font_color", UiTheme.ACCENT_RED if cur_ammo <= maxi(1, mag_max / 5) else UiTheme.TEXT_PRIMARY)
 		var ammo_cls: String = GameState.get_ammo_class_for_weapon(wid)
 		if GameState.in_raid and not ammo_cls.is_empty():
-			var res_cnt: int = int(GameState.raid_ammo_reserve.get(ammo_cls, 0))
+			var res_cnt: int = GameState.kit.spare(ammo_cls)
 			_ammo_sub_lbl.text = "/ %d  [%s]" % [res_cnt, ammo_cls.to_upper()]
 			_ammo_sub_lbl.add_theme_color_override("font_color", UiTheme.ACCENT_RED if res_cnt <= 0 else (UiTheme.ACCENT_AMBER if res_cnt < mag_max else UiTheme.TEXT_SECONDARY))
 		else:
