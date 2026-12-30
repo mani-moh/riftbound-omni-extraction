@@ -78,7 +78,7 @@ var _last_buff_sig: String = ""
 
 # Bottom-Center Abilities & Hotbar
 var _ability_cards: Dictionary = {} # slot -> {panel, name_lbl, cd_bar, cd_lbl, key_badge}
-var _hotbar_box: HBoxContainer
+var _hotbar_box: HFlowContainer
 
 # Bottom-Right Weapon & Vehicle
 var _weapon_panel: PanelContainer
@@ -793,10 +793,12 @@ func _build_hud() -> void:
 	_ghost_banner = PanelContainer.new()
 	_ghost_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ghost_banner.visible = false
-	_ghost_banner.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_ghost_banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_ghost_banner.add_theme_stylebox_override("panel", UiTheme.make_hud_pill(UiTheme.BORDER_CYAN, 12, 6, 3))
 	center_bot.add_child(_ghost_banner)
 	_ghost_lbl = _hud_label("GHOST STAMP | [LMB] Place  [R] Rotate 90°  [RMB/ESC] Cancel", 12, UiTheme.BORDER_CYAN, true)
+	_ghost_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ghost_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_ghost_banner.add_child(_ghost_lbl)
 
 	# Pass 23/24: Compact Target Inspect Card (visible in Build Mode Upgrade/Dismantle/Capture sub-modes)
@@ -845,7 +847,7 @@ func _build_hud() -> void:
 	_build_bar = PanelContainer.new()
 	_build_bar.mouse_filter = Control.MOUSE_FILTER_PASS
 	_build_bar.visible = false
-	_build_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_build_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_build_bar.add_theme_stylebox_override("panel", UiTheme.make_hud_pill(UiTheme.BORDER_CYAN, 10, 6, 3))
 	center_bot.add_child(_build_bar)
 
@@ -894,12 +896,11 @@ func _build_hud() -> void:
 	_power_pill.add_child(_power_lbl)
 	subtool_row.add_child(_power_pill)
 
-	var pref_row: HBoxContainer = HBoxContainer.new()
+	var pref_row := HFlowContainer.new()
 	pref_row.mouse_filter = Control.MOUSE_FILTER_PASS
-	pref_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	pref_row.add_theme_constant_override("separation", 6)
+	pref_row.alignment = FlowContainer.ALIGNMENT_CENTER
+	pref_row.add_theme_constant_override("h_separation", 6)
 	bb_v.add_child(pref_row)
-	pref_row.add_child(_hud_label("OUTPOST PREFABS:", 10, UiTheme.ACCENT_AMBER, true))
 
 	var prefab_defs: Array[Array] = [
 		["prefab_bunker", "tactical_bunker", "Tactical Bunker"],
@@ -910,29 +911,20 @@ func _build_hud() -> void:
 		var pid_key: String = str(pdef[0])
 		var reg_id: String = str(pdef[1])
 		var pname: String = str(pdef[2])
-		var pcost: Dictionary = {}
+		var prefab: Dictionary = {}
 		for op: Dictionary in Registry.OUTPOST_PREFABS:
 			if str(op.get("id", "")) == reg_id:
-				for piece_e: Variant in op.get("pieces", []):
-					if piece_e is Dictionary:
-						var pspec: Dictionary = Registry.BUILD_PIECES.get(str(piece_e.get("type", "")), {})
-						var pmats: Dictionary = pspec.get("mats", {})
-						for mk: String in pmats.keys():
-							pcost[mk] = int(pcost.get(mk, 0)) + int(pmats[mk])
+				prefab = op
 				break
+		var pcost: Dictionary = BlueprintEngine.compute_blueprint_meta(prefab).total_cost
 		var pb: Button = Button.new()
-		pb.text = "%s (%s)" % [pname, UiTheme.format_mats(pcost)]
+		pb.text = "%s\n%s" % [pname, UiTheme.format_mats(pcost)]
 		pb.focus_mode = Control.FOCUS_NONE
 		pb.add_theme_font_size_override("font_size", 11)
 		UiTheme.style_button_accent(pb, UiTheme.ACCENT_AMBER, false)
-		var cap_pid: String = pid_key
 		pb.pressed.connect(func() -> void:
-			if is_instance_valid(_world):
-				var p_ref: Variant = _world.get("player")
-				if is_instance_valid(p_ref):
-					p_ref.selected_build_piece = cap_pid
-				if _world.has_method("stamp_outpost_prefab"):
-					_world.call("stamp_outpost_prefab", cap_pid)
+			if is_instance_valid(_world) and _world.has_method("stamp_blueprint"):
+				_world.call("stamp_blueprint", prefab)
 		)
 		pref_row.add_child(pb)
 		_build_prefab_btns[pid_key] = {"btn": pb, "cost": pcost, "name": pname}
@@ -972,10 +964,10 @@ func _build_hud() -> void:
 	_gadget_bar.add_theme_constant_override("separation", 6)
 	center_bot.add_child(_gadget_bar)
 
-	_hotbar_box = HBoxContainer.new()
+	_hotbar_box = HFlowContainer.new()
 	_hotbar_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hotbar_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	_hotbar_box.add_theme_constant_override("separation", 5)
+	_hotbar_box.alignment = FlowContainer.ALIGNMENT_CENTER
+	_hotbar_box.add_theme_constant_override("h_separation", 5)
 	center_bot.add_child(_hotbar_box)
 
 	# --- BOTTOM-RIGHT: Vehicle Telemetry + Weapon & Ammo Card ---

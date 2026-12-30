@@ -38,6 +38,7 @@ var _was_scoped_overlay: bool = false
 var _ads_pos: Vector3 = Vector3(0.0, -0.107, -0.24)
 var _muzzle_local_pos: Vector3 = Vector3(0.0, 0.03, -0.92)
 var build_mode: bool = false
+var _placement_input_held: bool = false
 var build_rot_deg: int = 0
 var selected_build_piece: String = "foundation"
 var build_tool: String = "place"
@@ -703,6 +704,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		add_look_delta(event.relative)
 		return
 
+	if get_parent().get("_ghost_active") and (event.is_action_pressed("reload") or event.is_action_pressed("fire") or event.is_action_pressed("ads")):
+		# Let the world rotate/confirm the preview without a second normal build or shot.
+		_placement_input_held = true
+		return
 	if event.is_action_pressed("camera_toggle"):
 		toggle_camera_view()
 	elif event.is_action_pressed("interact"):
@@ -1494,7 +1499,9 @@ func _physics_process(delta: float) -> void:
 	fire_cooldown = maxf(0.0, fire_cooldown - delta)
 	var active_w: Dictionary = Registry.get_weapon(GameState.get_active_weapon_id())
 	var is_melee_w: bool = bool(active_w.get("is_melee", false))
-	var combat_ready: bool = _can_control_combat() and not med_channel_active
+	if _placement_input_held and not Input.is_action_pressed("fire") and not Input.is_action_pressed("ads"):
+		_placement_input_held = false
+	var combat_ready: bool = _can_control_combat() and not med_channel_active and not _placement_input_held and not get_parent().get("_ghost_active")
 	is_ads = Input.is_action_pressed("ads") and not build_mode and mech_timer <= 0.0 and reload_timer <= 0.0 and not is_melee_w and combat_ready
 
 	var firing_held: bool = (Input.is_action_pressed("fire") or _touch_firing) and combat_ready
