@@ -986,6 +986,27 @@ func add_item_to_active_storage(item_name: String, qty: int, mark_fir: bool = fa
 	return true
 
 
+func collect_salvage(drops: Dictionary) -> bool:
+	# Validate the complete bundle before opening the source. A partial payout
+	# would either erase the remainder or let a retry duplicate the first stack.
+	if not session.can_use_field_items() or drops.is_empty():
+		return false
+	var occupied := material_pouch.size()
+	for item: String in drops:
+		if not is_raw_material(item) or int(drops[item]) <= 0:
+			return false
+		if not material_pouch.has(item):
+			occupied += 1
+	if occupied > get_material_pouch_capacity():
+		return false
+	for item: String in drops:
+		var qty := int(drops[item])
+		material_pouch[item] = int(material_pouch.get(item, 0)) + qty
+		session.record_world_acquisition(item, qty)
+	EventBus.inventory_changed.emit()
+	return true
+
+
 func _clamp_raid_fir_to_carried(item_name: String) -> void:
 	if not raid_fir_items.has(item_name):
 		return

@@ -2,7 +2,7 @@ extends Control
 ## F9 Diagnostics & Engine Sanity Overlay: live FPS, draw calls, LOD counts, VFX pool usage,
 ## spatial grid stats and deterministic sanity checks.
 
-const TOTAL_CHECKS: int = 33
+const TOTAL_CHECKS: int = 34
 
 var _world: Node3D = null
 var _fps_lbl: Label
@@ -415,6 +415,14 @@ func _run_fixture_checks() -> Dictionary:
 	check.call("Armor and protected cargo", is_equal_approx(starter_stats.hp, 15.0) and starter_stats.bag_slots == 2 and protected_load.weight_kg == 5.5)
 	check.call("Vehicle refunds use paid costs", ContraptionEngine.recall_refund({"Iron":5, "Wood":1}) == {"Iron":2} and ContraptionEngine.recall_refund({}).is_empty())
 	check.call("Loadout restrictions", CombatPipeline.accepts_attachment("sg_breach", "holo_sight") and not CombatPipeline.accepts_attachment("tool_chrono", "ext_drum") and not GameState.compartment_error("safe_pocket", "Thermal Breacher", 1).is_empty())
+	GameState.reset_to_fresh_defaults()
+	GameState.prepare_departure_commit()
+	GameState.confirm_departure_commit()
+	GameState.material_pouch = {"Stone":1, "Coal":1, "Copper":1, "Gold":1, "Silicon":1, "Uranium":1, "Quartz":1}
+	var batch := {"Iron":2, "Wood":1, "Copper":1}
+	var refused: bool = not GameState.collect_salvage(batch) and GameState.material_pouch.Copper == 1 and not GameState.material_pouch.has("Iron")
+	GameState.material_pouch.erase("Quartz")
+	check.call("Salvage fits as a complete bundle", refused and GameState.collect_salvage(batch) and GameState.material_pouch.Copper == 2 and GameState.material_pouch.Iron == 2)
 	var passed: int = int(counts["passed"])
 	var failed: int = int(counts["failed"])
 	var header: String = "[b]SUMMARY: %d / %d PASSED (%d FAILED)[/b]\n\n" % [passed, passed + failed, failed]

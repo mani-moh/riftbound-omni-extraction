@@ -55,14 +55,15 @@ func tick_drone(delta: float, player: Node3D, resource_nodes: Array, salvage_pro
 				var mat_name: String = str(n["mat"])
 				var mat_tier: int = int(Registry.MATERIALS.get(mat_name, {"tier": 1})["tier"])
 				if mat_tier <= max_t:
-					n["alive"] = false
-					if is_instance_valid(n["node"]):
-						n["node"].queue_free()
 					var out_item: String = mat_name
 					if bool(runtime_state["auto_smelt"]) and mat_name == "Iron":
 						out_item = "Forged Iron Bar"
 					var out_qty: int = (4 if double_loot else 2) + (1 if (craft_chance > 0.0 and randf() < craft_chance) else 0)
-					GameState.add_item_to_active_storage(out_item, out_qty, false, true)
+					if not GameState.add_item_to_active_storage(out_item, out_qty, false, true):
+						continue
+					n["alive"] = false
+					if is_instance_valid(n["node"]):
+						n["node"].queue_free()
 					runtime_state["items_collected"] = int(runtime_state["items_collected"]) + out_qty
 					EventBus.node_harvested.emit(int(n["id"]), out_item, out_qty, n["pos"])
 					return
@@ -71,12 +72,14 @@ func tick_drone(delta: float, player: Node3D, resource_nodes: Array, salvage_pro
 				if not (sp is Dictionary) or not bool(sp.get("alive", false)):
 					continue
 				if player.global_position.distance_to(sp["pos"]) <= rad:
+					if not sp.has("pending_drops"):
+						sp["pending_drops"] = SalvageEngine.apply_damage(str(sp["arch"]), 1.0, 999.0, double_loot).drops
+					if not GameState.collect_salvage(sp.pending_drops):
+						continue
 					sp["alive"] = false
 					if is_instance_valid(sp["node"]):
 						sp["node"].queue_free()
-					var res: Dictionary = SalvageEngine.apply_damage(str(sp["arch"]), 1.0, 999.0, double_loot)
-					for k: String in res["drops"].keys():
-						GameState.add_item_to_active_storage(k, int(res["drops"][k]), false, true)
-					runtime_state["items_collected"] = int(runtime_state["items_collected"]) + 1
+					for qty: int in sp.pending_drops.values():
+						runtime_state["items_collected"] += qty
 					EventBus.salvage_broken.emit(int(sp["id"]), str(sp["arch"]), sp["pos"])
 					return

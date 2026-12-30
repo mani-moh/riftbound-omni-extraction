@@ -2642,26 +2642,29 @@ func _hit_resource_node(rn: Dictionary, inf: Dictionary) -> void:
 	AudioManager.play_sfx("mining_clink")
 	emit_noise(rn["pos"], 24.0)
 	if bool(res["depleted"]):
-		rn["alive"] = false
-		if is_instance_valid(rn["node"]):
-			rn["node"].queue_free()
 		var item: String = str(res["yield_item"])
+		if GameState.predict_field_route(item).is_empty():
+			rn["hp"] = 1.0
+			EventBus.notification_pushed.emit("No room for %s. Free a slot and mine again." % item, "#fbbf24")
+			return
 		var qty: int = int(res["yield_qty"])
 		var bonus_chance: float = float(GameState.compute_skill_bonuses()["bonus_yield_chance"])
 		var got_bonus: bool = bonus_chance > 0.0 and randf() < bonus_chance
 		if got_bonus:
 			qty += 1
-		var added: bool = GameState.add_item_to_active_storage(item, qty, false, true)
+		if not GameState.add_item_to_active_storage(item, qty, false, true):
+			rn["hp"] = 1.0
+			return
+		rn["alive"] = false
+		if is_instance_valid(rn["node"]):
+			rn["node"].queue_free()
 		GameState.raid_harvests += 1
 		GameState.add_xp(18, "Crafting")
 		GameState.record_contract_event("harvests", 1)
 		AudioManager.play_sfx("pickup_chime")
 		EventBus.node_harvested.emit(int(rn["id"]), item, qty, rn["pos"])
 		var btxt: String = " (+1 Crafting Bonus!)" if got_bonus else ""
-		if added:
-			EventBus.notification_pushed.emit("Harvested +%d %s%s" % [qty, item, btxt], "#4ade80")
-		else:
-			EventBus.notification_pushed.emit("Material Pouch full — %s x%d could not be collected!" % [item, qty], "#fb7185")
+		EventBus.notification_pushed.emit("Harvested +%d %s%s" % [qty, item, btxt], "#4ade80")
 
 
 func _hit_salvage_prop(sp: Dictionary, dmg: float) -> void:
@@ -2675,13 +2678,20 @@ func _hit_salvage_prop(sp: Dictionary, dmg: float) -> void:
 		var sc: float = 1.0 - float(stage) * 0.14
 		(sp["mesh"] as MeshInstance3D).scale = Vector3(sc, sc, sc)
 	if bool(res["broken"]):
+		if not sp.has("pending_drops"):
+			var drops: Dictionary = res["drops"]
+			var bonus_chance := float(GameState.compute_skill_bonuses()["bonus_yield_chance"])
+			for k: String in drops:
+				if bonus_chance > 0.0 and randf() < bonus_chance:
+					drops[k] += 1
+			sp["pending_drops"] = drops
+		if not GameState.collect_salvage(sp.pending_drops):
+			sp["hp"] = 1.0
+			EventBus.notification_pushed.emit("Free pouch space for " + UiTheme.format_mats(sp.pending_drops), "#fbbf24")
+			return
 		sp["alive"] = false
 		if is_instance_valid(sp["node"]):
 			sp["node"].queue_free()
-		var bonus_chance: float = float(GameState.compute_skill_bonuses()["bonus_yield_chance"])
-		for k: String in res["drops"].keys():
-			var dqty: int = int(res["drops"][k]) + (1 if (bonus_chance > 0.0 and randf() < bonus_chance) else 0)
-			GameState.add_item_to_active_storage(k, dqty, false, true)
 		GameState.add_xp(14, "Crafting")
 		AudioManager.play_sfx("build_dismantle")
 		EventBus.salvage_broken.emit(int(sp["id"]), str(sp["arch"]), sp["pos"])
