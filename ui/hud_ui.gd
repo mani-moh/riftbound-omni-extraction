@@ -929,14 +929,16 @@ func _build_hud() -> void:
 		pref_row.add_child(pb)
 		_build_prefab_btns[pid_key] = {"btn": pb, "cost": pcost, "name": pname}
 
-	var piece_row: HBoxContainer = HBoxContainer.new()
+	var piece_row := HFlowContainer.new()
 	piece_row.mouse_filter = Control.MOUSE_FILTER_PASS
-	piece_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	piece_row.alignment = FlowContainer.ALIGNMENT_CENTER
 	piece_row.add_theme_constant_override("separation", 4)
 	bb_v.add_child(piece_row)
 	var quick_pieces: Array[Array] = [
 		["foundation", "Foundation"], ["wall", "Wall"], ["roof", "Roof"],
 		["workbench", "Workbench"], ["blast_furnace", "Furnace"], ["campfire", "Campfire"],
+		["anvil_reforger", "Anvil"], ["loom_tailor", "Loom"], ["arcane_table", "Arcane"],
+		["electronics_bench", "Electronics"], ["brewing_lab", "Lab"],
 		["turret", "Turret"], ["solar_panel", "Solar"], ["shield_gen", "Shield Gen"],
 	]
 	for qp: Array in quick_pieces:
@@ -944,6 +946,7 @@ func _build_hud() -> void:
 		var qname: String = str(qp[1])
 		var qb: Button = Button.new()
 		qb.text = qname
+		qb.tooltip_text = UiTheme.format_mats(Registry.BUILD_PIECES[qid].mats)
 		qb.focus_mode = Control.FOCUS_NONE
 		qb.add_theme_font_size_override("font_size", 10)
 		UiTheme.style_button_accent(qb, UiTheme.BORDER_CYAN, false)
@@ -1786,6 +1789,10 @@ func _process(delta: float) -> void:
 					pbtn.modulate.a = 1.0 if can_afford else 0.55
 			for qid_k: String in _build_piece_btns.keys():
 				var qbtn: Button = _build_piece_btns[qid_k] as Button
+				if qid_k=="turret":
+					var kit_ready := GameState.get_total_item_count("Tactical Turret Kit")>0
+					qbtn.text = "Turret • kit" if kit_ready else "Turret"
+					qbtn.tooltip_text = "Uses one Tactical Turret Kit" if kit_ready else UiTheme.format_mats(Registry.BUILD_PIECES.turret.mats)
 				if is_instance_valid(qbtn):
 					qbtn.modulate = UiTheme.ACCENT_GREEN if p.selected_build_piece == qid_k else Color.WHITE
 

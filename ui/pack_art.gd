@@ -31,6 +31,38 @@ static func item(c: Control, key: String, area: Rect2, rotated := false) -> void
 		_armor(c, meta.armor_slot, Color(Registry.ARMOR_SETS[meta.armor_set].color))
 	elif Registry.MATERIALS.has(key):
 		_material(c, key, Color(Registry.MATERIALS[key].color))
+	elif key in Registry.PROVISIONS:
+		var hue := ["83db81","efad57","67c6eb","c86254","b5dd6c","52dcec","bc8bff"][Registry.PROVISIONS.find(key)] as String
+		box(c,6,6,28,30,Color("344754"))
+		box(c,8,3,24,3,LIGHT)
+		box(c,8,33,24,3,LIGHT)
+		poly(c,[11,26,14,16,27,10,29,19,21,27],Color(hue))
+		c.draw_line(Vector2(12,28),Vector2(24,16),Color("203742"),2,true)
+	elif key in ["Silicon Wafer","EMP Core","Plasma Capacitor","Heavy Shield Battery","Optical Scope Core","Void Stabilizer"]:
+		for i in 5:
+			box(c,3,9+5*i,34,2,LIGHT)
+			box(c,9+5*i,3,2,34,LIGHT)
+		box(c,6,6,28,28,STEEL)
+		box(c,8,8,24,24,INK)
+		if key == "Optical Scope Core":
+			c.draw_circle(Vector2(20,20),10,CYAN)
+			c.draw_circle(Vector2(20,20),7,INK)
+			c.draw_circle(Vector2(23,17),3,LIGHT)
+		elif key in ["Heavy Shield Battery","Plasma Capacitor"]:
+			for i in 3: box(c,11+7*i,11,5,18,CYAN if i != 2 else tint)
+		else:
+			poly(c,[10,20,20,10,30,20,20,30],tint)
+			box(c,17,17,6,6,INK)
+	elif key.ends_with("Ingot") or key.ends_with(" Bar") or key.ends_with("Plate") or key.ends_with("Alloy"):
+		var metal := Color("eb975a") if key == "Copper Ingot" else tint.lerp(LIGHT,0.35)
+		for i in 2:
+			var y := 23-9*i
+			poly(c,[3,y,25,y,37,y-6,37,y+3,25,y+9,3,y+9],metal.darkened(0.5))
+			poly(c,[3,y,15,y-6,37,y-6,25,y],metal)
+			box(c,4,y,20,2,LIGHT)
+	elif key == "Conductive Gold Wire":
+		for y in [27,22,17,12]: c.draw_arc(Vector2(20,y),10,0,TAU,20,Color("ffc766"),3,true)
+		box(c,30,11,6,3,LIGHT)
 	elif key.ends_with(" rounds") or meta.get("category") == "intel" and key.contains("Token"):
 		var brass := Color("e8b968")
 		var tip: Color = {"Shells":Color("ff7169"),"Energy":CYAN,"Heavy":Color("ca9afa")}.get(key.get_slice(" ",0),LIGHT)
@@ -84,7 +116,7 @@ static func item(c: Control, key: String, area: Rect2, rotated := false) -> void
 		var liquid := Color("84dfaf")
 		for potion: Dictionary in Registry.POTIONS:
 			if key.ends_with(potion.name): liquid = Color(potion.color)
-		box(c,14,2,12,6,STEEL)
+		box(c,14,2,12,6,Color("d4a0ff") if key.begins_with("Aether-Infused ") else (CYAN if key.begins_with("Concentrated ") else STEEL))
 		poly(c,[15,9,25,9,25,14,31,18,31,34,28,37,12,37,9,34,9,18,15,14],LIGHT)
 		box(c,11,19,18,15,liquid.darkened(0.28))
 		box(c,11,19,18,3,liquid)

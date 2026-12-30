@@ -102,7 +102,7 @@ func swap_armor(key: String) -> String:
 	var sets := GameState.equipped_armor.duplicate()
 	sets[slot] = meta.armor_set
 	var cap := GameState.get_backpack_capacity() - GameState.get_armor_bag_bonus() + int(ArmorEngine.compute_armor_stats(sets).bag_slots)
-	var rig_cap := 6 if sets.Chest == "scavenger" and sets.Helm == "scavenger" else 8
+	var rig_cap := GameState.get_tactical_rig_capacity(sets)
 	if PackGrid.overflow(PackGrid.arrange(next,"raid_bag",cap,layouts.get("raid_bag",[]))) or PackGrid.overflow(PackGrid.arrange(GameState.tactical_rig,"tactical_rig",rig_cap,layouts.get("tactical_rig",[]))):
 		return "Free space for your previous armor before swapping."
 	var uid := key.trim_prefix("armor:") if key.begins_with("armor:") else found_armor(meta).trim_prefix("armor:")

@@ -53,15 +53,6 @@ var _pending_summary: Dictionary = {}
 var _committed_summary: Dictionary = {}
 var _prev_run_number_before_commit: int = 1
 
-# Run-local field station queues & outputs (isolated from Citadel queues)
-var field_furnace_queue: Array[Dictionary] = []
-var field_furnace_fuel_remaining: float = 0.0
-var field_furnace_fuel_speed: float = 1.0
-var field_furnace_high_temp: bool = false
-var field_furnace_ready: Array[Dictionary] = []
-var field_brewing_queue: Array[Dictionary] = []
-var field_brewing_ready: Array[Dictionary] = []
-
 # Run-local provenance counters (world acquisitions & departure snapshot)
 var world_acquired_counts: Dictionary = {}
 
@@ -165,18 +156,15 @@ func get_manifest_field(key: String, default_val: Variant = null) -> Variant:
 
 func get_durable_payload(live_payload: Dictionary) -> Dictionary:
 	if phase in [Phase.COMMITTING, Phase.ACTIVE, Phase.SETTLING] and not _departure_checkpoint.is_empty():
-		return _departure_checkpoint.duplicate(true)
+		var checkpoint := _departure_checkpoint.duplicate(true)
+		# Citadel machines consume only pre-paid inputs. During a raid they
+		# deliver to their own trays, never live inventory or XP.
+		if live_payload.has("workshop"): checkpoint.workshop = live_payload.workshop.duplicate(true)
+		return checkpoint
 	return live_payload.duplicate(true)
 
 
 func clear_field_runtime() -> void:
-	field_furnace_queue.clear()
-	field_furnace_fuel_remaining = 0.0
-	field_furnace_fuel_speed = 1.0
-	field_furnace_high_temp = false
-	field_furnace_ready.clear()
-	field_brewing_queue.clear()
-	field_brewing_ready.clear()
 	world_acquired_counts.clear()
 
 

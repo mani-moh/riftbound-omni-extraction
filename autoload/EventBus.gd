@@ -1,4 +1,6 @@
 extends Node
+signal station_produced(key: String)
+signal home_profile_replaced()
 ## Global typed signal bus for Riftbound: Omni-Extraction.
 
 signal damage_dealt(target_id: int, amount: float, element: String, is_crit: bool, world_pos: Vector3, is_player: bool)

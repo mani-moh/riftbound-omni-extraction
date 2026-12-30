@@ -15,9 +15,27 @@ Single-player tactical extraction sandbox. Open `project.godot` in Godot 4.5 (GL
 - **K → Deploy:** review your exposure, choose a destination and launch. **E** interacts, **H** treats injuries, **M** opens the map and **O** shows exits. **B** toggles construction. Select a prefab to preview it, **R** rotates, left click confirms and right click cancels.
 - Field vehicles cost the parts listed on their blueprint. Cargo pods add four local cells each. Recall returns half the paid quantity of each material, rounded down. Home test drives are free. If an ore vein or salvage bundle won't fit, make space and retry.
 
+## Workshops and projects
+
+Press **J** to open the manufacturing Codex. Start with **MK-II Salvage Scavenger Drone** and pin the recipe. The HUD follows your most recently pinned project. A cyan **P** on a revealed stack means a project needs it. Select an ingredient in the inventory and choose **Show uses** to see what else it can make. A carried item counts toward your expedition target; the Citadel can spend it only once it reaches the stash.
+
+1. A fresh stash supplies the drone's basic materials. Extract **2 Cobalt** and **1 Gold**. Keep **380 credits** for assembly. Gold can also come from cable conduits; look for Cobalt in geodes.
+2. Queue the available project parts or visit the **Blast Furnace** and order one **Silicon Wafer** and one **Conductive Gold Wire**. Load a Coal Coke. One Coal covers both orders. The furnace skips cold fuel when the next job requires high heat.
+3. Collect the tray and assemble the drone at **Electronics**. In **Tab**, transfer it to your backpack and bind a shortcut. Deploy it during your next expedition.
+
+**Workshop rules**
+
+- Press **E** at a facility. Hand crafting fits a 2×2 pattern. A placed workbench enables 3×3 fabrication in raids. Press **B** for construction. Field workshops spend materials from your pouch, backpack and rig. Secure samples stay protected. Pick up finished products before extracting.
+- Batch orders reserve ingredients immediately. Cancellation returns outstanding ingredients to that machine's tray. Burned fuel stays spent. Make room and retry collection if an output does not fit. Each machine has a separate queue. Busy machines must be cleared before dismantling. Destroyed field machines and abandoned trays count as losses.
+- Citadel queues run while you play, including during expeditions. While you're away, products wait in trays; automatic collection resumes on return. Closing the game pauses production. Connecting a player-built furnace or lab to the grid increases processing speed. Industrial upgrades start with **2 Reinforced Timber Planks, 1 Forged Iron Bar and 120 credits**. The fourth furnace tier processes two orders in parallel.
+- Manufactured guns arrive unloaded. Pack or load ammunition before launch. The Loom makes independent armor copies, backpack upgrades and permanent rig webbing. Salvage a spare weapon to recover its fittings and rounds. Inspect the exact copy and refund before confirming.
+- Quartz boosts a brew's duration by 35%; Aether Shards boost it by 65%. A shorter buff cannot cut a longer one short. Find provisions in supply crates, medical boxes and airdrops. Fishing also supplies fillets. Carry and use meals in a raid for longer buffs.
+
 ## Save compatibility
 
 Export a backup from **K → Settings & Save** before updating. The new kit stores per-copy magazines, provenance, armor condition, positions and shortcut assignments within schema v2. Each old owned weapon becomes one copy; excess equipped guns stay in the Citadel. Existing attached parts stay with their weapons. Keep your backup for older builds, which cannot interpret the new per-copy IDs.
+
+Workshop state is an additive schema v2 field. Existing profiles start with tier III permanent facilities to preserve access. Legacy paid orders keep progress and finish normally; they cannot be cancelled because those saves lack the original material bill. Existing concentrated bottles use the Quartz grade. Old brewing jobs that still record Aether duration retain the higher grade. Older game builds cannot read new workshop reservations or trays.
 
 ## Verification
 

@@ -28,6 +28,7 @@ static func compute_bag_value(bag: Dictionary) -> int:
 
 
 static func get_item_weight(item_name: String) -> float:
+	if GameState.is_potion_item(item_name): return 0.45
 	if item_name.ends_with(" rounds"):
 		return {"Kinetic":0.012, "Energy":0.018, "Shells":0.04, "Heavy":0.08}.get(item_name.trim_suffix(" rounds"), 0.02)
 	if Registry.MATERIALS.has(item_name):

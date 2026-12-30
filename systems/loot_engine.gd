@@ -107,6 +107,11 @@ static func _ensure_meta_cache() -> void:
 		_register_meta_entry(item)
 	for item: Dictionary in INTEL_ITEMS:
 		_register_meta_entry(item)
+	for food: String in Registry.PROVISIONS:
+		_register_meta_entry({"name":food,"category":"provision","base_value":15,"rarity":"Rare" if food == "Aether Berry" else "Common"})
+	for r: Dictionary in Registry.SMELT_RECIPES + Registry.SHAPED_RECIPES_3X3 + Registry.SHAPED_RECIPES_2X2:
+		if not _meta_cache.has(r.name):
+			_register_meta_entry({"name":r.name,"category":"material","base_value":r.value,"rarity":r.rarity})
 
 	# Register all 16 crafting materials
 	for mat_name: String in Registry.MATERIALS.keys():
@@ -317,6 +322,11 @@ static func roll_container_loot(container_kind: String, threat_tier: int, luck_m
 		var dt: Dictionary = _make_rolled_entry(get_item_meta("intel_dogtag"), 1)
 		out.append(dt)
 		used_names[str(dt["name"])] = true
+
+	if container_kind in ["supply_crate", "medical_box", "airdrop_pod"]:
+		var food: String = Registry.PROVISIONS[rng.randi_range(0, 6 if tier >= 2 else 5)]
+		out.append(_make_rolled_entry(get_item_meta(food), 2))
+		used_names[food] = true
 
 	# Inject custom registered pool item if matching container_kind or "global" exists
 	var custom_cands: Array = []

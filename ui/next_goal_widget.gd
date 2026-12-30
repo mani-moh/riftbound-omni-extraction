@@ -57,6 +57,13 @@ func _ready() -> void:
 
 
 func refresh_goal() -> void:
+	var w := GameState.workshop
+	if not w.pins.is_empty():
+		var id: String = w.pins.front()
+		_progress_lbl.text = "PROJECT"
+		_title.text = w.recipes[id].name
+		_detail.text = w.tracker(id)
+		return
 	var g: Dictionary = ProgressionEngine.get_next_goal(GameState)
 	if is_instance_valid(_progress_lbl):
 		_progress_lbl.text = str(g.get("progress", ""))

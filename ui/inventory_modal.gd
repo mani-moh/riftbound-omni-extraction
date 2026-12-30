@@ -368,7 +368,7 @@ func _detail(key: String) -> String:
 		return "Condition: %d%%   ·   %s\n3-piece bonus: %s" % [roundi(condition),set_spec.set_name,set_spec.set_desc]
 	if key.ends_with(" rounds"): return "Compatible with %s weapons. Pack in your rig or backpack to reload." % key.trim_suffix(" rounds")
 	if RaidSession.AMMO_CRATE_GRANTS.has(key): return "Sealed ammunition. Open in a raid to replenish all four reserves."
-	if GameState.is_potion_item(key): return str(BrewingEngine.get_potion(key.replace("Concentrated ","")).get("desc",""))
+	if GameState.is_potion_item(key): return GameState.workshop.recipes[GameState.workshop.producer(key)].desc
 	if Registry.MATERIALS.has(key): return "Tier %d   ·   Raw material   ·   %d per stack" % [Registry.MATERIALS[key].tier,PackGrid.limit(key)]
 	if meta.has("attachment_id"): return "%s   ·   Fit to a compatible weapon at home." % Registry.ATTACHMENTS[meta.attachment_id].slot
 	return "%s   ·   %s   ·   %d per stack" % [Registry.get_item_rarity(key),group_for(key),PackGrid.limit(key)]
@@ -403,6 +403,8 @@ func _draw_actions() -> void:
 	detail.add_theme_constant_override("line_spacing",0)
 	var shape := PackGrid.footprint(key,rotated)
 	_feedback.text = "%.2f kg   ·   %d cr reference   ·   %d × %d cells   ·   Shift-click quick transfer   ·   R rotate" % [InventoryEngine.get_item_weight(key)*quantity,Registry.get_item_value(key)*quantity,shape.x,shape.y]
+	var hint := GameState.workshop.hint(key)
+	if hint != "": _feedback.text = hint+"   ·   "+_feedback.text
 	_actions = HFlowContainer.new()
 	_actions.position = Vector2(446,6)
 	_actions.size = Vector2(790,74)
@@ -424,6 +426,8 @@ func _draw_actions() -> void:
 		if LootEngine.get_item_meta(key).has("weapon_id"):
 			for i in 2: _action("Equip %d" % (i+1),_equip.bind(i),CYAN)
 		return
+	if not GameState.workshop.uses(key).is_empty() or GameState.workshop.producer(key) != "":
+		_action("Show uses",func() -> void: open_other_modal.emit("codex@"+key),TEAL)
 	if key.begins_with("gun:"):
 		var uid := key.trim_prefix("gun:")
 		if uid != "tool_chrono":
@@ -557,15 +561,20 @@ func _scrap(uid: String, sell := false) -> void:
 	if _confirm != code:
 		_confirm = code
 		_draw_actions()
-		_feedback.text = "Fittings and rounds return to storage. This consumes the weapon for %s." % ("%d cr" % _price(uid) if sell else "3 Iron and 2 Silicon")
+		_feedback.text = "Fittings and rounds return to storage. Sell for %d cr." % _price(uid) if sell else str(WorkshopGear.scrap_preview(uid).desc)
+		return
+	if not sell:
+		var error := GameState.workshop.service("workbench","scrap:"+uid)
+		if error != "": _error(error)
+		else:
+			selection.clear()
+			_confirm = ""
+			refresh_ui()
 		return
 	var before := _backup()
 	GameState.kit.unload(uid)
 	for aid: String in GameState.weapon_attachments.get(uid,{}).values(): GameState.unlocked_attachments.append(aid)
-	if sell: GameState.credits += _price(uid)
-	else:
-		GameState.stash["Iron"] = int(GameState.stash.get("Iron",0)) + 3
-		GameState.stash["Silicon"] = int(GameState.stash.get("Silicon",0)) + 2
+	GameState.credits += _price(uid)
 	GameState.unlocked_weapons.erase(uid)
 	GameState.clear_lost_weapon_state(uid)
 	_done("",before)

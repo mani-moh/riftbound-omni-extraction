@@ -121,6 +121,10 @@ func _draw() -> void:
 			draw_rect(Rect2(badge,Vector2(7*qty_s.length()+6,14)),Color("081321"))
 			_text(badge+Vector2(3,11),qty_s,UiTheme.ACCENT_AMBER,11)
 		if r.get("fir",false): _text(rect.position+Vector2(5,12),"★",UiTheme.ACCENT_AMBER)
+		if GameState.workshop.hint(key) != "":
+			var shift := Vector2(12,0) if r.get("fir",false) else Vector2.ZERO
+			draw_rect(Rect2(rect.position+shift+Vector2(3,2),Vector2(12,13)),Color("0b1826"))
+			_text(rect.position+shift+Vector2(5,13),"P",UiTheme.BORDER_CYAN,11)
 		if key.begins_with("gun:"):
 			var uid := key.trim_prefix("gun:")
 			var maximum := DurabilityEngine.get_max_durability(uid,int(GameState.weapon_temper.get(uid,0)))

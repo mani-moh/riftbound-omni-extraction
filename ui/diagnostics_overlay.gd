@@ -145,17 +145,18 @@ func _run_fixture_checks() -> Dictionary:
 	check.call("ShapedCrafting (2x2 Mirror Match)", str(m_rec.get("id", "")) == "field_medkit")
 
 	# 4. SmeltingEngine
-	var fstate: Dictionary = {}
-	SmeltingEngine.load_fuel("Uranium Cell", fstate)
-	var sq: Array = [{"name": "Enriched Uranium Rod", "duration": 10.0, "progress": 0.0, "high_temp": true}]
-	var sdone: Array = SmeltingEngine.step_queue(sq, 6.0, fstate, 1.0)
-	check.call("SmeltingEngine (High-Temp Uranium Fuel)", sdone.size() == 1)
+	var fstate := WorkshopJobs.machine(2)
+	fstate.fuels.append(WorkshopJobs.fuel_batch("Timber Fuel"))
+	fstate.fuels.append(WorkshopJobs.fuel_batch("Uranium Cell"))
+	fstate.queue.append(WorkshopJobs.job(1,GameState.workshop.recipes.enriched_uranium_rod,1,{}))
+	WorkshopJobs.advance(fstate,true,12.0,0.0)
+	check.call("SmeltingEngine (High-Temp Uranium Fuel)", fstate.tray.get("Enriched Uranium Rod")==1 and fstate.fuels[0].seconds==15.0)
 
 	# 5. BrewingEngine
-	var bq: Array = []
-	BrewingEngine.enqueue_potion(bq, "thermal_tonic", "Quartz")
-	var bdone: Array = BrewingEngine.step_queue(bq, 12.0, 1.0)
-	check.call("BrewingEngine (Concentrated Thermal Tonic)", bdone.size() == 1 and bool(bdone[0]["concentrated"]))
+	var lab := WorkshopJobs.machine(2)
+	lab.queue.append(WorkshopJobs.job(1,GameState.workshop.recipes.thermal_tonic_quartz,1,{}))
+	WorkshopJobs.advance(lab,false,12.0,0.0)
+	check.call("BrewingEngine (Concentrated Thermal Tonic)", lab.tray.get("Concentrated Thermal Tonic")==1 and is_equal_approx(BrewingEngine.duration("Concentrated Thermal Tonic"),60.75))
 
 	# 6. DurabilityEngine
 	var d_max: float = DurabilityEngine.get_max_durability("sniper_void", 2)
@@ -465,13 +466,7 @@ func _snapshot_runtime_state() -> Dictionary:
 		"session_pending_summary": GameState.session._pending_summary.duplicate(true),
 		"session_committed_summary": GameState.session._committed_summary.duplicate(true),
 		"session_world_acq": GameState.session.world_acquired_counts.duplicate(true),
-		"session_ffq": GameState.session.field_furnace_queue.duplicate(true),
-		"session_fbq": GameState.session.field_brewing_queue.duplicate(true),
-		"session_ffuel_rem": GameState.session.field_furnace_fuel_remaining,
-		"session_ffuel_spd": GameState.session.field_furnace_fuel_speed,
-		"session_ffuel_hi": GameState.session.field_furnace_high_temp,
-		"session_fready_f": GameState.session.field_furnace_ready.duplicate(true),
-		"session_fready_b": GameState.session.field_brewing_ready.duplicate(true),
+		"field": GameState.workshop.field.duplicate(true),
 		"sm_sim_fail": SaveManager.simulate_local_write_failure,
 		"sm_cloud_pend": SaveManager.cloud_hydration_pending,
 		"sm_gen": SaveManager._profile_generation,
@@ -498,25 +493,7 @@ func _restore_runtime_state(snap: Dictionary) -> void:
 	GameState.session._pending_summary = (snap["session_pending_summary"] as Dictionary).duplicate(true)
 	GameState.session._committed_summary = (snap["session_committed_summary"] as Dictionary).duplicate(true)
 	GameState.session.world_acquired_counts = (snap["session_world_acq"] as Dictionary).duplicate(true)
-	GameState.session.field_furnace_queue.clear()
-	for fq_item: Variant in (snap["session_ffq"] as Array):
-		if fq_item is Dictionary:
-			GameState.session.field_furnace_queue.append((fq_item as Dictionary).duplicate(true))
-	GameState.session.field_brewing_queue.clear()
-	for bq_item: Variant in (snap["session_fbq"] as Array):
-		if bq_item is Dictionary:
-			GameState.session.field_brewing_queue.append((bq_item as Dictionary).duplicate(true))
-	GameState.session.field_furnace_fuel_remaining = float(snap["session_ffuel_rem"])
-	GameState.session.field_furnace_fuel_speed = float(snap["session_ffuel_spd"])
-	GameState.session.field_furnace_high_temp = bool(snap["session_ffuel_hi"])
-	GameState.session.field_furnace_ready.clear()
-	for rf_item: Variant in (snap["session_fready_f"] as Array):
-		if rf_item is Dictionary:
-			GameState.session.field_furnace_ready.append((rf_item as Dictionary).duplicate(true))
-	GameState.session.field_brewing_ready.clear()
-	for rb_item: Variant in (snap["session_fready_b"] as Array):
-		if rb_item is Dictionary:
-			GameState.session.field_brewing_ready.append((rb_item as Dictionary).duplicate(true))
+	GameState.workshop.field = snap.field
 	SaveManager.simulate_local_write_failure = bool(snap["sm_sim_fail"])
 	SaveManager.cloud_hydration_pending = bool(snap["sm_cloud_pend"])
 	SaveManager._profile_generation = int(snap["sm_gen"])
@@ -891,12 +868,13 @@ func _run_check_30_checkpoint_and_receipt() -> Dictionary:
 	GameState.weapon_temper["ar_vanguard"] = 2
 	GameState.weapon_infusions["ar_vanguard"] = {"name": "Soulbound", "level": 3}
 	GameState.armor_durability["Chest"] = 62.5
-	GameState.furnace_queue.assign([{"name": "Forged Iron Bar", "duration": 7.0, "progress": 4.5, "high_temp": false}])
-	GameState.furnace_fuel_remaining = 18.0
 	GameState.selected_biome = "glacier_drift_station"
 	GameState.selected_difficulty = "Veteran"
 	GameState.selected_mutators.assign(["Blood Moon"])
 	var exported: Dictionary = GameState.serialize()
+	exported.erase("workshop")
+	exported.furnace_queue = [{"name":"Forged Iron Bar","duration":7.0,"progress":4.5,"high_temp":false}]
+	exported.furnace_fuel_remaining = 18.0
 
 	# Pollute resident state with another profile, then hydrate exported
 	GameState.reset_to_fresh_defaults()
@@ -906,11 +884,13 @@ func _run_check_30_checkpoint_and_receipt() -> Dictionary:
 	GameState.selected_biome = "zero_rift"
 	var migrated: Dictionary = SaveManager.migrate_save(exported)
 	GameState.hydrate(migrated)
+	for i in 2: GameState.hydrate(JSON.parse_string(JSON.stringify(GameState.serialize())))
+	var furnace: Dictionary = GameState.workshop.home.blast_furnace
 	if GameState.credits != 432 or int(GameState.stash.get("Iron", 0)) != 4 or GameState.stash.has("Rift Core"):
 		err = "Case H1 hydrate leaked prior profile or wrong stash"
 	elif not GameState.potions_owned.is_empty() or int(GameState.raid_bag.get("Enemy Dogtag", 0)) != 1 or int(GameState.material_pouch.get("Wood", 0)) != 2:
 		err = "Case H1 expected empty potions & preserved packed bag/pouch"
-	elif GameState.furnace_queue.size() != 1 or absf(float((GameState.furnace_queue[0] as Dictionary).get("progress", 0.0)) - 4.5) > 0.01:
+	elif furnace.queue.size() != 1 or absf(float(furnace.queue[0].progress)-4.5)>0.01 or furnace.fuels.size()!=1 or furnace.fuels[0].seconds != 18.0:
 		err = "Case H1 expected furnace queue progress 4.5 restored"
 	elif GameState.armor_durability.Chest != 62.5:
 		err = "Case H1 expected chest condition to survive reload"

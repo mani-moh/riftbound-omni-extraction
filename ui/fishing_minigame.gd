@@ -99,6 +99,8 @@ func _on_reel() -> void:
 			break
 	GameState.credits += int(caught["value"])
 	GameState.add_item_to_active_storage(str(caught["mat"]), 2)
+	if GameState.add_item_to_active_storage("River Fillet", 1):
+		EventBus.notification_pushed.emit("River Fillet • Cook at the kitchen", "#4ade80")
 	var trophy: String = str(caught.get("trophy", ""))
 	if not trophy.is_empty() and not GameState.earned_trophies.has(trophy):
 		GameState.earned_trophies.append(trophy)

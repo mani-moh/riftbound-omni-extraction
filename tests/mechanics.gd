@@ -207,10 +207,142 @@ func _initialize() -> void:
 		w.collect("blast_furnace")
 		expect(w.craft("electronics_bench","mk2_salvage").ok, "assemble MK-II drone")
 		expect(gs.drones_owned.get("mk2_salvage") == 1 and gs.credits == 270, "one drone, one payment")
+		load("res://tests/workshop_checks.gd").new().run(main,gs,expect)
+		gs.reset_to_fresh_defaults()
+		load("res://tests/workshop_gear_checks.gd").new().run(gs,expect)
+		await _physical_benches(main,gs)
 	main.queue_free()
 	await process_frame
 	print("PASS mechanics: " if failures == 0 else "FAILED mechanics: ", checks - failures, "/", checks)
 	quit(0 if failures == 0 else 1)
+
+func _physical_benches(main,gs) -> void:
+	gs.reset_to_fresh_defaults()
+	main.load_citadel()
+	await process_frame
+	for key in gs.workshop.STATIONS:
+		expect(main.hud._build_piece_btns.has(key),"construction selector • "+key)
+		main.open_modal(key)
+		await process_frame
+		await process_frame
+		expect(main.active_modal._root.get_global_rect().end.y<=main.active_modal.size.y+1,"scroll panels fit viewport • "+key)
+		expect(is_instance_valid(main.active_modal) and main.active_modal.visible,"station screen • "+key)
+		expect(not main.active_modal.selected.is_empty() and main.active_modal._list.get_child_count()>0,"interactive options on open • "+key)
+		main.close_active_modal()
+	main.open_modal("codex")
+	expect(main.active_modal._list.get_child_count()==gs.workshop.recipes.size(),"J opens unfiltered Codex")
+	main.active_modal._choose("mk2_salvage")
+	expect(press_label(main.active_modal,"Open  •  Electronics Bench") and main.active_modal.selected=="mk2_salvage" and main.active_modal.key=="electronics_bench","open selected schematic from Codex")
+	main.open_modal("codex@Quartz")
+	expect(main.active_modal == main.modals.CraftingCodexModal,"inventory reverse lookup opens Codex")
+	expect(main.active_modal._list.get_child_count()>2 and not main.active_modal.selected.is_empty(),"Quartz lookup renders downstream choices")
+	main.close_active_modal()
+	main.open_modal("blast_furnace")
+	var console = main.active_modal
+	expect(press_label(console,"Queue ×1"),"furnace UI creates a smelt order")
+	await process_frame
+	expect(press_label(console,"Cancel") and not gs.workshop.state("blast_furnace").queue.is_empty(),"first cancel only previews")
+	expect(press_label(console,"Confirm cancel") and gs.workshop.home.blast_furnace.tray.get("Copper")==2,"second cancel resolves exact refund")
+	expect(press_label(console,"COLLECT ALL") and gs.stash.Copper==8,"collect UI returns ingredients")
+	gs.stash["Reinforced Timber Plank"]=2
+	gs.stash["Forged Iron Bar"]=1
+	console.refresh_ui()
+	expect(press_label(console,"Upgrade") and gs.credits==650,"first upgrade only previews")
+	expect(press_label(console,"Confirm upgrade") and gs.credits==530 and gs.workshop.home.blast_furnace.tier==2,"upgrade via UI commits once")
+	main.close_active_modal()
+	main.open_modal("electronics_bench")
+	console = main.active_modal
+	console._search("salvage")
+	expect(console._list.get_child_count()==1,"search filters by output name")
+	console._list.get_child(0).pressed.emit()
+	expect(press_label(console,"Pin project") and gs.workshop.pins.front()=="mk2_salvage","pin drone via search result")
+	expect(press_label(console,"Queue available parts") and press_label(console,"Confirm smelting"),"project reserves missing parts via UI")
+	expect(gs.workshop.home.blast_furnace.queue.size()==1,"project queues only affordable order")
+	main.close_active_modal()
+	var world = main.current_world
+	gs.stash["Tactical Turret Kit"]=1
+	world.player.selected_build_piece="turret"
+	var iron_before: int = gs.stash.Iron
+	world._on_build_action("place",Vector3(32,0,20),0)
+	expect(not gs.stash.has("Tactical Turret Kit") and gs.stash.Iron==iron_before,"turret kit replaces raw building cost")
+	main.hud._build_piece_btns.blast_furnace.pressed.emit()
+	var site := Vector3(28,0,8)
+	world._on_build_action("place",site,0)
+	world.player.global_position = site+Vector3.UP
+	world._update_best_interactable()
+	world._on_player_interact()
+	expect(main.active_modal==main.modals.FurnaceModal,"E opens placed Citadel furnace")
+	main.close_active_modal()
+	var installed: String = "blast_furnace@" + str(gs.citadel_builds.back().get("workshop_id",0))
+	expect(gs.workshop.craft(installed,"copper_ingot").ok,"newly placed furnace receives order")
+	world._on_build_action("dismantle",site,0)
+	expect(gs.workshop.has_contents(installed) and world.build_engine.pieces.size()==2,"busy station refuses demolition")
+	gs.stash.Silicon=2
+	gs.stash.Copper=4
+	world.player.selected_build_piece="solar_panel"
+	world._on_build_action("place",Vector3(24,0,8),0)
+	expect(gs.workshop.state(installed).powered,"placed furnace receives a real grid connection")
+	gs.hydrate(JSON.parse_string(JSON.stringify(gs.serialize())))
+	main.load_citadel()
+	expect(gs.workshop.has_contents(installed),"reload reattaches queue to physical machine")
+	var saves = root.get_node("SaveManager")
+	var json: String = saves.export_save_json()
+	var orphan: Dictionary = JSON.parse_string(json)
+	orphan.citadel_builds = []
+	expect(not saves.validate_import_candidate(orphan).ok,"prevent orphaned queue on import")
+	gs.reset_to_fresh_defaults()
+	main.load_citadel()
+	expect(saves.import_save_json(json).ok and main.current_world.build_engine.pieces.size()==3,"profile replacement rebinds built stations")
+	main.current_world._save_citadel_builds()
+	saves.load_game()
+	expect(gs.workshop.has_contents(installed),"saving after import preserves the installed queue")
+	gs.workshop.webbing=true
+	main.load_raid()
+	await process_frame
+	world = main.current_world
+	gs.tactical_rig={"Bandage Roll":31}
+	gs.add_item_to_active_storage("Vanguard Composite Boots",1,true)
+	var boots: String = gs.raid_bag.keys().back()
+	expect(gs.kit.swap_armor(boots)=="" and gs.get_tactical_rig_capacity()==8,"field armor swaps respect fitted webbing")
+	var distant := {"kind":"loot_container","pos":world.player.global_position+Vector3(40,0,0),"loot_items":[{"name":"Iron","qty":1,"revealed":true},{"name":"Copper","qty":1,"revealed":false}]}
+	world.interactables.append(distant)
+	var held: String = gs.get_active_weapon_id()
+	gs.weapon_infusions[held]={"name":"Magnet","level":1}
+	world._on_ability_world("loot_magnet",Vector3.ZERO,Vector3.ZERO,Vector3.ZERO)
+	expect(distant.loot_items.size()==2,"Magnet I stops at 39m")
+	gs.weapon_infusions[held].level=2
+	world._on_ability_world("loot_magnet",Vector3.ZERO,Vector3.ZERO,Vector3.ZERO)
+	expect(distant.loot_items.size()==1 and distant.loot_items[0].name=="Copper","Magnet II reaches 42m and respects search")
+	gs.material_pouch = {"Iron":6,"Wood":4,"Coal":1}
+	main.hud._build_piece_btns.workbench.pressed.emit()
+	site = Vector3(225,-50,234)
+	world._on_build_action("place",site,0)
+	var bench = world.build_engine.pieces.values().back()
+	world.player.global_position = bench.pos+Vector3.UP
+	world._update_best_interactable()
+	world._on_player_interact()
+	expect(main.active_modal==main.modals.CraftingGridModal,"E opens placed raid workbench")
+	var key := "workbench@"+str(bench.id)
+	expect(main.active_modal.key == key,"placed bench preserves instance identity")
+	main.active_modal._choose("steel_alloy_plate")
+	expect(press_label(main.active_modal,"Edit pattern") and main.active_modal._grid.size()==9,"field workstation opens manual 3×3 pattern")
+	expect(press_label(main.active_modal,"Fabricate ×1") and gs.raid_bag.get("Steel Alloy Plate")==1,"physical 3×3 fabrication uses field supplies")
+	main.close_active_modal()
+	gs.material_pouch = {"Stone":5,"Iron":5,"Coal":1}
+	world.player.selected_build_piece="blast_furnace"
+	world._on_build_action("place",site+Vector3(8,0,0),0)
+	var furnace: Dictionary = world.build_engine.pieces.values().back()
+	var furnace_key := "blast_furnace@"+str(furnace.id)
+	expect(gs.workshop.craft(furnace_key,"forged_iron_bar").ok and gs.workshop.fuel(furnace_key,"Coal Coke")=="","field order on actual build")
+	var heat: float = world.raid_loop.heat
+	world._emit_machine_noise()
+	expect(world.raid_loop.heat>heat,"running field machinery increases raid heat")
+	world.build_engine.damage_piece(furnace.id,5000)
+	world._remove_build_node(furnace.id)
+	expect(not gs.workshop.access(furnace_key) and gs.workshop.lost.size()==1,"damage destroys only that station and discloses job loss")
+	world.request_abandon_raid()
+	main._on_debrief_return_citadel()
+	expect(not gs.stash.has("Steel Alloy Plate") and gs.workshop.field.is_empty(),"abandon loses fabrication and removes raid benches")
 
 
 func _inventory(main: Node, gs: Node, saves: Node) -> void:

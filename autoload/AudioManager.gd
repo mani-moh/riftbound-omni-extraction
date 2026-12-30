@@ -69,6 +69,8 @@ const CUE_DEFS: Dictionary = {
 	"boss_attack": {"f0": 280.0, "f1": 95.0, "dur": 0.28, "wave": "noise_saw", "gain": 0.38},
 	"extract_siren": {"f0": 520.0, "f1": 880.0, "dur": 0.38, "wave": "sine_fm", "gain": 0.34},
 	"anvil_strike": {"f0": 1340.0, "f1": 780.0, "dur": 0.16, "wave": "tri", "gain": 0.32},
+	"kitchen_sizzle": {"f0": 820.0, "f1": 320.0, "dur": 0.32, "wave": "noise", "gain": 0.14},
+	"furnace_vent": {"f0": 140.0, "f1": 63.0, "dur": 0.28, "wave": "noise_saw", "gain": 0.17},
 	"brewing_clink": {"f0": 980.0, "f1": 1280.0, "dur": 0.11, "wave": "sine", "gain": 0.26},
 	"potion_drink": {"f0": 340.0, "f1": 620.0, "dur": 0.18, "wave": "sine", "gain": 0.26},
 	"arcane_chime": {"f0": 740.0, "f1": 1480.0, "dur": 0.28, "wave": "sine_fm", "gain": 0.32},

@@ -284,6 +284,8 @@ func show_summary(s: Dictionary) -> void:
 		sections.append("[color=#fb7185][b]LOST:[/b][/color]\n • " + "\n • ".join(lost_lines))
 
 	# 5. Uncollected Field Station Outputs
+	for id in GameState.workshop.pins:
+		sections.append("[color=#38bdf8][b]PROJECT • %s[/b][/color]\n%s" % [GameState.workshop.recipes[id].name,GameState.workshop.tracker(id)])
 	var uncol: Array = s.get("uncollected_field", []) as Array
 	if not uncol.is_empty():
 		sections.append("[color=#fbbf24][b]UNCOLLECTED FIELD STATION OUTPUTS (LOST ON EXIT):[/b][/color]\n • " + "\n • ".join(uncol))

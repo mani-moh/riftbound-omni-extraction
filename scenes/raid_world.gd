@@ -47,17 +47,7 @@ var zipline_container: Node3D
 var enemy_container: Node3D
 var fx_container: Node3D
 
-const STATION_MODAL_MAP: Dictionary = {
-	"workbench": "CraftingGridModal",
-	"blast_furnace": "FurnaceModal",
-	"anvil_reforger": "AnvilModal",
-	"brewing_lab": "BrewingModal",
-	"arcane_table": "EnchantingModal",
-	"loom_tailor": "LoomModal",
-	"electronics_bench": "ElectronicsModal",
-	"campfire": "CookingModal",
-	"loot_crate_storage": "InventoryModal",
-}
+const StationEffects = preload("res://scenes/station_effects.gd")
 
 const OUTPOST_PREFAB_ID_MAP: Dictionary = {
 	"prefab_bunker": "tactical_bunker",
@@ -104,6 +94,8 @@ var _base_fog_color: Color = Color("#7aa4c4")
 var _base_ambient_color: Color = Color("#8cb2d1")
 var _base_ambient_energy: float = 0.48
 var _base_exposure: float = 1.10
+var _station_keys: Dictionary = {} # piece id -> type@id, retained until actual destruction
+var _machine_noise_timer: float = 0.0
 
 var power_grid_state: Dictionary = {"total_gen": 0.0, "total_draw": 0.0, "powered_count": 0}
 var inspect_target_info: Dictionary = {}
@@ -420,6 +412,10 @@ func _physics_process(delta: float) -> void:
 	_update_ghost_preview()
 	_update_inspect_highlight()
 	_update_best_interactable()
+	_machine_noise_timer -= delta
+	if _machine_noise_timer <= 0.0:
+		_machine_noise_timer = 0.9
+		_emit_machine_noise()
 
 
 func _is_player_sheltered() -> bool:
@@ -1716,18 +1712,18 @@ func _update_best_interactable() -> void:
 				"range": 3.6,
 				"label": "[E] Warp Teleporter (%s)" % cd_txt,
 			})
-		elif STATION_MODAL_MAP.has(ptype):
-			var spec_s: Dictionary = Registry.BUILD_PIECES.get(ptype, {})
-			var sname: String = str(spec_s.get("name", ptype.capitalize()))
-			cands.append({
-				"kind": "station",
-				"piece_id": pid,
-				"station_id": str(STATION_MODAL_MAP[ptype]),
-				"pos": (p["pos"] as Vector3) + Vector3(0.0, 0.9, 0.0),
-				"range": 4.4,
-				"label": "[E] Use %s" % sname,
-			})
-	best_interactable = InteractionEngine.resolve_best_target(player.global_position, cands)
+		elif _station_keys.has(pid):
+			cands.append(StationEffects.candidate(p, _station_keys[pid]))
+		elif ptype == "loot_crate_storage":
+			cands.append(StationEffects.candidate(p, "inventory"))
+	var w := GameState.workshop
+	if not w.pins.is_empty():
+		for rn: Dictionary in resource_nodes:
+			if bool(rn.get("alive", false)) and player.global_position.distance_squared_to(rn.pos) <= 16.0:
+				var hint_text: String = w.hint(str(rn.mat))
+				if not hint_text.is_empty():
+					cands.append({"kind":"resource_hint","pos":rn.pos,"range":4.0,"hint":hint_text,"label":"[3] Multitool • " + hint_text})
+	best_interactable = StationEffects.with_status(InteractionEngine.resolve_best_target(player.global_position, cands))
 
 
 func is_powered_extract_ready(extract_entry: Dictionary) -> bool:
@@ -1876,10 +1872,14 @@ func _on_player_interact() -> void:
 			AudioManager.play_sfx("reload_click")
 			EventBus.loot_container_opened.emit(best_interactable)
 		"station":
-			var modal_id: String = str(best_interactable.get("station_id", ""))
-			if not modal_id.is_empty():
+			var station_key := str(best_interactable.get("station_id", best_interactable.get("id", "")))
+			if not station_key.is_empty():
 				AudioManager.play_sfx("ui_click")
-				EventBus.station_opened.emit(modal_id)
+				EventBus.station_opened.emit(station_key)
+		"resource_hint":
+			var tracked_hint: String = str(best_interactable.get("hint", ""))
+			if not tracked_hint.is_empty():
+				EventBus.notification_pushed.emit(tracked_hint, "#4ade80")
 		"teleporter":
 			_use_teleporter(int(best_interactable.get("piece_id", -1)), bool(best_interactable.get("powered", false)))
 		"lore":
@@ -2115,7 +2115,13 @@ func _on_player_fire(origin: Vector3, dir: Vector3, stats: Dictionary) -> void:
 
 		# Launcher / Explosive Rounds splash
 		if special == "rocket" or str(inf.get("name", "")) == "Explosive Rounds":
-			_apply_aoe_damage(end_pos, 5.5, dmg * 0.65, elem, {})
+			var radius := 5.5
+			var splash := 0.65
+			if inf.get("name") == "Explosive Rounds":
+				var grade := clampi(int(inf.get("level",1))-1,0,2)
+				radius = Registry.INFUSIONS["Explosive Rounds"].radii[grade]
+				splash = Registry.INFUSIONS["Explosive Rounds"].values[grade]
+			_apply_aoe_damage(end_pos, radius, dmg * splash, elem, {})
 			vfx_pool.spawn_burst(end_pos, col, 14, 9.0)
 
 		if hit_node != null:
@@ -2127,7 +2133,9 @@ func _on_player_fire(origin: Vector3, dir: Vector3, stats: Dictionary) -> void:
 				AudioManager.play_sfx("weakpoint_ping" if is_crit_hit else "hit_tick")
 				_apply_lifesteal(res, berserk_ls)
 				if str(inf.get("name", "")) == "Chain Lightning":
-					_chain_lightning_from(end_pos, dmg * 0.55, 2, hit_node)
+					var grade := clampi(int(inf.get("level",1))-1,0,2)
+					var arc: Dictionary = Registry.INFUSIONS["Chain Lightning"]
+					_chain_lightning_from(end_pos, dmg * arc.arc_mults[grade], arc.values[grade], hit_node)
 			elif hit_node.is_in_group("resource_node"):
 				var nidx: int = int(hit_node.get_meta("node_idx", -1))
 				if nidx >= 0 and nidx < resource_nodes.size():
@@ -2480,13 +2488,17 @@ func _on_ability_world(ab_id: String, origin: Vector3, dir: Vector3, aim_pos: Ve
 					e.apply_hit(60.0, "Shock", false, {})
 		"loot_magnet":
 			var pulled: int = 0
+			var pull_radius := 36.0
+			var magnet: Dictionary = GameState.weapon_infusions.get(GameState.get_active_weapon_id(),{})
+			if magnet.get("name")=="Magnet":
+				pull_radius += float(Registry.INFUSIONS.Magnet.values[clampi(int(magnet.level)-1,0,2)])
 			var nearest_vault_d: float = 9999.0
 			for it: Dictionary in interactables:
 				if bool(it.get("used", false)):
 					continue
 				var ikind: String = str(it.get("kind", ""))
 				var d: float = player.global_position.distance_to(it["pos"])
-				if (ikind == "crate" or ikind == "loot_container") and d <= 36.0:
+				if (ikind == "crate" or ikind == "loot_container") and d <= pull_radius:
 					var litems: Variant = it.get("loot_items", [])
 					if litems is Array and not (litems as Array).is_empty():
 						var arr_l: Array = litems as Array
@@ -2780,10 +2792,21 @@ func stamp_outpost_prefab(prefab_id: String) -> bool:
 	if not GameState.has_materials(cost):
 		EventBus.notification_pushed.emit("Insufficient materials for %s (%s)" % [str(prefab["name"]), UiTheme.format_mats(cost)], "#fb7185")
 		return false
-	GameState.consume_materials(cost)
 	var origin: Vector3 = player.get_build_aim_point()
 	origin.y = BiomeKits.get_terrain_height(origin.x, origin.z)
 	var stamped: Array[Dictionary] = BlueprintEngine.compute_rotated_stamp(prefab, origin, player.build_rot_deg)
+	var scratch := BuildingEngine.new()
+	scratch.pieces = build_engine.pieces.duplicate(true)
+	scratch._next_id = build_engine._next_id
+	for entry: Dictionary in stamped:
+		var at: Vector3 = entry.pos
+		var terrain := BiomeKits.get_terrain_height(at.x,at.z)
+		at.y = maxf(at.y,terrain)
+		var trial := scratch.place_piece(entry.type,at,entry.rot,entry.get("theme","Timber"),absf(at.y-terrain)<=1.2)
+		if trial.is_empty() or not scratch.pieces.has(trial.id) or maxf(absf(at.x),absf(at.z))>Registry.MAP_HALF:
+			EventBus.notification_pushed.emit("Cannot support this outpost here. No materials spent.","#fbbf24")
+			return false
+	if not GameState.consume_materials(cost,"field_prefab"): return false
 	var placed_count: int = 0
 	for entry: Dictionary in stamped:
 		var spos: Vector3 = entry["pos"]
@@ -2796,6 +2819,7 @@ func stamp_outpost_prefab(prefab_id: String) -> bool:
 			var n: StaticBody3D = ArchitecturalKit.build_piece_node(rec)
 			build_container.add_child(n)
 			build_nodes[int(rec["id"])] = n
+			_register_workshop_piece(rec, n)
 			placed_count += 1
 			EventBus.build_placed.emit(int(rec["id"]), ptype, Vector3i(spos))
 	if placed_count > 0:
@@ -2832,7 +2856,12 @@ func _on_build_action(action: String, world_pos: Vector3, rot_deg: int) -> void:
 			stamp_outpost_prefab(ptype)
 			return
 		var spec: Dictionary = Registry.BUILD_PIECES.get(ptype, {})
-		if spec.is_empty() or not GameState.consume_materials(spec.get("mats", {})):
+		if spec.is_empty():
+			EventBus.notification_pushed.emit("Insufficient materials!", "#fb7185")
+			return
+		var mats: Dictionary = StationEffects.direct_cost(ptype, "field_build")
+		var turret_kit: bool = ptype == "turret" and mats.has("Tactical Turret Kit")
+		if not GameState.has_materials(mats, "field_build"):
 			EventBus.notification_pushed.emit("Insufficient materials!", "#fb7185")
 			return
 		var ground_y: float = BiomeKits.get_terrain_height(world_pos.x, world_pos.z)
@@ -2841,17 +2870,25 @@ func _on_build_action(action: String, world_pos: Vector3, rot_deg: int) -> void:
 		if is_grounded:
 			snapped_pos.y = ground_y
 		var rec: Dictionary = build_engine.place_piece(ptype, snapped_pos, rot_deg, "Timber", is_grounded)
-		if not rec.is_empty():
+		if rec.is_empty() or not build_engine.pieces.has(rec.id):
+			EventBus.notification_pushed.emit("Needs structural support. No materials spent.", "#fbbf24")
+			return
+		if GameState.consume_materials(mats, "field_build"):
 			_apply_engineering_hp_bonus(rec)
 			var n: StaticBody3D = ArchitecturalKit.build_piece_node(rec)
 			build_container.add_child(n)
 			build_nodes[int(rec["id"])] = n
+			_register_workshop_piece(rec, n)
+			if turret_kit:
+				EventBus.notification_pushed.emit("Auto Turret deployed · Tactical Turret Kit ×1 used instead of raw materials.", "#38bdf8")
 			GameState.raid_builds_placed += 1
 			GameState.add_xp(22, "Engineering")
 			GameState.record_contract_event("builds", 1)
 			AudioManager.play_sfx("build_snap")
 			EventBus.build_placed.emit(int(rec["id"]), ptype, Vector3i(snapped_pos))
 			_recompute_power_grid()
+		else:
+			build_engine.dismantle_piece(rec.id)
 	elif action == "upgrade":
 		var best_id: int = _find_aimed_build_piece(world_pos)
 		if best_id > 0 and build_engine.pieces.has(best_id):
@@ -2881,6 +2918,7 @@ func _on_build_action(action: String, world_pos: Vector3, rot_deg: int) -> void:
 				var n2: StaticBody3D = ArchitecturalKit.build_piece_node(rec)
 				build_container.add_child(n2)
 				build_nodes[best_id] = n2
+				_attach_workshop_visual(rec, n2)
 				vfx_pool.spawn_burst((rec["pos"] as Vector3) + Vector3(0.0, 1.0, 0.0), Color("#22d3ee"), 12, 7.0)
 				GameState.add_xp(18, "Engineering")
 				AudioManager.play_sfx("build_upgrade")
@@ -2888,7 +2926,7 @@ func _on_build_action(action: String, world_pos: Vector3, rot_deg: int) -> void:
 				_recompute_power_grid()
 	elif action == "dismantle":
 		var best_id: int = _find_aimed_build_piece(world_pos)
-		if best_id > 0:
+		if best_id > 0 and StationEffects.can_dismantle(build_engine, best_id, _station_keys):
 			var collapsed: Array[int] = build_engine.dismantle_piece(best_id)
 			_remove_build_node(best_id)
 			for cid: int in collapsed:
@@ -3008,13 +3046,15 @@ func _confirm_ghost_stamp() -> void:
 			var n: StaticBody3D = ArchitecturalKit.build_piece_node(rec)
 			build_container.add_child(n)
 			build_nodes[int(rec["id"])] = n
+			_register_workshop_piece(rec, n)
 			vfx_pool.spawn_burst(spos + Vector3(0.0, 0.8, 0.0), Color("#22d3ee"), 6, 5.0)
 			placed += 1
 	if placed > 0:
 		GameState.raid_builds_placed += placed
 		GameState.add_xp(18 * placed, "Engineering")
 		GameState.record_contract_event("builds", placed)
-	build_engine.recompute_stability()
+	for cid: int in build_engine.recompute_stability():
+		_remove_build_node(cid)
 	_recompute_power_grid()
 	AudioManager.play_sfx("blueprint_stamp")
 	EventBus.notification_pushed.emit("Stamped %s (%d pieces)!" % [str(_ghost_bp.get("name", "Blueprint")), placed], "#4ade80")
@@ -3155,6 +3195,10 @@ func _find_nearest_build(pos: Vector3) -> int:
 
 
 func _remove_build_node(pid: int) -> void:
+	if not build_engine.pieces.has(pid) and _station_keys.has(pid):
+		var w = GameState.workshop
+		w.remove_piece(_station_keys[pid])
+		_station_keys.erase(pid)
 	door_open_state.erase(pid)
 	turret_cds.erase(pid)
 	tripwire_cds.erase(pid)
@@ -3174,7 +3218,34 @@ func _recompute_power_grid() -> void:
 	}
 	PowerKit.rebuild_conduits(conduit_container, res["links"])
 	zipline_links = PowerKit.rebuild_ziplines(zipline_container, build_engine.pieces)
+	var w = GameState.workshop
+	for pid: int in _station_keys:
+		w.sync_piece(build_engine.pieces[pid])
 	EventBus.power_grid_updated.emit(float(res["total_gen"]), float(res["total_draw"]), int(res["powered_count"]))
+
+
+func _register_workshop_piece(rec: Dictionary, node: Node3D) -> void:
+	if not build_engine.pieces.has(rec.id) or not GameState.session.is_run_current(_run_id):
+		return
+	var w = GameState.workshop
+	var key: String = w.register_piece(rec)
+	if not key.is_empty():
+		_station_keys[rec.id] = key
+		_attach_workshop_visual(rec, node)
+
+
+func _attach_workshop_visual(rec: Dictionary, node: Node3D) -> void:
+	if _station_keys.has(rec.id):
+		var size: Vector3 = Registry.BUILD_PIECES[rec.type].size
+		StationEffects.new().setup(node, _station_keys[rec.id], Vector3.UP * size.y * 0.5)
+
+
+func _emit_machine_noise() -> void:
+	var w = GameState.workshop
+	for pid: int in _station_keys:
+		if build_engine.pieces.has(pid) and w.running(_station_keys[pid]):
+			emit_noise(build_engine.pieces[pid].pos, 28.0)
+			raid_loop.add_heat(0.18)
 
 
 func deploy_collector_drone(drone_id: String) -> void:

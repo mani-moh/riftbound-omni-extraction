@@ -142,6 +142,7 @@ func _build_field_command_view() -> void:
 		["INVENTORY [TAB]", "InventoryModal", UiTheme.ACCENT_AMBER],
 		["TACTICAL MAP [M]", "TacticalMapModal", UiTheme.ACCENT_TEAL],
 		["FIELD CRAFT (2x2)", "field_craft", UiTheme.ACCENT_GREEN],
+		["PROJECTS & CODEX [J]", "codex", UiTheme.BORDER_CYAN],
 	]:
 		var nb: Button = Button.new()
 		nb.text = str(pair[0])
@@ -803,6 +804,11 @@ func _add_tier_upgrade(label_txt: String, cur_lv: int, tiers: Array[Dictionary],
 		UiTheme.style_button_accent(btn, UiTheme.ACCENT_GREEN, can_pay)
 		btn.pressed.connect(func() -> void:
 			if not GameState.session.can_edit_home():
+				return
+			if label_txt == "Backpack":
+				var result := GameState.workshop.craft("loom_tailor","pack_" + str(cur_lv))
+				if not result.ok: EventBus.notification_pushed.emit(result.error,"#fb7185")
+				refresh_ui()
 				return
 			if GameState.credits >= int(nxt["cost"]) and GameState.has_materials(nxt.get("mats", {})):
 				GameState.credits -= int(nxt["cost"])

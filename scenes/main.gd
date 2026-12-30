@@ -25,6 +25,7 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	_register_modals()
+	EventBus.home_profile_replaced.connect(load_citadel)
 	EventBus.station_opened.connect(open_modal)
 	EventBus.loot_container_opened.connect(_on_loot_container_opened)
 	EventBus.raid_extracted.connect(_on_raid_finished)
@@ -76,6 +77,7 @@ func load_citadel() -> void:
 	if GameState.session.is_debrief():
 		GameState.session.return_home()
 	GameState.in_raid = false
+	GameState.workshop.claim_on_return()
 	_clear_world()
 	current_world = CITADEL_SCENE.instantiate()
 	world_slot.add_child(current_world)
@@ -218,7 +220,7 @@ func open_modal(station_or_modal_id: String) -> void:
 
 
 func _map_station_to_modal(id: String) -> String:
-	match id:
+	match id.get_slice("@",0):
 		"hub_command", "HubCommandModal", "deploy", "armory": return "HubCommandModal"
 		"inventory", "InventoryModal": return "InventoryModal"
 		"tactical_map", "TacticalMapModal": return "TacticalMapModal"
@@ -290,70 +292,7 @@ func close_all_modals() -> void:
 
 
 func _process(delta: float) -> void:
-	if GameState.session.is_settling():
-		return
-
-	var qmult: float = GameState.get_queue_speed_mult()
-	var sb_craft: Dictionary = GameState.compute_skill_bonuses()
-	var bonus_chance: float = float(sb_craft["bonus_yield_chance"])
-
-	# 1. Home Citadel Blast Furnace & Brewing Lab queues (outputs ALWAYS go to Citadel home stores)
-	if not GameState.furnace_queue.is_empty() and GameState.furnace_fuel_remaining > 0.0:
-		var fstate: Dictionary = {
-			"fuel_remaining": GameState.furnace_fuel_remaining,
-			"fuel_speed": GameState.furnace_fuel_speed,
-			"high_temp": GameState.furnace_high_temp,
-		}
-		var done_f: Array[Dictionary] = SmeltingEngine.step_queue(GameState.furnace_queue, delta, fstate, qmult)
-		GameState.furnace_fuel_remaining = float(fstate["fuel_remaining"])
-		for item: Dictionary in done_f:
-			var out_name: String = str(item["name"])
-			var out_qty: int = 2 if (bonus_chance > 0.0 and randf() < bonus_chance) else 1
-			GameState.stash[out_name] = int(GameState.stash.get(out_name, 0)) + out_qty
-			GameState.add_xp(20, "Crafting")
-			AudioManager.play_sfx("pickup_chime")
-			var btag: String = " (x2 Crafting Bonus!)" if out_qty > 1 else ""
-			EventBus.notification_pushed.emit("Citadel Smelting Complete: %s%s" % [out_name, btag], "#f97316")
-
-	if not GameState.brewing_queue.is_empty():
-		var done_b: Array[Dictionary] = BrewingEngine.step_queue(GameState.brewing_queue, delta, qmult)
-		for job: Dictionary in done_b:
-			var pname: String = str(job["output_name"])
-			GameState.potions_owned[pname] = int(GameState.potions_owned.get(pname, 0)) + 1
-			AudioManager.play_sfx("brewing_clink")
-			EventBus.notification_pushed.emit("Citadel Brewing Complete: %s" % pname, "#4ade80")
-
-	# 2. Run-local Field Furnace & Field Brewing queues (ACTIVE raid only; outputs go to carried storage or ready buffer)
-	if GameState.session.is_active():
-		if not GameState.session.field_furnace_queue.is_empty() and GameState.session.field_furnace_fuel_remaining > 0.0:
-			var ffstate: Dictionary = {
-				"fuel_remaining": GameState.session.field_furnace_fuel_remaining,
-				"fuel_speed": GameState.session.field_furnace_fuel_speed,
-				"high_temp": GameState.session.field_furnace_high_temp,
-			}
-			var fdone: Array[Dictionary] = SmeltingEngine.step_queue(GameState.session.field_furnace_queue, delta, ffstate, qmult)
-			GameState.session.field_furnace_fuel_remaining = float(ffstate["fuel_remaining"])
-			for fitem: Dictionary in fdone:
-				var foname: String = str(fitem["name"])
-				var foqty: int = 2 if (bonus_chance > 0.0 and randf() < bonus_chance) else 1
-				if GameState.add_item_to_active_storage(foname, foqty, false, false):
-					EventBus.notification_pushed.emit("Field Smelt Collected: %s x%d" % [foname, foqty], "#f97316")
-				else:
-					GameState.session.field_furnace_ready.append({"name": foname, "qty": foqty})
-					EventBus.notification_pushed.emit("Field Smelt Ready (Bag Full): %s x%d" % [foname, foqty], "#fbbf24")
-				GameState.add_xp(20, "Crafting")
-				AudioManager.play_sfx("pickup_chime")
-
-		if not GameState.session.field_brewing_queue.is_empty():
-			var bfdone: Array[Dictionary] = BrewingEngine.step_queue(GameState.session.field_brewing_queue, delta, qmult)
-			for bjob: Dictionary in bfdone:
-				var bpname: String = str(bjob["output_name"])
-				if GameState.add_item_to_active_storage(bpname, 1, false, false):
-					EventBus.notification_pushed.emit("Field Brew Collected: %s" % bpname, "#4ade80")
-				else:
-					GameState.session.field_brewing_ready.append({"name": bpname, "qty": 1})
-					EventBus.notification_pushed.emit("Field Brew Ready (Bag Full): %s" % bpname, "#fbbf24")
-				AudioManager.play_sfx("brewing_clink")
+	GameState.workshop.tick(delta)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -395,7 +334,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			open_modal("HubCommandModal")
 		return
 
-	if event.is_action_pressed("citadel_hub"):
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_J:
+		if active_modal == modals.get("CraftingCodexModal"): close_active_modal()
+		else: open_modal("codex")
+	elif event.is_action_pressed("citadel_hub"):
 		if active_modal == modals.get("HubCommandModal"):
 			close_active_modal()
 		else:

@@ -5,6 +5,7 @@ extends Node3D
 const PLAYER_SCENE: PackedScene = preload("res://scenes/Player.tscn")
 const COMPANION_SCENE: PackedScene = preload("res://scenes/CompanionBase.tscn")
 const CONTRAPTION_SCENE: PackedScene = preload("res://scenes/ContraptionRoot.tscn")
+const StationEffects = preload("res://scenes/station_effects.gd")
 
 var player: CharacterBody3D
 var companion: Node3D
@@ -33,6 +34,7 @@ var _base_fog_color: Color = Color("#84ccf8")
 var _base_ambient_color: Color = Color("#93c5fd")
 var _base_ambient_energy: float = 0.48
 var _base_exposure: float = 1.10
+var _station_keys: Dictionary = {} # transient piece id -> type@persistent workshop id
 
 var power_grid_state: Dictionary = {"total_gen": 0.0, "total_draw": 0.0, "powered_count": 0}
 var inspect_target_info: Dictionary = {}
@@ -97,12 +99,22 @@ func _ready() -> void:
 	add_child(companion)
 
 	# Restore saved permanent Citadel builds
+	var restored_ids: Dictionary = {}
 	for saved_p: Dictionary in GameState.citadel_builds:
 		var pos_arr: Array = saved_p.get("pos", [0, 0, 0])
 		var pos: Vector3 = Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
 		var rec: Dictionary = build_engine.place_piece(str(saved_p.get("type", "foundation")), pos, int(saved_p.get("rot", 0)), str(saved_p.get("theme", "Timber")))
-		if not rec.is_empty():
+		if not rec.is_empty() and build_engine.pieces.has(rec.id):
+			var saved_id := int(saved_p.get("workshop_id", 0))
+			if saved_id > 0 and not restored_ids.has(saved_id):
+				rec.workshop_id = saved_id
+			else:
+				# A duplicate must receive a new id, never share or erase the first station's state.
+				rec.erase("workshop_id")
 			_spawn_build_node(rec)
+			if _station_keys.has(rec.id):
+				restored_ids[rec.workshop_id] = true
+				saved_p.workshop_id = rec.workshop_id
 	_recompute_power_grid()
 
 	# Spawn default Rift Scout Buggy on Garage Pad
@@ -262,7 +274,11 @@ func _update_best_interactable() -> void:
 				"range": 3.6,
 				"label": "[E] Warp Teleporter (%s)" % cd_txt,
 			})
-	best_interactable = InteractionEngine.resolve_best_target(player.global_position, all_cands)
+		elif _station_keys.has(pid):
+			all_cands.append(StationEffects.candidate(p, _station_keys[pid]))
+		elif str(p.get("type", "")) == "loot_crate_storage":
+			all_cands.append(StationEffects.candidate(p, "inventory"))
+	best_interactable = StationEffects.with_status(InteractionEngine.resolve_best_target(player.global_position, all_cands))
 
 
 func _on_player_interact() -> void:
@@ -465,17 +481,25 @@ func _on_build_action(action: String, world_pos: Vector3, rot_deg: int) -> void:
 		var spec: Dictionary = Registry.BUILD_PIECES.get(ptype, {})
 		if spec.is_empty():
 			return
-		var mats: Dictionary = spec.get("mats", {})
-		if not GameState.consume_materials(mats):
+		var mats: Dictionary = StationEffects.direct_cost(ptype, "home_build")
+		var turret_kit: bool = ptype == "turret" and mats.has("Tactical Turret Kit")
+		if not GameState.has_materials(mats, "home_build"):
 			EventBus.notification_pushed.emit("Insufficient materials for %s" % str(spec["name"]), "#fb7185")
 			return
 		var rec: Dictionary = build_engine.place_piece(ptype, world_pos, rot_deg, "Timber")
-		if not rec.is_empty():
+		if rec.is_empty() or not build_engine.pieces.has(rec.id):
+			EventBus.notification_pushed.emit("Needs structural support. No materials spent.", "#fbbf24")
+			return
+		if GameState.consume_materials(mats, "home_build"):
 			_spawn_build_node(rec)
+			if turret_kit:
+				EventBus.notification_pushed.emit("Auto Turret deployed · Tactical Turret Kit ×1 used instead of raw materials.", "#38bdf8")
 			AudioManager.play_sfx("build_snap")
 			EventBus.build_placed.emit(int(rec["id"]), ptype, Vector3i(world_pos))
-			_save_citadel_builds()
 			_recompute_power_grid()
+			_save_citadel_builds()
+		else:
+			build_engine.dismantle_piece(rec.id)
 	elif action == "upgrade":
 		var pid: int = _find_aimed_build_piece(world_pos)
 		if pid > 0 and build_engine.pieces.has(pid):
@@ -501,18 +525,18 @@ func _on_build_action(action: String, world_pos: Vector3, rot_deg: int) -> void:
 				vfx_pool.spawn_burst((rec["pos"] as Vector3) + Vector3(0.0, 1.0, 0.0), Color("#22d3ee"), 12, 7.0)
 				AudioManager.play_sfx("build_upgrade")
 				EventBus.build_upgraded.emit(pid, str(rec["theme"]))
-				_save_citadel_builds()
 				_recompute_power_grid()
+				_save_citadel_builds()
 	elif action == "dismantle":
 		var pid: int = _find_aimed_build_piece(world_pos)
-		if pid > 0:
+		if pid > 0 and StationEffects.can_dismantle(build_engine, pid, _station_keys):
 			var collapsed: Array[int] = build_engine.dismantle_piece(pid)
 			_remove_build_node(pid)
 			for cid: int in collapsed:
 				_remove_build_node(cid)
 			AudioManager.play_sfx("cascade_collapse" if not collapsed.is_empty() else "build_dismantle")
-			_save_citadel_builds()
 			_recompute_power_grid()
+			_save_citadel_builds()
 	elif action == "capture":
 		var pid: int = _find_aimed_build_piece(world_pos)
 		var anchor: Vector3 = build_engine.pieces[pid]["pos"] if (pid > 0 and build_engine.pieces.has(pid)) else world_pos
@@ -613,9 +637,10 @@ func _confirm_ghost_stamp() -> void:
 			_spawn_build_node(rec)
 			vfx_pool.spawn_burst((entry["pos"] as Vector3) + Vector3(0.0, 0.8, 0.0), Color("#22d3ee"), 6, 5.0)
 			placed += 1
-	build_engine.recompute_stability()
-	_save_citadel_builds()
+	for cid: int in build_engine.recompute_stability():
+		_remove_build_node(cid)
 	_recompute_power_grid()
+	_save_citadel_builds()
 	AudioManager.play_sfx("blueprint_stamp")
 	EventBus.notification_pushed.emit("Stamped %s (%d pieces)!" % [str(_ghost_bp.get("name", "Blueprint")), placed], "#4ade80")
 	_cancel_ghost_stamp(false)
@@ -813,18 +838,32 @@ func _on_contraption_ram(_world_pos: Vector3, _speed: float, _ram_mult: float) -
 
 
 func _spawn_build_node(rec: Dictionary) -> void:
-	var n: StaticBody3D = ArchitecturalKit.build_piece_node(rec)
-	build_container.add_child(n)
-	build_nodes[int(rec["id"])] = n
+	if not build_engine.pieces.has(rec.id):
+		return # place_piece may immediately collapse an unsupported piece.
+	var w = GameState.workshop
+	var key: String = w.register_piece(rec)
+	if not key.is_empty():
+		_station_keys[rec.id] = key
+	_rebuild_piece_visual(rec)
 
 
 func _rebuild_piece_visual(rec: Dictionary) -> void:
-	var pid: int = int(rec["id"])
-	_remove_build_node(pid)
-	_spawn_build_node(rec)
+	var pid := int(rec.id)
+	if build_nodes.has(pid):
+		_remove_build_node(pid)
+	var n: StaticBody3D = ArchitecturalKit.build_piece_node(rec)
+	build_container.add_child(n)
+	build_nodes[pid] = n
+	if _station_keys.has(pid):
+		var size: Vector3 = Registry.BUILD_PIECES[rec.type].size
+		StationEffects.new().setup(n, _station_keys[pid], Vector3.UP * size.y * 0.5)
 
 
 func _remove_build_node(pid: int) -> void:
+	if not build_engine.pieces.has(pid) and _station_keys.has(pid):
+		var w = GameState.workshop
+		w.remove_piece(_station_keys[pid])
+		_station_keys.erase(pid)
 	door_open_state.erase(pid)
 	if build_nodes.has(pid):
 		var n: Node = build_nodes[pid]
@@ -853,6 +892,9 @@ func _recompute_power_grid() -> void:
 	}
 	PowerKit.rebuild_conduits(conduit_container, res["links"])
 	zipline_links = PowerKit.rebuild_ziplines(zipline_container, build_engine.pieces)
+	var w = GameState.workshop
+	for pid: int in _station_keys:
+		w.sync_piece(build_engine.pieces[pid])
 	EventBus.power_grid_updated.emit(float(res["total_gen"]), float(res["total_draw"]), int(res["powered_count"]))
 
 
@@ -861,10 +903,13 @@ func _save_citadel_builds() -> void:
 	for pid: int in build_engine.pieces.keys():
 		var p: Dictionary = build_engine.pieces[pid]
 		var v: Vector3 = p["pos"]
-		GameState.citadel_builds.append({
+		var saved := {
 			"type": str(p["type"]),
 			"pos": [v.x, v.y, v.z],
 			"rot": int(p["rot"]),
 			"theme": str(p["theme"]),
-		})
+		}
+		if _station_keys.has(pid):
+			saved.workshop_id = p.workshop_id
+		GameState.citadel_builds.append(saved)
 	SaveManager.save_game()

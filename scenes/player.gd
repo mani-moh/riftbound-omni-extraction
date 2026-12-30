@@ -1001,7 +1001,7 @@ func _complete_med_channel() -> void:
 		cleared_tags.append("FRACTURE SPLINTED")
 	var buff: String = str(pick.get("buff", ""))
 	if not buff.is_empty():
-		GameState.active_buffs[buff] = float(pick.get("duration", 25.0))
+		GameState.active_buffs[buff] = maxf(float(GameState.active_buffs.get(buff, 0)), float(pick.get("duration", 25.0)))
 	AudioManager.play_sfx("potion_drink")
 	GameState.add_xp(18, "Survival")
 	EventBus.player_healed.emit(hp_add, sh_add)
@@ -1018,12 +1018,11 @@ func drink_potion(potion_key: String) -> bool:
 		EventBus.notification_pushed.emit("No carried %s available!" % potion_key, "#fb7185")
 		return false
 	var owned_key: String = str(res["key"])
-	var is_conc: bool = bool(res["concentrated"])
 	var pspec: Dictionary = res["spec"] as Dictionary
 
 	var eff: String = str(pspec["effect"])
-	var dur: float = float(pspec["duration"]) * (1.4 if is_conc else 1.0)
-	GameState.active_buffs[eff] = dur
+	var dur := BrewingEngine.duration(owned_key)
+	GameState.active_buffs[eff] = maxf(dur, float(GameState.active_buffs.get(eff, 0)))
 
 	# Apply immediate one-shot potion effects
 	match eff:
@@ -1520,7 +1519,7 @@ func _physics_process(delta: float) -> void:
 			var wid: String = GameState.get_active_weapon_id()
 			var inf: Dictionary = GameState.weapon_infusions.get(wid, {})
 			if str(inf.get("name", "")) == "Featherfall":
-				glide_mult = 0.18
+				glide_mult *= 1.0-float(Registry.INFUSIONS.Featherfall.values[clampi(int(inf.level)-1,0,2)])
 		velocity.y -= grav * glide_mult * delta
 
 	if not _inventory_open() and Input.is_action_just_pressed("jump"):

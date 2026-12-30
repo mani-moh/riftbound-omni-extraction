@@ -9,6 +9,15 @@ extends RefCounted
 ## - 8 articulated Citadel NPCs with sculpted helmets, pauldrons, belts, boots, role-specific gear, and idle animations.
 
 
+const StationEffects = preload("res://scenes/station_effects.gd")
+const STATION_MOUNTS := {
+	"workbench": Vector3(0, 2.34, -0.25), "blast_furnace": Vector3(0, 1.55, 1.0),
+	"anvil_reforger": Vector3(-0.51, 1.34, 0), "brewing_lab": Vector3(0, 1.04, 0.48),
+	"arcane_table": Vector3(0, 1.14, 0.83), "loom_tailor": Vector3(0, 2.6, 0),
+	"electronics_bench": Vector3(0, 1.32, 0.37), "campfire": Vector3(0, 1.38, 0),
+}
+
+
 static func build_citadel(parent: Node3D) -> Array[Dictionary]:
 	var interactables: Array[Dictionary] = []
 	var anim: Dictionary = {
@@ -497,6 +506,9 @@ static func _build_sculpted_station(
 	# Orient station cleanly to face toward the center medallion
 	root.rotation.y = atan2(-pos.x, -pos.z)
 	parent.add_child(root)
+	if STATION_MOUNTS.has(sid):
+		# Permanent facilities use the bare station key, not constructed machine ids.
+		StationEffects.new().setup(root, sid, STATION_MOUNTS[sid])
 
 	var accent: StandardMaterial3D = ArchitecturalKit.make_pbr_mat("crystal", col, 0.16, 0.25, col, 1.55)
 	var holo: ShaderMaterial = ArchitecturalKit.make_energy_mat(col, col.lightened(0.4), 7.0, 0.65, 0.65, 1.55, 0.0)

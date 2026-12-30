@@ -16,6 +16,7 @@ const POTION_ALIASES: Dictionary = {
 
 
 static func get_potion(potion_id: String) -> Dictionary:
+	potion_id = potion_id.trim_prefix("Concentrated ").trim_prefix("Aether-Infused ")
 	var resolved: String = str(POTION_ALIASES.get(potion_id, potion_id))
 	for p: Dictionary in Registry.POTIONS:
 		if str(p["id"]) == resolved or str(p["name"]) == resolved or str(p["id"]) == potion_id or str(p["name"]) == potion_id:
@@ -28,13 +29,13 @@ static func enqueue_potion(queue: Array, potion_id: String, catalyst: String = "
 	if p.is_empty():
 		return {}
 	var concentrated: bool = catalyst == "Quartz" or catalyst == "Aether Shard"
-	var dur_mult: float = 1.65 if catalyst == "Aether Shard" else (1.35 if catalyst == "Quartz" else 1.0)
-	var item_name: String = ("Concentrated " + str(p["name"])) if concentrated else str(p["name"])
+	var prefix := "Aether-Infused " if catalyst == "Aether Shard" else ("Concentrated " if concentrated else "")
+	var item_name: String = prefix + str(p["name"])
 	var job: Dictionary = {
 		"id": str(p["id"]),
 		"output_name": item_name,
 		"effect": str(p["effect"]),
-		"buff_duration": float(p["duration"]) * dur_mult,
+		"buff_duration": duration(item_name),
 		"brew_time": float(p["brew_time"]),
 		"progress": 0.0,
 		"concentrated": concentrated,
@@ -43,16 +44,11 @@ static func enqueue_potion(queue: Array, potion_id: String, catalyst: String = "
 	return job
 
 
-static func step_queue(queue: Array, delta: float, queue_speed_mult: float = 1.0) -> Array[Dictionary]:
-	var done: Array[Dictionary] = []
-	if queue.is_empty():
-		return done
-	var top: Dictionary = queue[0]
-	top["progress"] = float(top.get("progress", 0.0)) + delta * queue_speed_mult
-	if float(top["progress"]) >= float(top.get("brew_time", 8.0)):
-		done.append(top)
-		queue.remove_at(0)
-	return done
+static func duration(item: String) -> float:
+	var base := float(get_potion(item).get("duration",0.0))
+	if item.begins_with("Aether-Infused "): return base*1.65
+	if item.begins_with("Concentrated "): return base*1.35
+	return base
 
 
 static func tick_buffs(active_buffs: Dictionary, delta: float) -> void:

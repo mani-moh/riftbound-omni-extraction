@@ -76,12 +76,7 @@ var meals_owned: Dictionary = {"Rift Stew": 2}
 var drones_owned: Dictionary = {"mk1_quarry": 1}
 var gadgets_owned: Dictionary = {"vault_bypass_keycard": 1}
 
-# Station Queues
-var furnace_queue: Array[Dictionary] = []
-var furnace_fuel_remaining: float = 0.0
-var furnace_fuel_speed: float = 1.0
-var furnace_high_temp: bool = false
-var brewing_queue: Array[Dictionary] = []
+var workshop := Workshop.new()
 var enchanting_offers: Array[Dictionary] = []
 
 # Contracts, Trophies, Lore, Blueprints & Citadel Builds
@@ -268,12 +263,12 @@ func get_backpack_capacity() -> int:
 	return base_slots + get_armor_bag_bonus()
 
 
-func get_tactical_rig_capacity() -> int:
+func get_tactical_rig_capacity(sets: Dictionary = equipped_armor) -> int:
 	var upgraded_vest: bool = (
-		str(equipped_armor.get("Chest", "scavenger")) != "scavenger"
-		or str(equipped_armor.get("Helm", "scavenger")) != "scavenger"
+		str(sets.get("Chest", "scavenger")) != "scavenger"
+		or str(sets.get("Helm", "scavenger")) != "scavenger"
 	)
-	return 6 + (2 if upgraded_vest else 0)
+	return 6 + (2 if upgraded_vest else 0) + (2 if workshop.webbing else 0)
 
 
 func get_material_pouch_capacity() -> int:
@@ -345,7 +340,7 @@ func compartment_error(dest: String, item: String, qty: int) -> String:
 
 
 func is_potion_item(item_name: String) -> bool:
-	var base_n: String = item_name.replace("Concentrated ", "")
+	var base_n: String = item_name.trim_prefix("Concentrated ").trim_prefix("Aether-Infused ")
 	for p: Dictionary in Registry.POTIONS:
 		if str(p.get("name", "")) == base_n:
 			return true
@@ -550,6 +545,9 @@ func get_armor_repair_cost() -> int:
 	var missing: float = 0.0
 	for slot: String in ["Helm", "Chest", "Boots"]:
 		missing += maxf(0.0, 100.0 - clampf(float(armor_durability.get(slot, 100.0)), 0.0, 100.0))
+	return armor_repair_price(missing)
+
+func armor_repair_price(missing: float) -> int:
 	if missing <= 0.1:
 		return 0
 	return maxi(10, int(round(missing * 1.2)))
@@ -1036,7 +1034,7 @@ func has_materials(mats: Dictionary, action: String = "") -> bool:
 	return bool(plan_material_consumption(mats, action).get("ok", false))
 
 
-func consume_materials(mats: Dictionary, action: String = "") -> bool:
+func consume_materials(mats: Dictionary, action: String = "", notify := true) -> bool:
 	var check: Dictionary = plan_material_consumption(mats, action)
 	if not bool(check.get("ok", false)):
 		return false
@@ -1061,7 +1059,7 @@ func consume_materials(mats: Dictionary, action: String = "") -> bool:
 					stash_fir_items[item_k] = rem_have
 		elif _get_effective_phase_for_access() == RaidSession.Phase.ACTIVE:
 			_clamp_raid_fir_to_carried(item_k)
-	EventBus.inventory_changed.emit()
+	if notify: EventBus.inventory_changed.emit()
 	return true
 
 
@@ -1259,8 +1257,8 @@ func get_available_potions() -> Dictionary:
 func consume_potion(potion_key: String) -> Dictionary:
 	if potion_key.is_empty():
 		return {"ok": false}
-	var is_conc: bool = potion_key.begins_with("Concentrated ")
-	var base_name: String = potion_key.replace("Concentrated ", "")
+	var is_conc: bool = potion_key.begins_with("Concentrated ") or potion_key.begins_with("Aether-Infused ")
+	var base_name: String = potion_key.trim_prefix("Concentrated ").trim_prefix("Aether-Infused ")
 	var pspec: Dictionary = BrewingEngine.get_potion(base_name)
 	if pspec.is_empty():
 		return {"ok": false}
@@ -1558,8 +1556,8 @@ func grant_extraction_npc_yields() -> Array[String]:
 			notes.append("Mirel (Alchemist): +1 Field Medkit")
 	if is_npc_passive_active("sora"):
 		stash["Wood"] = int(stash.get("Wood", 0)) + 2
-		stash["Sulfur"] = int(stash.get("Sulfur", 0)) + 2
-		notes.append("Sora (Botanist): +2 Wood & +2 Hydroponic Herbs")
+		stash["Rift Greens"] = int(stash.get("Rift Greens", 0)) + 2
+		notes.append("Sora (Botanist): +2 Wood & +2 Rift Greens")
 	if not notes.is_empty():
 		EventBus.inventory_changed.emit()
 	return notes
@@ -1616,6 +1614,7 @@ func record_contract_event(event_type: String, amount: int = 1) -> Dictionary:
 
 
 func reset_raid_transient_state() -> void:
+	workshop.clear_field()
 	# Resets ONLY per-run transient buffs, counters, ammo reserve, weather & vehicle bonuses.
 	# NEVER clears prepared/carried field compartments (tactical_rig, raid_bag, safe_pocket, material_pouch)
 	# and NEVER converts Ammo Crates implicitly!
@@ -1799,15 +1798,9 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 	var fir_budget: Dictionary = raid_fir_items.duplicate(true)
 
 	# Collect uncollected field-only station outputs/jobs for disclosure
-	var uncollected_field: Array[String] = []
-	for fr: Dictionary in session.field_furnace_ready:
-		uncollected_field.append("%s x%d (Field Furnace Ready)" % [str(fr.get("name", "")), int(fr.get("qty", 1))])
-	for fq: Dictionary in session.field_furnace_queue:
-		uncollected_field.append("%s (Unfinished Field Smelt)" % str(fq.get("name", "")))
-	for br: Dictionary in session.field_brewing_ready:
-		uncollected_field.append("%s x%d (Field Brew Ready)" % [str(br.get("name", "")), int(br.get("qty", 1))])
-	for bq: Dictionary in session.field_brewing_queue:
-		uncollected_field.append("%s (Unfinished Field Brew)" % str(bq.get("output_name", "")))
+	var uncollected_field: Array[String] = workshop.lost.duplicate()
+	for machine in workshop.field.values():
+		uncollected_field.append_array(workshop.describe(machine,"Left behind"))
 
 	var armor_stats: Dictionary = ArmorEngine.compute_armor_stats(equipped_armor)
 	var trophy_perks: Dictionary = compute_trophy_perks()
@@ -2156,11 +2149,7 @@ func reset_to_fresh_defaults() -> void:
 	meals_owned = {"Rift Stew": 2}
 	drones_owned = {"mk1_quarry": 1}
 	gadgets_owned = {"vault_bypass_keycard": 1}
-	furnace_queue = []
-	furnace_fuel_remaining = 0.0
-	furnace_fuel_speed = 1.0
-	furnace_high_temp = false
-	brewing_queue = []
+	workshop = Workshop.new()
 	enchanting_offers = []
 	contract_progress = {}
 	completed_contracts = []
@@ -2249,11 +2238,8 @@ func serialize() -> Dictionary:
 		"meals_owned": meals_owned.duplicate(true),
 		"drones_owned": drones_owned.duplicate(true),
 		"gadgets_owned": gadgets_owned.duplicate(true),
-		"furnace_queue": furnace_queue.duplicate(true),
-		"furnace_fuel_remaining": furnace_fuel_remaining,
-		"furnace_fuel_speed": furnace_fuel_speed,
-		"furnace_high_temp": furnace_high_temp,
-		"brewing_queue": brewing_queue.duplicate(true),
+		"workshop": workshop.serialize(),
+		"enchanting_offers": enchanting_offers.duplicate(true),
 		"contract_progress": contract_progress.duplicate(true),
 		"completed_contracts": completed_contracts.duplicate(),
 		"earned_trophies": earned_trophies.duplicate(),
@@ -2374,28 +2360,11 @@ func hydrate(data: Dictionary) -> void:
 	if data.has("gadgets_owned") and data.get("gadgets_owned") is Dictionary:
 		gadgets_owned = data["gadgets_owned"].duplicate(true)
 
-	# Restore validated station queues & furnace fuel state
-	if data.get("furnace_queue") is Array:
-		furnace_queue.clear()
-		for fj: Variant in data["furnace_queue"]:
-			if fj is Dictionary:
-				var fjd: Dictionary = fj as Dictionary
-				furnace_queue.append({
-					"name": str(fjd.get("name", "")),
-					"duration": maxf(1.0, float(fjd.get("duration", 10.0))),
-					"progress": maxf(0.0, float(fjd.get("progress", 0.0))),
-					"high_temp": bool(fjd.get("high_temp", false)),
-				})
-	furnace_fuel_remaining = maxf(0.0, float(data.get("furnace_fuel_remaining", 0.0)))
-	furnace_fuel_speed = clampf(float(data.get("furnace_fuel_speed", 1.0)), 0.5, 4.0)
-	furnace_high_temp = bool(data.get("furnace_high_temp", false))
-
-	if data.get("brewing_queue") is Array:
-		brewing_queue.clear()
-		for bj: Variant in data["brewing_queue"]:
-			if bj is Dictionary:
-				var bjd: Dictionary = bj as Dictionary
-				brewing_queue.append(bjd.duplicate(true))
+	if data.get("enchanting_offers") is Array:
+		for offer in data.enchanting_offers:
+			if offer is Dictionary and Registry.INFUSIONS.has(offer.get("name")):
+				var lv := clampi(int(offer.get("level",1)),1,3)
+				enchanting_offers.append({"name":offer.name,"level":lv,"essence_cost":35*lv,"desc":Registry.INFUSIONS[offer.name].desc})
 
 	selected_biome = str(data.get("selected_biome", "shattered_metropolis"))
 	selected_difficulty = str(data.get("selected_difficulty", "Standard"))
@@ -2455,6 +2424,7 @@ func hydrate(data: Dictionary) -> void:
 				settings[sk] = data["settings"][sk]
 
 	kit.restore(data.get("equipment_kit", {}) if data.get("equipment_kit") is Dictionary else {})
+	workshop.restore(data)
 	repair_loadout_invariants()
 	EventBus.settings_changed.emit()
 	EventBus.inventory_changed.emit()

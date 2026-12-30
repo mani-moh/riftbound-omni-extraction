@@ -397,14 +397,14 @@ const SHAPED_RECIPES_2X2: Array[Dictionary] = [
 	{"id": "flare_beacon", "name": "Flare Beacon", "grid": 2, "pattern": ["Sulfur", "Coal", "Copper", ""], "output": "Flare Beacon", "qty": 1, "rarity": "Uncommon", "value": 95},
 	{"id": "light_pylon_kit", "name": "Light Pylon Kit", "grid": 2, "pattern": ["Quartz", "Copper", "Iron", ""], "output": "Light Pylon Kit", "qty": 1, "rarity": "Uncommon", "value": 105},
 	{"id": "bandage_roll", "name": "Bandage Roll", "grid": 2, "pattern": ["Wood", "Wood", "", ""], "output": "Bandage Roll", "qty": 2, "rarity": "Common", "value": 40},
-	{"id": "scrap_ammo_pack", "name": "Scrap Ammo Pack", "grid": 2, "pattern": ["Iron", "Sulfur", "", ""], "output": "Scrap Ammo Pack", "qty": 2, "rarity": "Common", "value": 75},
+	{"id": "scrap_ammo_pack", "name": "Scrap Ammo Pack", "grid": 2, "pattern": ["Iron", "Sulfur", "Iron", "Sulfur"], "output": "Scrap Ammo Pack", "qty": 1, "rarity": "Common", "value": 75},
 	{"id": "quick_lockpick", "name": "Quick Lockpick Pin", "grid": 2, "pattern": ["Iron", "Copper", "", ""], "output": "Quick Lockpick Pin", "qty": 1, "rarity": "Uncommon", "value": 90},
 ]
 
 const SHAPED_RECIPES_3X3: Array[Dictionary] = [
 	{"id": "steel_alloy_plate", "name": "Steel Alloy Plate", "grid": 3, "pattern": ["Iron", "Coal", "Iron", "", "Iron", "", "", "", ""], "output": "Steel Alloy Plate", "qty": 1, "rarity": "Rare", "value": 210},
 	{"id": "titanium_chassis", "name": "Titanium Chassis", "grid": 3, "pattern": ["Titanium", "Iron", "Titanium", "Iron", "", "Iron", "Titanium", "Iron", "Titanium"], "output": "Titanium Chassis", "qty": 1, "rarity": "Epic", "value": 480},
-	{"id": "optical_scope_core", "name": "Optical Scope Core", "grid": 3, "pattern": ["", "Quartz", "", "Silicon", "Gold", "Silicon", "", "Quartz", ""], "output": "Optical Scope Core", "qty": 1, "rarity": "Rare", "value": 340},
+	{"id": "optical_scope_core", "name": "Optical Scope Core", "grid": 3, "pattern": ["", "Quartz", "", "Silicon Wafer", "Conductive Gold Wire", "", "", "Quartz", ""], "output": "Optical Scope Core", "qty": 1, "rarity": "Rare", "value": 340},
 	{"id": "plasma_capacitor", "name": "Plasma Capacitor", "grid": 3, "pattern": ["Copper", "Silicon", "Copper", "Cobalt", "Gold", "Cobalt", "Copper", "Silicon", "Copper"], "output": "Plasma Capacitor", "qty": 1, "rarity": "Epic", "value": 520},
 	{"id": "heavy_shield_battery", "name": "Heavy Shield Battery", "grid": 3, "pattern": ["Silicon", "Cobalt", "Silicon", "Copper", "Quartz", "Copper", "Silicon", "Cobalt", "Silicon"], "output": "Heavy Shield Battery", "qty": 1, "rarity": "Epic", "value": 440},
 	{"id": "tactical_turret_kit", "name": "Tactical Turret Kit", "grid": 3, "pattern": ["Iron", "Silicon", "Iron", "Copper", "Titanium", "Copper", "Iron", "Iron", "Iron"], "output": "Tactical Turret Kit", "qty": 1, "rarity": "Epic", "value": 490},
@@ -415,10 +415,10 @@ const SHAPED_RECIPES_3X3: Array[Dictionary] = [
 ]
 
 const STATION_WEAPON_RECIPES: Array[Dictionary] = [
-	{"weapon_id": "sg_breach", "station": "workbench", "mats": {"Iron": 6, "Sulfur": 4, "Copper": 4}, "cost": 200},
-	{"weapon_id": "dmr_glacier", "station": "anvil_reforger", "mats": {"Titanium": 4, "Quartz": 4, "Cobalt": 3}, "cost": 350},
-	{"weapon_id": "sniper_void", "station": "anvil_reforger", "mats": {"Obsidian": 4, "Mithril": 3, "Silicon": 4}, "cost": 600},
-	{"weapon_id": "energy_rift", "station": "arcane_table", "mats": {"Aether Shard": 4, "Rift Core": 2, "Mithril": 4}, "cost": 900},
+	{"weapon_id": "sg_breach", "station": "workbench", "mats": {"Forged Iron Bar": 2, "Sulfur": 2, "Copper Ingot": 1}, "cost": 200},
+	{"weapon_id": "dmr_glacier", "station": "anvil_reforger", "mats": {"Cobalt-Titanium Plate": 1, "Optical Scope Core": 1}, "cost": 350},
+	{"weapon_id": "sniper_void", "station": "anvil_reforger", "mats": {"Void Stabilizer": 1, "Mithril-Aether Bar": 1, "Silicon Wafer": 1}, "cost": 600},
+	{"weapon_id": "energy_rift", "station": "arcane_table", "mats": {"Plasma Capacitor": 1, "Stabilized Rift Ingot": 1, "Mythic Relic Case": 1}, "cost": 900},
 ]
 
 const FURNACE_FUELS: Dictionary = {
@@ -437,17 +437,17 @@ const SMELT_RECIPES: Array[Dictionary] = [
 	{"id": "silicon_wafer", "name": "Silicon Wafer", "inputs": {"Silicon": 2, "Quartz": 1}, "time": 10.0, "high_temp": false, "value": 250, "rarity": "Rare"},
 	{"id": "volcanic_obsidian_glass", "name": "Volcanic Obsidian Glass", "inputs": {"Obsidian": 2}, "time": 11.0, "high_temp": false, "value": 300, "rarity": "Epic"},
 	{"id": "cobalt_titanium_plate", "name": "Cobalt-Titanium Plate", "inputs": {"Cobalt": 2, "Titanium": 2}, "time": 13.0, "high_temp": false, "value": 420, "rarity": "Epic"},
-	{"id": "enriched_uranium_rod", "name": "Enriched Uranium Rod", "inputs": {"Uranium": 2, "Lead": 0, "Iron": 2}, "time": 16.0, "high_temp": true, "value": 540, "rarity": "Legendary"},
+	{"id": "enriched_uranium_rod", "name": "Enriched Uranium Rod", "inputs": {"Uranium": 2, "Iron": 2}, "time": 24.0, "high_temp": true, "value": 540, "rarity": "Legendary"},
 	{"id": "mithril_aether_bar", "name": "Mithril-Aether Bar", "inputs": {"Mithril": 2, "Aether Shard": 1}, "time": 18.0, "high_temp": true, "value": 720, "rarity": "Legendary"},
 	{"id": "stabilized_rift_ingot", "name": "Stabilized Rift Ingot", "inputs": {"Rift Core": 1, "Mithril": 2, "Aether Shard": 1}, "time": 22.0, "high_temp": true, "value": 1150, "rarity": "Rift-Mythic"},
 ]
 
 const TEMPER_TIERS: Array[Dictionary] = [
-	{"from": 0, "to": 1, "cost": 180, "primary": {"Tempered Steel Alloy": 1}, "fallback": {"Iron": 4, "Coal": 2}},
-	{"from": 1, "to": 2, "cost": 340, "primary": {"Conductive Gold Wire": 2}, "fallback": {"Gold": 2, "Copper": 4}},
-	{"from": 2, "to": 3, "cost": 620, "primary": {"Cobalt-Titanium Plate": 2}, "fallback": {"Cobalt": 3, "Titanium": 3}},
-	{"from": 3, "to": 4, "cost": 1050, "primary": {"Mithril-Aether Bar": 2}, "fallback": {"Mithril": 3, "Aether Shard": 2}},
-	{"from": 4, "to": 5, "cost": 1680, "primary": {"Stabilized Rift Ingot": 1, "Mithril-Aether Bar": 1}, "fallback": {"Rift Core": 1, "Mithril": 4, "Aether Shard": 2}},
+	{"from": 0, "to": 1, "cost": 180, "primary": {"Tempered Steel Alloy": 1}},
+	{"from": 1, "to": 2, "cost": 340, "primary": {"Conductive Gold Wire": 2}},
+	{"from": 2, "to": 3, "cost": 620, "primary": {"Cobalt-Titanium Plate": 2}},
+	{"from": 3, "to": 4, "cost": 1050, "primary": {"Mithril-Aether Bar": 2}},
+	{"from": 4, "to": 5, "cost": 1680, "primary": {"Stabilized Rift Ingot": 1, "Mithril-Aether Bar": 1}},
 ]
 
 const POTIONS: Array[Dictionary] = [
@@ -469,7 +469,7 @@ const INFUSIONS: Dictionary = {
 	"Auto-Smelt": {"values": [1, 2, 3], "desc": "+1 / +2 / +3 bonus smelted yield on harvest"},
 	"Featherfall": {"values": [0.20, 0.35, 0.50], "desc": "20% / 35% / 50% glide buoyancy & soft landing"},
 	"Swiftness": {"values": [0.06, 0.12, 0.18], "desc": "+6% / +12% / +18% move speed while held"},
-	"Magnet": {"values": [3.0, 6.0, 10.0], "desc": "+3m / +6m / +10m loot vacuum radius"},
+	"Magnet": {"values": [3.0, 6.0, 10.0], "desc": "Hold this weapon to extend the Loot Magnet ability by 3 / 6 / 10 m."},
 	"Unbreaking": {"values": [0.60, 0.75, 0.88], "desc": "-60% / -75% / -88% durability wear"},
 	"Overcharge": {"values": [0.10, 0.18, 0.28], "desc": "+10% / +18% / +28% crit & elemental reaction DMG"},
 	"Soulbound": {"values": [0.05, 0.10, 0.15], "desc": "Protected on death + 5% / 10% / 15% XP"},
@@ -508,13 +508,14 @@ const ARMOR_SETS: Dictionary = {
 	},
 }
 
+const PROVISIONS := ["Rift Greens", "Sun Cap", "River Fillet", "Wild Meat", "Lotus Leaf", "Spring Water", "Aether Berry"]
 const MEALS: Array[Dictionary] = [
-	{"id": "rift_stew", "name": "Rift Stew", "hp": 55.0, "shield": 55.0, "buff": "shield_regen", "duration": 30.0, "mats": {"Wood": 2, "Iron": 1}, "desc": "+55 HP/SHD, Shield 30s"},
-	{"id": "frost_guard_broth", "name": "Frost-Guard Broth", "hp": 20.0, "shield": 70.0, "buff": "thermal_resist", "duration": 35.0, "mats": {"Coal": 2, "Quartz": 1}, "desc": "+70 SHD, Thermal 35s"},
-	{"id": "overdrive_espresso", "name": "Overdrive Espresso", "hp": 30.0, "shield": 0.0, "buff": "speed_boost", "duration": 30.0, "mats": {"Copper": 1, "Sulfur": 2}, "desc": "+30 HP, +35% Speed 30s"},
-	{"id": "stealth_lotus_tea", "name": "Stealth Lotus Tea", "hp": 45.0, "shield": 20.0, "buff": "stealth", "duration": 25.0, "mats": {"Wood": 2, "Quartz": 1}, "desc": "+45 HP, Stealth 25s"},
-	{"id": "magma_chili", "name": "Magma Chili", "hp": 40.0, "shield": 0.0, "buff": "dmg_boost", "duration": 30.0, "mats": {"Sulfur": 2, "Coal": 2}, "desc": "+40 HP, +40% DMG 30s"},
-	{"id": "mythic_chrono_feast", "name": "Mythic Chrono Feast", "hp": 999.0, "shield": 999.0, "buff": "low_grav", "duration": 45.0, "mats": {"Gold": 1, "Mithril": 1, "Quartz": 2}, "desc": "Full HP/SHD, Low-Grav 45s"},
+	{"id":"rift_stew","name":"Rift Stew","hp":55.0,"shield":55.0,"buff":"shield_regen","duration":65.0,"mats":{"Rift Greens":1,"Sun Cap":1,"Wood":1},"desc":"+55 health and shield • shield recovery 65s"},
+	{"id":"frost_guard_broth","name":"Frost-Guard Broth","hp":20.0,"shield":70.0,"buff":"thermal_resist","duration":95.0,"mats":{"River Fillet":1,"Spring Water":1,"Wood":1},"desc":"+20 health, +70 shield • thermal resistance 95s"},
+	{"id":"overdrive_espresso","name":"Overdrive Espresso","hp":30.0,"shield":0.0,"buff":"speed_boost","duration":60.0,"mats":{"Sun Cap":1,"Spring Water":1,"Wood":1},"desc":"+30 health • speed boost 60s"},
+	{"id":"stealth_lotus_tea","name":"Stealth Lotus Tea","hp":45.0,"shield":20.0,"buff":"stealth","duration":65.0,"mats":{"Lotus Leaf":1,"Spring Water":1,"Wood":1},"desc":"+45 health, +20 shield • stealth 65s"},
+	{"id":"magma_chili","name":"Magma Chili","hp":40.0,"shield":0.0,"buff":"dmg_boost","duration":55.0,"mats":{"Wild Meat":1,"Rift Greens":1,"Coal":1},"desc":"+40 health • damage boost 55s"},
+	{"id":"mythic_chrono_feast","name":"Mythic Chrono Feast","hp":999.0,"shield":999.0,"buff":"low_grav","duration":100.0,"mats":{"Wild Meat":1,"River Fillet":1,"Aether Berry":2,"Coal":1},"desc":"Full health and shield • low gravity 100s"},
 ]
 
 const COLLECTOR_DRONES: Dictionary = {
@@ -591,9 +592,9 @@ const BUILD_PIECES: Dictionary = {
 	"solar_panel": {"name": "Solar Panel", "cat": "Station", "hp": 180.0, "size": Vector3(2.8, 1.6, 2.0), "mats": {"Silicon": 2, "Copper": 2}, "power_gen": 30.0, "deck_mountable": true},
 	"rift_generator": {"name": "Rift Generator", "cat": "Station", "hp": 320.0, "size": Vector3(2.4, 2.6, 2.4), "mats": {"Cobalt": 2, "Titanium": 2, "Quartz": 2}, "power_gen": 85.0},
 	"loot_crate_storage": {"name": "Storage Locker", "cat": "Station", "hp": 240.0, "size": Vector3(1.8, 1.4, 1.2), "mats": {"Iron": 3, "Wood": 2}, "station": "inventory", "deck_mountable": true},
-	"blast_furnace": {"name": "Blast Furnace", "cat": "Station", "hp": 280.0, "size": Vector3(2.2, 2.2, 2.0), "mats": {"Stone": 5, "Iron": 3}, "station": "blast_furnace"},
+	"blast_furnace": {"name": "Blast Furnace", "cat": "Station", "hp": 280.0, "size": Vector3(2.2, 2.2, 2.0), "mats": {"Stone": 5, "Iron": 3}, "station": "blast_furnace", "power_draw": 12.0},
 	"anvil_reforger": {"name": "Anvil Reforger", "cat": "Station", "hp": 300.0, "size": Vector3(1.8, 1.2, 1.2), "mats": {"Iron": 5}, "station": "anvil_reforger"},
-	"brewing_lab": {"name": "Brewing Lab", "cat": "Station", "hp": 180.0, "size": Vector3(2.0, 1.6, 1.2), "mats": {"Quartz": 3, "Copper": 2}, "station": "brewing_lab"},
+	"brewing_lab": {"name": "Brewing Lab", "cat": "Station", "hp": 180.0, "size": Vector3(2.0, 1.6, 1.2), "mats": {"Quartz": 3, "Copper": 2}, "station": "brewing_lab", "power_draw": 8.0},
 	"arcane_table": {"name": "Arcane Infusion Table", "cat": "Station", "hp": 240.0, "size": Vector3(2.0, 1.3, 1.6), "mats": {"Obsidian": 2, "Quartz": 3}, "station": "arcane_table"},
 	"loom_tailor": {"name": "Loom & Rig Tailor", "cat": "Station", "hp": 200.0, "size": Vector3(2.2, 1.8, 1.2), "mats": {"Wood": 4, "Iron": 2}, "station": "loom_tailor"},
 	"electronics_bench": {"name": "Electronics Bench", "cat": "Station", "hp": 210.0, "size": Vector3(2.2, 1.4, 1.2), "mats": {"Copper": 3, "Silicon": 2}, "station": "electronics_bench"},

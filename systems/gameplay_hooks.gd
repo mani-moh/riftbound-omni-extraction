@@ -7,6 +7,9 @@ extends RefCounted
 
 static var _providers: Dictionary = {} # provider_id: String -> Callable
 
+static func workshop_yield() -> float:
+	return compute_effective_stats({"action":"smelt"}).smelt_bonus
+
 
 static func register_modifier_provider(provider_id: String, callback: Callable) -> void:
 	if provider_id.is_empty() or not callback.is_valid():
@@ -59,6 +62,7 @@ static func compute_effective_stats(context: Dictionary = {}) -> Dictionary:
 
 	# 2. Skill track bonuses
 	var sb: Dictionary = GameState.compute_skill_bonuses()
+	stats["smelt_bonus"] = sb.bonus_yield_chance
 	var surv_lv: float = float(sb.get("survival_level", 0))
 	var expl_lv: float = float(sb.get("exploration_level", 0))
 	stats["damage_mult"] = float(stats["damage_mult"]) * float(sb.get("weapon_dmg_mult", 1.0))
@@ -155,6 +159,7 @@ static func compute_effective_stats(context: Dictionary = {}) -> Dictionary:
 						stats[skey] = float(rdict[sk])
 
 	# 10. Clamp to safe gameplay bounds
+	stats["smelt_bonus"] = clampf(float(stats["smelt_bonus"]),0.0,0.95)
 	stats["damage_mult"] = clampf(float(stats["damage_mult"]), 0.10, 6.0)
 	stats["crit_bonus"] = clampf(float(stats["crit_bonus"]), 0.0, 0.95)
 	stats["move_speed_mult"] = clampf(float(stats["move_speed_mult"]), 0.25, 3.5)
