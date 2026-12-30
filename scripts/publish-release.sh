@@ -49,5 +49,9 @@ gh release upload "$tag" --clobber "${assets[@]}"
 gh release view "$tag" --json assets --jq '.assets[] | [.name, .size] | @tsv' | sort > uploaded.tsv
 for file in "${assets[@]}"; do printf '%s\t%s\n' "$file" "$(stat -c%s "$file")"; done | sort > expected.tsv
 diff -u expected.tsv uploaded.tsv
+gh api "repos/$repo/releases/$(gh release view "$tag" --json databaseId --jq .databaseId)" \
+  --jq '.assets[] | select(.state == "uploaded") | "\(.digest | ltrimstr("sha256:"))  \(.name)"' > uploaded-checksums.txt
+test "$(wc -l < uploaded-checksums.txt)" -eq "${#assets[@]}"
+sha256sum --check uploaded-checksums.txt
 current_main
 gh release edit "$tag" --target "$sha" --draft=false --latest
