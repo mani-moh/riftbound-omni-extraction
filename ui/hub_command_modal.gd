@@ -853,11 +853,18 @@ func _purchase(q: Dictionary, source: Button) -> void:
 	_trade_feedback(result.error,result.get("message",""))
 
 
+func _size_trade_button(btn: Button) -> void:
+	var scale_y := get_viewport().get_final_transform().get_scale().y
+	btn.custom_minimum_size.y = ceilf(44.0/scale_y)
+	btn.add_theme_font_size_override("font_size",clampi(ceili(12.0/scale_y),14,44))
+	btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+
 func _offer(parent: Control, id: String, title: String) -> void:
 	var q := CitadelMarket.quote(id)
 	var btn := Button.new()
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size.y = maxf(64,ceilf(44.0/get_viewport().get_final_transform().get_scale().y))
 	var payment := "%d cr" % q.cost if q.bill.is_empty() else UiTheme.format_mats(q.bill)
 	btn.text = title + " • " + payment
 	if id != "crate": btn.text += "\nReceive %d × %s" % [q.qty,q.mat]
@@ -865,8 +872,7 @@ func _offer(parent: Control, id: String, title: String) -> void:
 	if q.error != "": btn.text += "\n" + q.error
 	btn.disabled = q.error != ""
 	UiTheme.style_button_accent(btn,UiTheme.ACCENT_TEAL if not q.bill.is_empty() else UiTheme.BORDER_CYAN,false)
-	btn.add_theme_font_size_override("font_size",clampi(ceili(12.0/get_viewport().get_final_transform().get_scale().y),14,44))
-	btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_size_trade_button(btn)
 	btn.pressed.connect(_purchase.bind(q,btn))
 	parent.add_child(btn)
 
@@ -943,7 +949,8 @@ func _build_market_tab() -> void:
 	fac_lbl.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
 	ex_v.add_child(fac_lbl)
 
-	var fac_flow: HFlowContainer = HFlowContainer.new()
+	var fac_flow := GridContainer.new()
+	fac_flow.columns = 2 if size.y > size.x else 5
 	fac_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fac_flow.add_theme_constant_override("h_separation", 6)
 	fac_flow.add_theme_constant_override("v_separation", 6)
@@ -957,6 +964,7 @@ func _build_market_tab() -> void:
 		fbtn.text = "%s\n%s (%d Rep)" % [str(fac["name"]).to_upper(), rank_s, rep_now]
 		UiTheme.style_button_accent(fbtn, Color.html(str(fac["color"])), is_fsel)
 		var fac_key: String = fid
+		_size_trade_button(fbtn)
 		fbtn.pressed.connect(func() -> void:
 			if not GameState.session.can_edit_home():
 				return
@@ -966,7 +974,8 @@ func _build_market_tab() -> void:
 		fac_flow.add_child(fbtn)
 
 	# Sell All & Donate to Faction action buttons
-	var ex_btns: HFlowContainer = HFlowContainer.new()
+	var ex_btns := GridContainer.new()
+	ex_btns.columns = 1 if size.y > size.x else 2
 	ex_btns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ex_btns.add_theme_constant_override("h_separation", 8)
 	ex_btns.add_theme_constant_override("v_separation", 6)
@@ -976,6 +985,7 @@ func _build_market_tab() -> void:
 	sell_btn.text = "SELL ALL CONTRABAND + INTEL (+%d cr%s)" % [total_sell_cr, (" incl. +%d FiR" % total_fir_cr) if total_fir_cr > 0 else ""]
 	sell_btn.disabled = stash_contra.is_empty()
 	UiTheme.style_button_accent(sell_btn, UiTheme.ACCENT_GREEN, not stash_contra.is_empty())
+	_size_trade_button(sell_btn)
 	sell_btn.pressed.connect(func() -> void:
 		if not GameState.session.can_edit_home():
 			return
@@ -996,6 +1006,7 @@ func _build_market_tab() -> void:
 	don_btn.text = "DONATE TO %s (+%d REP)" % [sel_fac_name.to_upper(), total_rep_val]
 	don_btn.disabled = stash_contra.is_empty()
 	UiTheme.style_button_accent(don_btn, UiTheme.ACCENT_PURPLE, not stash_contra.is_empty())
+	_size_trade_button(don_btn)
 	don_btn.pressed.connect(func() -> void:
 		if not GameState.session.can_edit_home():
 			return
