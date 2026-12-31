@@ -193,13 +193,15 @@ func _physics_process(delta: float) -> void:
 		_animate_parts(delta, 0.0, false, false)
 		return
 
-	var throttle: float = Input.get_axis("move_back", "move_forward")
-	var steer: float = Input.get_axis("move_left", "move_right")
-	var boost: bool = Input.is_action_pressed("sprint")
+	var main := get_tree().current_scene
+	var blocked: bool = main != null and main.has_method("gameplay_blocked") and main.gameplay_blocked()
+	var throttle: float = 0.0 if blocked else Input.get_axis("move_back", "move_forward")
+	var steer: float = 0.0 if blocked else Input.get_axis("move_left", "move_right")
+	var boost: bool = not blocked and Input.is_action_pressed("sprint")
 	var climb: float = 0.0
-	if Input.is_action_pressed("jump"):
+	if not blocked and Input.is_action_pressed("jump"):
 		climb = 1.0
-	elif Input.is_action_pressed("crouch"):
+	elif not blocked and Input.is_action_pressed("crouch"):
 		climb = -1.0
 
 	ContraptionEngine.step_kinematics(state, specs, throttle, steer, boost, climb, delta)
@@ -221,7 +223,7 @@ func _physics_process(delta: float) -> void:
 		_thruster_sfx_cd = 0.24
 		AudioManager.play_sfx("contraption_thruster")
 
-	var can_combat: bool = Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED or DisplayServer.is_touchscreen_available()
+	var can_combat := not blocked and (Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED or DisplayServer.is_touchscreen_available())
 	var drilling: bool = can_combat and Input.is_action_pressed("ads") and int(specs.get("drill_count", 0)) > 0
 
 	_cannon_cd = maxf(0.0, _cannon_cd - delta)

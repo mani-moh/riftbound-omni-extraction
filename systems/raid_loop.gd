@@ -3,6 +3,17 @@ extends RefCounted
 ## Extraction raid state machine: storm collapse, raid heat, 3 extraction beacon types,
 ## grading (S/A/B/C/D), multiplier aggregation, and payout settlement.
 
+const ROUTES := ["Perimeter", "Powered", "Skiff", "Loud", "Rift"]
+const TERMS := {
+	"Perimeter":"Free • quiet", "Powered":"20 W or alarm breaker",
+	"Skiff":"150 cr or 1 token • no refund", "Loud":"Loud • frequent waves",
+	"Rift":"Vault or boss • frequent waves"
+}
+
+static func hold_duration(route: String, speed: float) -> float:
+	var scale_hold := float(GameState.get_active_rule_setting("extract_hold",12.0))/12.0
+	return maxf(4.0,Registry.EXTRACTION_TYPES[route].hold*scale_hold/maxf(0.5,speed))
+
 var elapsed: float = 0.0
 var storm_duration: float = 280.0
 var storm_radius: float = 760.0

@@ -293,6 +293,8 @@ func close_active_modal() -> void:
 	if is_instance_valid(active_modal):
 		var mname: String = active_modal.name
 		active_modal.visible = false
+		if is_instance_valid(current_world) and is_instance_valid(current_world.player):
+			current_world.player._placement_input_held = Input.is_action_pressed("fire") or Input.is_action_pressed("ads")
 		active_modal = null
 		EventBus.modal_closed.emit(mname)
 		while not _modal_history.is_empty():
@@ -340,6 +342,10 @@ func close_all_modals(clear_history: bool = true) -> void:
 		loot_container_modal.visible = false
 
 
+func gameplay_blocked() -> bool:
+	return active_modal != null or loot_container_modal.visible or diagnostics_overlay.visible or hud._hack_active or post_raid_modal.visible
+
+
 func _process(delta: float) -> void:
 	GameState.workshop.tick(delta)
 
@@ -356,6 +362,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		return
 
+	if diagnostics_overlay.visible:
+		if event.is_action_pressed("ui_cancel"): diagnostics_overlay.visible = false
+		return
 	if event.is_action_pressed("previous_tab") and is_instance_valid(active_modal) and active_modal.has_method("previous_tab"):
 		active_modal.call("previous_tab")
 		get_viewport().set_input_as_handled()

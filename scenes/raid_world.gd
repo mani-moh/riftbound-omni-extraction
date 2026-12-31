@@ -192,6 +192,9 @@ func _ready() -> void:
 	_spawn_initial_enemies()
 	_spawn_sector_boss()
 	construction.setup(self,true)
+	if not _is_direct_preview and GameState.session.planned_route in ROUTES:
+		track_target(GameState.session.planned_route)
+		GameState.session.planned_route = ""
 
 	EventBus.enemy_killed.connect(_on_enemy_killed)
 	EventBus.boss_defeated.connect(_on_boss_defeated)
@@ -1753,7 +1756,7 @@ func is_powered_extract_ready(extract_entry: Dictionary) -> bool:
 	return construction.can_extract(extract_entry)
 
 
-const ROUTES := ["Perimeter", "Powered", "Skiff", "Loud", "Rift"]
+const ROUTES := RaidLoop.ROUTES
 const TOKEN := "Extraction Beacon Token"
 var waypoint_id := ""
 var waypoint := {}
@@ -1783,8 +1786,7 @@ func route_preview(route: String, verify := false) -> Dictionary:
 	var pos: Vector3 = site.pos
 	var spec: Dictionary = Registry.EXTRACTION_TYPES[route]
 	var stats := GameplayHooks.compute_effective_stats({"actor":"player","action":"extract"})
-	var scale_hold := float(GameState.get_active_rule_setting("extract_hold",12.0))/12.0
-	var hold := maxf(4.0,spec.hold*scale_hold/maxf(0.5,stats.extract_speed_mult))
+	var hold := RaidLoop.hold_duration(route,stats.extract_speed_mult)
 	var status := "READY"
 	var detail := "Free • quiet"
 	var active := raid_loop.extracting and raid_loop.extract_type == route

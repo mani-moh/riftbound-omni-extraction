@@ -332,7 +332,7 @@ func _build_deploy_tab() -> void:
 	det_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	det_lbl.add_theme_font_size_override("font_size", 11)
 	det_lbl.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-	det_lbl.text = "Mutators: %s  |  Weight: %.1f/%.1f kg (%s)\nPacked Supplies: %s\nGear At Risk: Weapons [%s] · Armor [%s]\nInsurance: %s\nProtected Always: %s & Safe Pocket (%d slots)\nExtraction Payout: Success fee = round((80 + 15×min(kills,10) + 100 boss) × route_factor); extracted goods keep reference value until sold." % [
+	det_lbl.text = "Mutators: %s  |  Weight: %.1f/%.1f kg (%s)\nPacked Supplies: %s\nGear At Risk: Weapons [%s] · Armor [%s]\nInsurance: %s\nProtected Always: %s & Safe Pocket (%d slots)\nExtraction Payout: Success fee = round((80 + 15×min(kills,10) + 100 boss) × route × mode); extracted goods keep reference value until sold." % [
 		mut_s, float(cw["weight_kg"]), float(cw["max_kg"]), str(cw["state"]),
 		packed_summary,
 		", ".join(rw_names) if not rw_names.is_empty() else "None",
@@ -342,6 +342,26 @@ func _build_deploy_tab() -> void:
 		GameState.get_safe_pocket_capacity(),
 	]
 	bv.add_child(det_lbl)
+	var plan := HFlowContainer.new()
+	bv.add_child(plan)
+	var speed: float = GameplayHooks.compute_effective_stats({"actor":"player","action":"extract"}).extract_speed_mult
+	var heading := Label.new()
+	heading.text = "PLAN EXIT  /  tracking only"
+	bv.add_child(heading)
+	bv.move_child(heading,plan.get_index())
+	for route: String in RaidLoop.ROUTES:
+		var option := Button.new()
+		option.name = "Plan"+route
+		var selected := GameState.session.planned_route == route
+		var spec: Dictionary = Registry.EXTRACTION_TYPES[route]
+		option.text = "%s%s • %.2fs • %.2fx\n%s" % ["> " if selected else "",route,RaidLoop.hold_duration(route,speed),1.0+spec.bonus,RaidLoop.TERMS[route]]
+		option.add_theme_font_size_override("font_size",12)
+		UiTheme.style_button_accent(option,UiTheme.ACCENT_AMBER if selected else UiTheme.BORDER_CYAN,selected)
+		option.pressed.connect(func():
+			GameState.session.planned_route = "" if selected else route
+			refresh_ui()
+		)
+		plan.add_child(option)
 	var reserves: Array[String] = []
 	for uid: String in GameState.hotbar_weapons:
 		if uid == "": continue

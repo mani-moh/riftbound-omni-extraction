@@ -54,6 +54,7 @@ var _committed_summary: Dictionary = {}
 var _prev_run_number_before_commit: int = 1
 
 # Run-local provenance counters (world acquisitions & departure snapshot)
+var planned_route := ""
 var opening_balance := 0
 var field_earnings := 0
 var field_expenses := 0

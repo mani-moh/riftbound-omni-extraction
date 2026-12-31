@@ -36,6 +36,7 @@ func tap(tree, button) -> void:
 
 func run(main,gs,expect: Callable) -> void:
 	var tree = main.get_tree()
+	tree.root.size = Vector2i(1280,720)
 	gs.reset_to_fresh_defaults()
 	var vehicle = load("res://scenes/contraption_root.gd").new()
 	vehicle.specs.cargo_pod_count = 1
@@ -61,7 +62,10 @@ func run(main,gs,expect: Callable) -> void:
 	gs.settings.show_touch_controls=true
 	EventBus.settings_changed.emit()
 	main.open_modal("deploy")
+	await tree.process_frame
+	await tree.process_frame
 	var choice=main.active_modal.find_child("PlanPowered",true,false)
+	if choice: print("Preflight: ",choice.text)
 	expect.call(choice!=null and choice.text.contains("26.09"),"preflight includes scaled Transit")
 	if choice: choice.pressed.emit()
 	main.load_raid()
@@ -122,6 +126,7 @@ func run(main,gs,expect: Callable) -> void:
 		mouse.position=map._radar.get_global_rect().get_center()
 		mouse.button_index=MOUSE_BUTTON_WHEEL_UP
 		var width: float=map._radar.half
+		print("map bounds: ",map.size," radar ",map._radar.get_global_rect())
 		tree.root.push_input(mouse,true)
 		expect.call(map._radar.half<width,"mouse wheel zoom through viewport")
 		Input.action_press("fire")

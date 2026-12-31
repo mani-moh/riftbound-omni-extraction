@@ -173,7 +173,7 @@ func _ready() -> void:
 
 func _layout() -> void:
 	var safe := UiTheme.get_display_safe_rect(self,size).grow(-10)
-	_scale_factor = maxf(1,1.0/get_viewport().get_final_transform().get_scale().x)
+	_scale_factor = clampf(1.0/get_viewport().get_final_transform().get_scale().x,1.0,minf(size.x/350.0,size.y/370.0))
 	_frame.scale = Vector2.ONE*_scale_factor
 	_frame.position = safe.position
 	var extent := safe.size/_scale_factor

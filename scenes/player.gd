@@ -700,7 +700,7 @@ func add_look_delta(delta_xy: Vector2) -> void:
 
 func _inventory_open() -> bool:
 	var main := get_tree().current_scene
-	return main != null and main.has_node("UILayer/InventoryModal") and (is_instance_valid(main.get("active_modal")) or main.get_node("UILayer/LootContainerModal").visible or main.diagnostics_overlay.visible or main.hud._hack_active)
+	return main != null and main.has_method("gameplay_blocked") and main.gameplay_blocked()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1372,7 +1372,7 @@ func _physics_process(delta: float) -> void:
 	if _zipline_active:
 		is_ads = false
 		is_climbing_ladder = false
-		if Input.is_action_just_pressed("jump"):
+		if not _inventory_open() and Input.is_action_just_pressed("jump"):
 			_zipline_active = false
 			velocity.y = 8.5
 			_update_viewmodel(delta, 0.0)
@@ -1393,6 +1393,9 @@ func _physics_process(delta: float) -> void:
 
 	# Smooth vertical ladder climbing (W/Space climbs up, S/C descends)
 	if is_climbing_ladder:
+		if _inventory_open():
+			velocity = Vector3.ZERO
+			return
 		is_ads = false
 		jumps_used = 0
 		var climb_dir: float = 0.0
@@ -1459,7 +1462,7 @@ func _physics_process(delta: float) -> void:
 	var noise_mult: float = (1.55 if enc_state == "OVERWEIGHT" else (1.30 if enc_state == "HEAVY" else 1.0)) * float(eff["noise_mult"])
 
 	var sprinting: bool = Input.is_action_pressed("sprint") and wish.length() > 0.1 and stamina > 4.0 and not med_channel_active
-	is_crouching = Input.is_action_pressed("crouch")
+	is_crouching = Input.is_action_pressed("crouch") and not _inventory_open()
 
 	if is_crouching and sprinting and not is_sliding and is_on_floor() and mech_timer <= 0.0:
 		is_sliding = true
