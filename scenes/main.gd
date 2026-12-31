@@ -16,6 +16,7 @@ const RAID_SCENE: PackedScene = preload("res://scenes/RaidWorld.tscn")
 var current_world: Node3D = null
 var active_modal: Control = null
 var modals: Dictionary = {}
+var _modal_history: Array[String] = []
 
 
 func _enter_tree() -> void:
@@ -213,19 +214,25 @@ func open_modal(station_or_modal_id: String) -> void:
 		return
 	if not GameState.session.can_open_modal(target_name, station_or_modal_id):
 		return
+	var target_modal: Control = modals[target_name] as Control
+	if is_instance_valid(active_modal) and active_modal == target_modal:
+		return
 	# Close top interaction (loot drawer or vault hack) before opening next view
 	if is_instance_valid(loot_container_modal) and loot_container_modal.visible:
 		loot_container_modal.call("close_drawer")
 	if is_instance_valid(hud) and hud.has_method("_close_vault_hack"):
 		hud.call("_close_vault_hack", false)
-	close_all_modals()
+	if is_instance_valid(active_modal):
+		_modal_history.append(active_modal.name)
+	close_all_modals(false)
 	_release_touch_actions()
-	active_modal = modals[target_name]
+	active_modal = target_modal
 	active_modal.visible = true
 	if active_modal.has_method("open_with_context"):
 		active_modal.call("open_with_context", station_or_modal_id, current_world)
 	elif active_modal.has_method("refresh_ui"):
 		active_modal.call("refresh_ui")
+	_focus_modal_control.call_deferred(active_modal)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 
@@ -288,11 +295,38 @@ func close_active_modal() -> void:
 		active_modal.visible = false
 		active_modal = null
 		EventBus.modal_closed.emit(mname)
+		while not _modal_history.is_empty():
+			var previous_name: String = _modal_history.pop_back()
+			var previous: Variant = modals.get(previous_name)
+			if not is_instance_valid(previous) or not GameState.session.can_open_modal(previous_name):
+				continue
+			active_modal = previous as Control
+			active_modal.visible = true
+			_focus_modal_control.call_deferred(active_modal)
+			break
 	if _is_playable_world_cursor_allowed():
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 
-func close_all_modals() -> void:
+func _focus_modal_control(modal: Control) -> void:
+	if not is_instance_valid(modal) or not modal.visible:
+		return
+	var stack: Array[Node] = [modal]
+	while not stack.is_empty():
+		var current: Node = stack.pop_back()
+		if current is Control:
+			var control: Control = current as Control
+			if control is Button and control.visible and not control.disabled:
+				control.focus_mode = Control.FOCUS_ALL
+				control.grab_focus()
+				return
+		for child: Node in current.get_children():
+			stack.append(child)
+
+
+func close_all_modals(clear_history: bool = true) -> void:
+	if clear_history:
+		_modal_history.clear()
 	for k: String in modals.keys():
 		if is_instance_valid(modals[k]):
 			modals[k].visible = false
@@ -317,6 +351,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			else:
 				Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		return
+
+	if event.is_action_pressed("previous_tab") and is_instance_valid(active_modal) and active_modal.has_method("previous_tab"):
+		active_modal.call("previous_tab")
+		get_viewport().set_input_as_handled()
 		return
 
 	# During DEBRIEF: Escape maps to Return to Citadel; block all other gameplay shortcuts!

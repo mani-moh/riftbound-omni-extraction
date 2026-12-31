@@ -678,6 +678,7 @@ func get_crosshair_state() -> Dictionary:
 		"build_mode": build_mode,
 		"can_aim": _can_control_combat(),
 		"aim_distance": aim_dist,
+		"camera_yaw": global_rotation.y,
 	}
 
 
@@ -1260,6 +1261,8 @@ func take_damage(amount: float, source_dir: Vector3 = Vector3.ZERO, is_storm: bo
 				GameState.armor_durability[aslot] = maxf(0.0, cur_ad - randf_range(1.5, 4.5))
 	shield_regen_delay = 4.5
 	var shield_was_zero: bool = shield <= 0.0
+	var shield_before_hit: float = shield
+	var health_before_hit: float = health
 	if shield > 0.0:
 		var absorbed: float = minf(shield, dmg)
 		shield -= absorbed
@@ -1279,6 +1282,7 @@ func take_damage(amount: float, source_dir: Vector3 = Vector3.ZERO, is_storm: bo
 			is_fractured = true
 			EventBus.notification_pushed.emit("FRACTURE (-22% Move Speed)! Press [H] for Field Medkit!", "#fbbf24")
 	EventBus.player_damaged.emit(amount, source_dir, is_storm)
+	EventBus.player_damage_resolved.emit(maxf(0.0, shield_before_hit - shield), maxf(0.0, health_before_hit - health), source_dir, is_storm)
 
 
 func _physics_process(delta: float) -> void:

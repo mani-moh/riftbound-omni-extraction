@@ -220,7 +220,7 @@ static func make_card(accent_col: Color = BORDER_MUTED, bg_col: Color = BG_CARD,
 
 
 static func style_button_accent(btn: Button, accent: Color, active: bool = false) -> void:
-	btn.focus_mode = Control.FOCUS_NONE
+	btn.focus_mode = Control.FOCUS_ALL
 	var bg_n: Color = Color(accent.r * 0.22, accent.g * 0.22, accent.b * 0.22, 0.94) if active else Color(accent.r * 0.12, accent.g * 0.12, accent.b * 0.12, 0.92)
 	var bg_h: Color = Color(accent.r * 0.30, accent.g * 0.30, accent.b * 0.30, 0.98)
 	var bg_p: Color = Color(accent.r * 0.42, accent.g * 0.42, accent.b * 0.42, 1.0)
@@ -228,6 +228,7 @@ static func style_button_accent(btn: Button, accent: Color, active: bool = false
 	btn.add_theme_stylebox_override("normal", make_panel_style(bg_n, b_col, 1, 4, 12, 7, 3 if active else 2))
 	btn.add_theme_stylebox_override("hover", make_panel_style(bg_h, accent, 1, 4, 12, 7, 3))
 	btn.add_theme_stylebox_override("pressed", make_panel_style(bg_p, accent.lightened(0.25), 1, 4, 12, 7, 3))
+	btn.add_theme_stylebox_override("focus", make_panel_style(Color(0.03, 0.08, 0.14, 0.96), Color.WHITE, 2, 4, 12, 7, 4))
 	btn.add_theme_color_override("font_color", Color.WHITE if active else TEXT_PRIMARY)
 
 

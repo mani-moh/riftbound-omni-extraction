@@ -12,6 +12,7 @@ var _tab_bar: HFlowContainer
 var _tab_buttons: Dictionary = {}
 var _tab_content: VBoxContainer
 var _active_tab: String = "Deploy"
+var _tab_history: Array[String] = []
 var _world: Node3D = null
 var _selected_hotbar_slot: int = 0
 var _abandon_confirm_open: bool = false
@@ -31,6 +32,14 @@ func _ready() -> void:
 	_tab_bar.add_theme_constant_override("h_separation", 6)
 	_tab_bar.add_theme_constant_override("v_separation", 6)
 	_body.add_child(_tab_bar)
+	var previous_tab_button: Button = Button.new()
+	previous_tab_button.name = "PreviousTab"
+	previous_tab_button.text = "◀ PREVIOUS TAB"
+	previous_tab_button.tooltip_text = "Return to the last different Hub tab. Controller: Left Bumper."
+	previous_tab_button.focus_mode = Control.FOCUS_ALL
+	UiTheme.style_button_accent(previous_tab_button, UiTheme.ACCENT_AMBER, false)
+	previous_tab_button.pressed.connect(previous_tab)
+	_tab_bar.add_child(previous_tab_button)
 
 	for tname: String in ["Deploy", "Armory", "Abilities", "Upgrades", "Market & Contracts", "Settings & Save"]:
 		var btn: Button = Button.new()
@@ -38,8 +47,7 @@ func _ready() -> void:
 		btn.focus_mode = Control.FOCUS_NONE
 		var tn: String = tname
 		btn.pressed.connect(func() -> void:
-			_active_tab = tn
-			refresh_ui()
+			select_tab(tn)
 		)
 		_tab_bar.add_child(btn)
 		_tab_buttons[tname] = btn
@@ -59,6 +67,26 @@ func open_with_context(_ctx: String, world: Node3D) -> void:
 	_abandon_confirm_run_id = GameState.session.active_run_id
 	_selected_hotbar_slot = clampi(GameState.active_hotbar_slot, 0, 1)
 	refresh_ui()
+
+
+func select_tab(tab_name: String) -> void:
+	if not _tab_buttons.has(tab_name) or tab_name == _active_tab:
+		return
+	if _tab_history.is_empty() or _tab_history.back() != _active_tab:
+		_tab_history.append(_active_tab)
+	while _tab_history.size() > 8:
+		_tab_history.pop_front()
+	_active_tab = tab_name
+	refresh_ui()
+
+
+func previous_tab() -> void:
+	while not _tab_history.is_empty():
+		var previous: String = _tab_history.pop_back()
+		if previous != _active_tab and _tab_buttons.has(previous):
+			_active_tab = previous
+			refresh_ui()
+			return
 
 
 func refresh_ui() -> void:

@@ -9,6 +9,14 @@ var _hit_is_crit: bool = false
 var _hit_is_kill: bool = false
 var _hp_ratio: float = 1.0
 var _damage_flash: float = 0.0
+var _incoming_damage_timer: float = 0.0
+var _incoming_damage_direction: Vector2 = Vector2.ZERO
+var _incoming_damage_shield: float = 0.0
+var _incoming_damage_health: float = 0.0
+var _incoming_damage_environmental: bool = false
+var _camera_yaw: float = 0.0
+var _damage_audio_cooldown: float = 0.0
+var _damage_flash_color: Color = UiTheme.ACCENT_RED
 
 
 func _ready() -> void:
@@ -16,6 +24,40 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	EventBus.damage_dealt.connect(_on_damage_dealt)
 	EventBus.enemy_killed.connect(_on_enemy_killed)
+	EventBus.player_damage_resolved.connect(_on_player_damage_resolved)
+
+
+static func source_direction_to_screen(source_dir: Vector3, camera_yaw: float) -> Vector2:
+	var flat: Vector3 = Vector3(source_dir.x, 0.0, source_dir.z)
+	if flat.length_squared() < 0.0001:
+		return Vector2.ZERO
+	flat = flat.normalized()
+	var right: Vector3 = Vector3(cos(camera_yaw), 0.0, -sin(camera_yaw))
+	var forward: Vector3 = Vector3(-sin(camera_yaw), 0.0, -cos(camera_yaw))
+	return Vector2(flat.dot(right), -flat.dot(forward)).normalized()
+
+
+func _on_player_damage_resolved(shield_damage: float, health_damage: float, source_dir: Vector3, is_environmental: bool) -> void:
+	if shield_damage <= 0.0 and health_damage <= 0.0:
+		return
+	_incoming_damage_timer = 0.55 if health_damage > 0.0 else 0.40
+	_incoming_damage_shield = shield_damage
+	_incoming_damage_health = health_damage
+	_incoming_damage_environmental = is_environmental
+	_incoming_damage_direction = Vector2.ZERO if is_environmental else source_direction_to_screen(source_dir, _camera_yaw)
+	_damage_flash = maxf(_damage_flash, 0.22 if health_damage > 0.0 else 0.12)
+	_damage_flash_color = UiTheme.ACCENT_AMBER if is_environmental else (UiTheme.ACCENT_RED if health_damage > 0.0 else UiTheme.BORDER_CYAN)
+	if _damage_audio_cooldown <= 0.0:
+		if is_environmental:
+			AudioManager.play_sfx("player_environment_hit")
+			_damage_audio_cooldown = 0.22
+		elif health_damage > 0.0:
+			AudioManager.play_sfx("player_health_hit")
+			_damage_audio_cooldown = 0.12
+		elif shield_damage > 0.0:
+			AudioManager.play_sfx("player_shield_hit")
+			_damage_audio_cooldown = 0.12
+	queue_redraw()
 
 
 func _on_damage_dealt(_target_id: int, _amount: float, _element: String, is_crit: bool, _world_pos: Vector3, is_player: bool) -> void:
@@ -39,10 +81,14 @@ func _on_enemy_killed(_eid: int, _arch: String, _fac: String, _world_pos: Vector
 func update_state(state: Dictionary, delta: float, hp_ratio: float = 1.0) -> void:
 	_state = state
 	_hp_ratio = clampf(hp_ratio, 0.0, 1.0)
+	_camera_yaw = float(state.get("camera_yaw", _camera_yaw))
 	if _hit_timer > 0.0:
 		_hit_timer = maxf(0.0, _hit_timer - delta)
 	if _damage_flash > 0.0:
 		_damage_flash = maxf(0.0, _damage_flash - delta * 1.4)
+	if _incoming_damage_timer > 0.0:
+		_incoming_damage_timer = maxf(0.0, _incoming_damage_timer - delta)
+	_damage_audio_cooldown = maxf(0.0, _damage_audio_cooldown - delta)
 	var half_h: float = maxf(1.0, size.y * 0.5)
 	var fov_deg: float = clampf(float(_state.get("fov", 72.0)), 10.0, 120.0)
 	var spread_rad: float = float(_state.get("spread_rad", 0.015))
@@ -54,6 +100,8 @@ func update_state(state: Dictionary, delta: float, hp_ratio: float = 1.0) -> voi
 func _draw() -> void:
 	if _damage_flash > 0.01 or _hp_ratio < 0.30:
 		_draw_damage_vignette()
+	if _incoming_damage_timer > 0.0:
+		_draw_incoming_damage_direction()
 	if _state.is_empty():
 		return
 	var can_aim: bool = bool(_state.get("can_aim", false))
@@ -71,12 +119,44 @@ func _draw() -> void:
 		_draw_hitmarker(center)
 
 
+func _draw_incoming_damage_direction() -> void:
+	if _incoming_damage_environmental or _incoming_damage_direction.is_zero_approx():
+		return
+	var life: float = clampf(_incoming_damage_timer / 0.55, 0.0, 1.0)
+	var direction: Vector2 = _incoming_damage_direction
+	var center: Vector2 = size * 0.5
+	var radius: float = minf(size.x, size.y) * 0.43
+	var tip: Vector2 = center + direction * radius
+	var inward: Vector2 = -direction
+	var side: Vector2 = Vector2(-inward.y, inward.x)
+	var half_width: float = 17.0
+	var depth: float = 26.0
+	var points: PackedVector2Array = PackedVector2Array([
+		tip,
+		tip + inward * depth + side * half_width,
+		tip + inward * depth * 0.62,
+		tip + inward * depth - side * half_width,
+	])
+	var is_health_hit: bool = _incoming_damage_health > 0.0
+	var color: Color = UiTheme.ACCENT_RED if is_health_hit else UiTheme.BORDER_CYAN
+	color.a = life
+	draw_colored_polygon(points, Color(0.01, 0.025, 0.05, 0.88 * life))
+	draw_polyline(PackedVector2Array([points[0], points[1], points[2], points[3], points[0]]), color, 3.0, true)
+	var font: Font = UiTheme.get_bold_font()
+	if font != null:
+		var label: String = "HEALTH HIT" if is_health_hit else "SHIELD HIT"
+		var label_pos: Vector2 = tip + inward * 36.0 + Vector2(-36.0, 0.0)
+		draw_string(font, label_pos + Vector2(1.0, 1.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, Color(0.0, 0.0, 0.0, life))
+		draw_string(font, label_pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, color)
+
+
 func _draw_damage_vignette() -> void:
 	var low_a: float = clampf((0.30 - _hp_ratio) / 0.30, 0.0, 1.0) * 0.28
 	var a: float = clampf(maxf(_damage_flash, low_a), 0.0, 0.42)
 	if a <= 0.005:
 		return
-	var col: Color = Color(0.95, 0.16, 0.26, a)
+	var col: Color = _damage_flash_color
+	col.a = a
 	var edge: float = minf(size.x, size.y) * 0.045
 	draw_rect(Rect2(0, 0, size.x, edge), col)
 	draw_rect(Rect2(0, size.y - edge, size.x, edge), col)

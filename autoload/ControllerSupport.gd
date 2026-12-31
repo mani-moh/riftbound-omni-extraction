@@ -8,7 +8,7 @@ const BUTTON_ACTIONS: Dictionary = {
 	JOY_BUTTON_B: ["interact", "ui_accept"],
 	JOY_BUTTON_X: ["reload"],
 	JOY_BUTTON_Y: ["inventory"],
-	JOY_BUTTON_LEFT_SHOULDER: ["weapon_prev"],
+	JOY_BUTTON_LEFT_SHOULDER: ["weapon_prev", "previous_tab"],
 	JOY_BUTTON_RIGHT_SHOULDER: ["weapon_next"],
 	JOY_BUTTON_LEFT_STICK: ["sprint"],
 	JOY_BUTTON_RIGHT_STICK: ["crouch"],
@@ -36,6 +36,7 @@ const AXIS_ACTIONS: Array[Dictionary] = [
 
 const ACTIONS: Array[String] = [
 	"look_left", "look_right", "look_up", "look_down",
+	"previous_tab",
 ]
 
 
