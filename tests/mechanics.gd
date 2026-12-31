@@ -61,8 +61,26 @@ func _initialize() -> void:
 	var gs = root.get_node("GameState")
 	var registry = root.get_node("Registry")
 	var saves = root.get_node("SaveManager")
+	var event_bus = root.get_node("EventBus")
 	load("res://tests/interaction_checks.gd").new().run(expect)
 	var diag = main.get_node("UILayer/DiagnosticsOverlay")
+	var home_world = main.current_world
+	var home_env: Environment = home_world.world_env.environment
+	gs.settings["perf_tier"] = "balanced"
+	home_world._apply_performance_tier()
+	var balanced_shadow: bool = home_world.get_node("SunLight").shadow_enabled
+	gs.settings["perf_tier"] = "mobile"
+	event_bus.settings_changed.emit()
+	expect(not home_env.glow_enabled and not home_world.get_node("SunLight").shadow_enabled, "mobile visual preset disables bloom and sun shadows")
+	var mobile_lod = load("res://systems/lod_director.gd").new()
+	mobile_lod.set_performance_tier("mobile")
+	var mobile_mid: int = mobile_lod.classify_dist_sq(100.0 * 100.0)
+	mobile_lod.set_performance_tier("balanced")
+	var balanced_mid: int = mobile_lod.classify_dist_sq(100.0 * 100.0)
+	expect(mobile_mid == balanced_mid, "mobile visual preset preserves enemy LOD simulation distance")
+	gs.settings["perf_tier"] = "balanced"
+	event_bus.settings_changed.emit()
+	expect(home_env.glow_enabled and home_world.get_node("SunLight").shadow_enabled == balanced_shadow, "balanced visual preset restores bloom and sun shadows")
 	main.current_world.player.build_mode = true
 	for i in range(5):
 		await process_frame

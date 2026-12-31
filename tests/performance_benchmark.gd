@@ -27,6 +27,11 @@ func _run() -> void:
 	current_scene = _main
 	await _wait_frames(warmup_frames)
 	await _measure("home", warmup_frames, measure_frames)
+	if OS.get_environment("RIFTBOUND_PERF_COMPARE") == "1":
+		_set_tier(game_state, "mobile")
+		await _wait_frames(warmup_frames)
+		await _measure("home_mobile_visuals", warmup_frames, measure_frames)
+		_set_tier(game_state, "balanced")
 
 	_main.load_raid()
 	await _wait_frames(warmup_frames)
@@ -40,6 +45,11 @@ func _run() -> void:
 			world.call("_spawn_enemy", pos, archs[i % archs.size()], "Syndicate", float(diff["hp_mult"]), float(diff["dmg_mult"]))
 	await _wait_frames(warmup_frames)
 	await _measure("raid_%d_enemies" % STRESS_ENEMIES, warmup_frames, measure_frames)
+	if OS.get_environment("RIFTBOUND_PERF_COMPARE") == "1":
+		_set_tier(game_state, "mobile")
+		await _wait_frames(warmup_frames)
+		await _measure("raid_%d_enemies_mobile_visuals" % STRESS_ENEMIES, warmup_frames, measure_frames)
+		_set_tier(game_state, "balanced")
 	_main.queue_free()
 	await process_frame
 	print("PASS performance benchmark")
@@ -70,3 +80,8 @@ func _measure(label: String, warmup: int, count: int) -> void:
 func _wait_frames(count: int) -> void:
 	for _i: int in range(count):
 		await process_frame
+
+
+func _set_tier(game_state: Node, tier: String) -> void:
+	game_state.settings["perf_tier"] = tier
+	root.get_node("EventBus").settings_changed.emit()

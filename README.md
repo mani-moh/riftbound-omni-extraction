@@ -59,7 +59,7 @@ Blueprints contain a design, wiring preferences and material requirements. They 
 
 ## Verification
 
-Run **F9 → Run engine sanity checks** in the Citadel or a raid. For the integration suite, use `GODOT=/path/to/godot tests/run.sh` on Linux. It imports the project and starts Main using temporary user storage. Use the wrapper so tests cannot replace player data.
+Run **F9 → Run engine sanity checks** in the Citadel or a raid. For the integration suite, use `GODOT=/path/to/godot tests/run.sh` on Linux. It imports the project and starts Main using temporary user storage. Use the wrapper so tests cannot replace player data. Hub → Settings includes a **PERF: MOBILE** environment preset; it reduces bloom and primary-sun shadow cost while keeping Balanced enemy simulation distances. See `docs/releases/sprint-7.6.tdd.md` for the host measurement and its device limitations.
 
 | Regression suite | Observed on introduction | After fixes |
 |---|---:|---:|

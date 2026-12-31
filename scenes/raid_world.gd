@@ -127,6 +127,7 @@ func _ready() -> void:
 	AudioManager.set_music_track("transit")
 
 	world_env = WorldKit.setup_environment(self, str(biome["sky_color"]), GameState.current_weather, str(biome["id"]))
+	EventBus.settings_changed.connect(_apply_performance_tier)
 	if GameState.current_weather == "Blood Moon":
 		var sun: DirectionalLight3D = get_node_or_null("SunLight") as DirectionalLight3D
 		if is_instance_valid(sun):
@@ -232,6 +233,10 @@ func _spawn_sector_boss() -> void:
 	boss.position = Vector3(0.0, BiomeKits.get_terrain_height(0.0, 92.0) + 0.25, 92.0)
 	add_child(boss)
 	boss.setup_for_biome(biome, float(diff["hp_mult"]))
+
+
+func _apply_performance_tier() -> void:
+	WorldKit.apply_performance_tier(self, world_env)
 
 
 func _physics_process(delta: float) -> void:

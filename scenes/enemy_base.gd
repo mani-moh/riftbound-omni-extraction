@@ -56,6 +56,7 @@ var _base_emissions: Array[Color] = []
 var _base_em_energies: Array[float] = []
 var _alert_label: Label3D = null
 var _laser_mesh: MeshInstance3D = null
+var _alert_visual_state: int = -1
 
 var _anim_t: float = 0.0
 var _hit_flash_t: float = 0.0
@@ -381,11 +382,15 @@ func _build_tactical_indicators() -> void:
 func _update_alert_indicator() -> void:
 	if not is_instance_valid(_alert_label):
 		return
-	if ai_state == AIState.INVESTIGATE:
+	var visual_state: int = 1 if ai_state == AIState.INVESTIGATE else (2 if ai_state == AIState.ALERT or alert_timer > 0.0 else 0)
+	if visual_state == _alert_visual_state:
+		return
+	_alert_visual_state = visual_state
+	if visual_state == 1:
 		_alert_label.visible = true
 		_alert_label.text = "?"
 		_alert_label.modulate = Color("#facc15")
-	elif ai_state == AIState.ALERT or alert_timer > 0.0:
+	elif visual_state == 2:
 		_alert_label.visible = true
 		_alert_label.text = "!"
 		_alert_label.modulate = Color("#fb7185")
@@ -397,7 +402,8 @@ func _update_sniper_laser(active: bool, from_world: Vector3, to_world: Vector3) 
 	if not is_instance_valid(_laser_mesh):
 		return
 	if not active or not is_inside_tree():
-		_laser_mesh.visible = false
+		if _laser_mesh.visible:
+			_laser_mesh.visible = false
 		return
 	var diff: Vector3 = to_world - from_world
 	var dist: float = diff.length()

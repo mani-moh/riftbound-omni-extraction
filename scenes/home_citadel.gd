@@ -50,6 +50,7 @@ func _ready() -> void:
 	BiomeKits.clear_active_terrain()
 	AudioManager.set_music_track("high_orbit")
 	world_env = WorldKit.setup_environment(self, "#1b2b44", "Clear", "citadel")
+	EventBus.settings_changed.connect(_apply_performance_tier)
 	if is_instance_valid(world_env) and world_env.environment != null:
 		_base_fog_density = world_env.environment.fog_density
 		_base_fog_color = world_env.environment.fog_light_color
@@ -96,6 +97,10 @@ func _ready() -> void:
 
 	# Spawn default Rift Scout Buggy on Garage Pad
 	spawn_contraption_from_blueprint(Registry.STARTER_BLUEPRINTS[3], Vector3(20.0, 0.5, 16.0))
+
+
+func _apply_performance_tier() -> void:
+	WorldKit.apply_performance_tier(self, world_env)
 
 
 func _physics_process(delta: float) -> void:

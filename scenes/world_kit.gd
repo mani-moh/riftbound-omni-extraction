@@ -105,9 +105,8 @@ static func setup_environment(parent: Node3D, sky_hex: String, weather_id: Strin
 	env.set_glow_level(4, 0.25)
 
 	# SSAO enabled for balanced/ultra tiers when supported by active renderer
-	var perf_tier: String = str(GameState.settings.get("perf_tier", "balanced"))
 	var render_method: String = str(ProjectSettings.get_setting("rendering/renderer/rendering_method", "gl_compatibility"))
-	env.ssao_enabled = (render_method != "gl_compatibility") and (perf_tier in ["balanced", "ultra"])
+	env.ssao_enabled = render_method != "gl_compatibility"
 	env.ssao_radius = 1.85
 	env.ssao_intensity = 1.35
 	env.ssao_power = 1.5
@@ -167,6 +166,7 @@ static func setup_environment(parent: Node3D, sky_hex: String, weather_id: Strin
 	local_fill.omni_range = 48.0
 	local_fill.shadow_enabled = false
 	parent.add_child(local_fill)
+	apply_performance_tier(parent, we)
 
 	apply_weather(we, weather_id)
 	# Preserve richer horizon fog on Clear Citadel sky
@@ -175,6 +175,17 @@ static func setup_environment(parent: Node3D, sky_hex: String, weather_id: Strin
 		env.fog_density = 0.00115
 		env.ambient_light_color = Color("#93c5fd")
 	return we
+
+
+static func apply_performance_tier(parent: Node3D, world_env: WorldEnvironment) -> void:
+	var tier: String = str(GameState.settings.get("perf_tier", "balanced"))
+	var mobile_quality: bool = tier in ["mobile", "max_fps"]
+	if is_instance_valid(world_env) and is_instance_valid(world_env.environment):
+		world_env.environment.glow_enabled = not mobile_quality
+		world_env.environment.ssao_enabled = not mobile_quality and str(ProjectSettings.get_setting("rendering/renderer/rendering_method", "gl_compatibility")) != "gl_compatibility"
+	var sun: DirectionalLight3D = parent.get_node_or_null("SunLight") as DirectionalLight3D
+	if is_instance_valid(sun):
+		sun.shadow_enabled = not mobile_quality
 
 
 static func apply_weather(we: WorldEnvironment, weather_id: String) -> void:

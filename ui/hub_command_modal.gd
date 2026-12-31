@@ -1089,10 +1089,16 @@ func _build_settings_tab() -> void:
 	)
 	toggles.add_child(dj)
 
-	for tier_name: String in ["max_fps", "balanced", "ultra"]:
+	for tier_name: String in ["mobile", "max_fps", "balanced", "ultra"]:
 		var pb: Button = Button.new()
 		var is_on: bool = str(GameState.settings.get("perf_tier", "balanced")) == tier_name
 		pb.text = "PERF: %s" % tier_name.to_upper()
+		if tier_name == "mobile":
+			pb.tooltip_text = "Lower GPU cost: disables bloom and sun shadows. Enemy simulation range stays at Balanced."
+		elif tier_name == "max_fps":
+			pb.tooltip_text = "Lowest visual effects and shorter enemy simulation distances."
+		else:
+			pb.tooltip_text = "Balanced simulation distances with the full environment lighting preset."
 		UiTheme.style_button_accent(pb, UiTheme.BORDER_CYAN, is_on)
 		var tn: String = tier_name
 		pb.pressed.connect(func() -> void:

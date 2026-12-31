@@ -5,6 +5,7 @@ extends RefCounted
 enum Tier { CRITICAL_NEAR, NEAR, MID, FAR, CULLED }
 
 const PRESETS: Dictionary = {
+	"mobile": {"critical": 30.0, "near": 70.0, "mid": 140.0, "far": 230.0},
 	"max_fps": {"critical": 22.0, "near": 48.0, "mid": 90.0, "far": 150.0},
 	"balanced": {"critical": 30.0, "near": 70.0, "mid": 140.0, "far": 230.0},
 	"ultra": {"critical": 45.0, "near": 110.0, "mid": 220.0, "far": 360.0},
