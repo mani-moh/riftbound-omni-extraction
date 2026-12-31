@@ -60,9 +60,16 @@ func run(main,gs,expect: Callable) -> void:
 	gs.selected_mutators.assign(["Fast Collapse"])
 	gs.settings.show_touch_controls=true
 	EventBus.settings_changed.emit()
+	main.open_modal("deploy")
+	var choice=main.active_modal.find_child("PlanPowered",true,false)
+	expect.call(choice!=null and choice.text.contains("26.09"),"preflight includes scaled Transit")
+	if choice: choice.pressed.emit()
 	main.load_raid()
 	for i in 4: await tree.process_frame
 	var w = main.current_world
+	expect.call(w.waypoint_id=="Powered","deployment carries selected plan without starting")
+	var loop_eta: float=w.raid_loop.storm_eta(Vector3(398,0,0))
+	expect.call(is_equal_approx(loop_eta+w.raid_loop.elapsed,w.raid_loop.storm_duration/2) and is_inf(w.raid_loop.storm_eta(Vector3(36,0,0))),"storm ETA linear to permanent 36m core")
 	visit(w,"Perimeter")
 	tap(tree,main.touch_controls.get_node("PrimaryActions/Action_interact"))
 	expect.call(w.raid_loop.extracting,"screen USE reaches extraction")
@@ -102,6 +109,24 @@ func run(main,gs,expect: Callable) -> void:
 		map.select_point("Rift")
 		expect.call(map._info.text.contains("READY"),"live Rift unlock")
 		map.select_point("Powered")
+		var initial: int=map._list.get_child_count()
+		var initial_memory: int=Performance.get_monitor(Performance.MEMORY_STATIC)
+		for i in 12:
+			main.close_active_modal()
+			main.open_modal("tactical_map")
+			await tree.process_frame
+		expect.call(map._list.get_child_count()==initial and map._selected=="Powered", "reopening retains selection and reuses rows")
+		print("12 map reopens • static bytes delta: ",int(Performance.get_monitor(Performance.MEMORY_STATIC))-initial_memory)
+		var mouse:=InputEventMouseButton.new()
+		mouse.pressed=true
+		mouse.position=map._radar.get_global_rect().get_center()
+		mouse.button_index=MOUSE_BUTTON_WHEEL_UP
+		var width: float=map._radar.half
+		tree.root.push_input(mouse,true)
+		expect.call(map._radar.half<width,"mouse wheel zoom through viewport")
+		Input.action_press("fire")
+		Input.joy_connection_changed.emit(0,false)
+		expect.call(not Input.is_action_pressed("fire"),"disconnect clears held trigger")
 		tap(tree,map.track)
 		expect.call(w.waypoint_id=="Powered","screen Track sets Transit waypoint")
 	key(tree,JOY_BUTTON_B,true)
@@ -168,6 +193,7 @@ func matrix(main,gs,expect: Callable) -> void:
 					expect.call(not w.start_route("Rift").ok,label+"Rift gate")
 					gs.raid_has_vault_core=true
 				var row: Dictionary=w.route_preview(route)
+				expect.call(row.arrival>=0 and is_equal_approx(row.margin,row.arrival-row.travel-row.hold),label+route+" storm margin")
 				var payment: String="token" if mode=="high_value_blitz" else "credits"
 				var result: Dictionary=w.start_route(route,payment if route=="Skiff" else "")
 				expect.call(result.ok and is_equal_approx(row.hold,HOLDS[route]) and row.hold==w.raid_loop.extract_hold_time,label+route+" preview and start")
