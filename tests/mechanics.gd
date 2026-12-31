@@ -419,6 +419,7 @@ func _inventory(main: Node, gs: Node, saves: Node) -> void:
 	main.load_raid()
 	await process_frame
 	var player = main.current_world.player
+	load("res://tests/weapons_ammo_checks.gd").new().run(gs,player,expect)
 	expect(gs.kit.spare("Shells") == 2 and gs.kit.spare("Energy") == 0, "no automatic reserves")
 	player.select_hotbar_slot(1)
 	player.start_reload()
