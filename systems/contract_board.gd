@@ -5,12 +5,14 @@ extends RefCounted
 const FIELD_EVENTS := ["kills","harvests","builds","bosses","vaults","lore"]
 static var by_id := {}
 static var by_event := {}
+static var next_stage := {}
 
 static func prepare() -> void:
 	if not by_id.is_empty(): return
 	for job: Dictionary in Registry.CONTRACTS:
 		assert(not by_id.has(job.id))
 		by_id[job.id] = job
+		if job.has("requires"): next_stage[job.requires] = job
 		if not by_event.has(job.type): by_event[job.type] = []
 		by_event[job.type].append(job)
 
@@ -58,7 +60,9 @@ static func _bank(id: String, amount: int) -> Dictionary:
 	var row := {"id":id,"name":job.name,"faction":job.faction,"progress":total,"target":job.target,"credits":0,"xp":0,"rep":0}
 	if total < job.target: return row
 	GameState.completed_contracts.append(id)
-	if GameState.pinned_contract == id: GameState.pinned_contract = ""
+	if GameState.pinned_contract == id:
+		var follow: Dictionary = next_stage.get(id,{})
+		GameState.pinned_contract = follow.id if eligible(follow) else ""
 	GameState.credits += job.credits
 	row.credits = job.credits
 	row.xp = GameState.add_xp(job.xp,"Exploration")
@@ -102,6 +106,8 @@ static func tracked() -> Dictionary:
 	prepare()
 	var selected: Dictionary = by_id.get(GameState.pinned_contract,{})
 	if eligible(selected): return selected
+	for follow: Dictionary in next_stage.values():
+		if eligible(follow): return follow
 	for job: Dictionary in Registry.CONTRACTS:
 		if job.type != "splints" and eligible(job): return job
 	return {}
@@ -117,12 +123,21 @@ static func marker_kind() -> String:
 static func ticker() -> String:
 	var job := tracked()
 	if job.is_empty(): return ""
-	if job.type == "splints": return "Field Splint • craft at home"
+	if job.type == "splints": return "Pinned • Field Splint • craft at home"
 	var count := progress(job)
-	var prefix := "Extract" if count >= job.target else ("Banked" if job.type == "loot_value" else "Job")
+	var prefix := "Pinned" if GameState.pinned_contract == job.id else "Auto"
+	if count >= job.target: prefix += " • Extract"
+	elif job.type == "loot_value": prefix += " • Banked"
 	return "%s • %s %d/%d" % [prefix,job.name,count,job.target]
 
 static func sponsor_name(id: String) -> String:
 	for faction: Dictionary in Registry.FACTIONS:
 		if faction.id == id: return faction.name
 	return id
+
+static func losses() -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	for id: String in GameState.session.contract_deltas:
+		var job: Dictionary = by_id[id]
+		rows.append({"name":job.name,"lost":GameState.session.contract_deltas[id],"kept":GameState.contract_progress.get(id,0),"target":job.target})
+	return rows

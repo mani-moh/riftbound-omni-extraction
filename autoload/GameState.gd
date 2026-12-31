@@ -1892,7 +1892,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 	var duplicate_credits: int = 0
 	var duplicate_items: Array[String] = []
 	var contract_rows: Array[Dictionary] = []
-	var contracts_lost := 0 if extracted else session.contract_deltas.size()
+	var contracts_lost := [] if extracted else ContractBoard.losses()
 	var contract_xp := 0
 	var returned_packed := {}
 	var fir_awarded := {}
@@ -2168,7 +2168,8 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 		"success_fee_info": success_fee_info,
 		"contract_credits": contract_credits,
 		"contracts":contract_rows,
-		"contracts_lost":contracts_lost,
+		"contracts_lost":contracts_lost.size(),
+		"contract_losses":contracts_lost,
 		"level_up_credits": level_up_credits,
 		"duplicate_credits": duplicate_credits,
 		"duplicate_items": duplicate_items,

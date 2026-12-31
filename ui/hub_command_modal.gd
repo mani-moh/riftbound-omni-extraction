@@ -128,7 +128,7 @@ func refresh_ui() -> void:
 func _build_field_command_view() -> void:
 	var job := ContractBoard.tracked()
 	if not job.is_empty():
-		_contract_label(_tab_content,ContractBoard.ticker()+" • "+ContractBoard.HINTS.get(job.type,"")+" Field progress requires extraction.",UiTheme.ACCENT_AMBER)
+		_contract_label(_tab_content,ContractBoard.ticker()+" • "+ContractBoard.HINTS.get(job.type,"")+("" if job.type == "splints" else " Field progress requires extraction."),UiTheme.ACCENT_AMBER)
 	var mode_spec: Dictionary = GameState.get_active_raid_mode_spec()
 	var bdata: Dictionary = Registry.get_biome(GameState.get_active_biome_id())
 	var rl: RaidLoop = _world.get("raid_loop") if is_instance_valid(_world) else null

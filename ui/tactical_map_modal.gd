@@ -35,6 +35,7 @@ class Radar extends Control:
 	var points := {}
 	var selected := ""
 	var tracked := ""
+	var objective := ""
 	var hits := {}
 
 	func ratio() -> float:
@@ -74,7 +75,7 @@ class Radar extends Control:
 			var item: Dictionary = points[id]
 			var pt := project(item.pos)
 			if not area.has_point(pt): continue
-			if item.kind in ["resource","lore"] and id not in [selected,tracked]:
+			if item.kind in ["resource","lore"] and item.kind != objective and id not in [selected,tracked]:
 				var cell := (pt/27.0).floor()
 				if groups.has(cell):
 					groups[cell].count += 1
@@ -83,6 +84,8 @@ class Radar extends Control:
 			if id == "Rift" and selected != "Rift" and tracked != "Rift": continue
 			if id == "Loud" and (selected == "Rift" or tracked == "Rift"): continue
 			hits[id] = pt
+			if item.kind == objective:
+				draw_rect(Rect2(pt-Vector2(11,11),Vector2(22,22)),UiTheme.ACCENT_TEAL,false,2)
 			var col := Color(item.get("color_hex","fbbf24"))
 			if item.kind == "boss": col = UiTheme.ACCENT_RED
 			if id == selected or id == tracked:
@@ -279,6 +282,7 @@ func refresh_ui() -> void:
 			_buttons[id].queue_free()
 			_buttons.erase(id)
 	var objective := ContractBoard.marker_kind()
+	_radar.objective = objective
 	for id in points:
 		var point: Dictionary = points[id]
 		if not _buttons.has(id):
@@ -300,6 +304,7 @@ func refresh_ui() -> void:
 		if p.status in ["PAUSED","ACTIVE"]: line += "\n%.2fs remaining • assumes immediate recovery" % (p.hold-_world.raid_loop.extract_progress)
 	elif p.kind=="breaker": line += "\nUse at switch • alarm draws hostiles"
 	else: line += "\nSector coordinates  %.0f / %.0f" % [p.pos.x,p.pos.z]
+	if p.kind == objective: line += "\n"+ContractBoard.ticker()
 	_info.text = line
 	track.text = "Clear" if _world.waypoint_id==_selected else "Track"
 	breaker.visible = _selected=="Powered" and (p.status=="OFFLINE" or _world.raid_loop.power_lost)
