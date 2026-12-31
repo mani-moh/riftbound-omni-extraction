@@ -1,0 +1,97 @@
+extends RefCounted
+
+func run(main, gs, expect: Callable) -> void:
+	gs.reset_to_fresh_defaults()
+	main.load_citadel()
+	await main.get_tree().process_frame
+	gs.record_contract_event("kills",6)
+	gs.record_contract_event("harvests",-2)
+	expect.call(gs.contract_progress.is_empty() and gs.credits == 650,"no simulated kills or negative progress at home")
+	gs.reset_to_fresh_defaults()
+	SaveManager.simulate_local_write_failure = true
+	var failed: Dictionary = gs.workshop.craft("workbench","field_splint")
+	SaveManager.simulate_local_write_failure = false
+	expect.call(not failed.ok and gs.credits == 650 and gs.stash.Wood == 14 and gs.completed_contracts.is_empty(),"failed workshop write restores mission and inputs")
+	var crafted: Dictionary = gs.workshop.craft("workbench","field_splint")
+	expect.call(crafted.ok and gs.completed_contracts.has("c_splint_1") and gs.stash.Wood == 12 and gs.stash.Iron == 9 and gs.stash["Field Splint"] == 1 and gs.credits == 750 and gs.faction_rep.synth_guild == 50,"first splint earns Synth sponsor access")
+	gs.workshop.craft("workbench","field_splint")
+	expect.call(SaveManager.load_game() and gs.credits == 750 and gs.faction_rep.synth_guild == 50,"craft reward persists once")
+	gs.reset_to_fresh_defaults()
+	for outcome in ["KIA","ABANDONED","EXTRACTED"]:
+		main.load_raid()
+		await main.get_tree().process_frame
+		var w = main.current_world
+		for i in 6: w._on_enemy_killed(i,"grunt","Syndicate",Vector3.ZERO,false)
+		expect.call(gs.faction_rep.vanguard == 0 and gs.contract_progress.is_empty() and gs.completed_contracts.is_empty(),"unbanked field credit "+outcome)
+		expect.call(SaveManager.get_durable_save_payload().completed_contracts.is_empty(),"interruption leaves objectives unpaid")
+		SaveManager.simulate_local_write_failure = outcome == "EXTRACTED"
+		w.finish_raid_with_reason(outcome)
+		SaveManager.simulate_local_write_failure = false
+		if outcome == "EXTRACTED":
+			expect.call(gs.session.pending_save and gs.session.get_pending_summary().contract_credits == 540,"frozen result includes both payouts")
+			main.post_raid_modal._on_retry_save()
+			main.post_raid_modal._on_retry_save()
+		var result: Dictionary = gs.session.get_committed_summary()
+		if outcome == "EXTRACTED":
+			expect.call(result.contract_credits == 540 and result.contract_xp == 320 and gs.faction_rep.vanguard == 135 and result.get("contracts",[]).size() == 2,"named rewards once on retry")
+			expect.call(gs.contract_progress.get("c_kill_12",0) == 0 and gs.completed_contracts.size() == 2,"no spill into follow-up")
+		else:
+			expect.call(gs.completed_contracts.is_empty() and gs.faction_rep.vanguard == 0 and result.get("contracts_lost",0) == 1,"lost attempt disclosed "+outcome)
+		var paid: int = gs.credits
+		main._on_debrief_return_citadel()
+		expect.call(SaveManager.load_game() and gs.credits == paid,"banked outcome persisted "+outcome)
+		gs.reset_to_fresh_defaults()
+	if not gs.has_method("pin_contract"):
+		expect.call(false,"missing contract pin and eligibility")
+		return
+	await _branches(main,gs,expect)
+
+func _branches(main,gs,expect: Callable) -> void:
+	var sponsors := {"vanguard":"c_extract_1","wildkeepers":"c_harvest_5","chrono_order":"c_lore_1","synth_guild":"c_splint_1","black_market":"c_loot_400"}
+	for faction in sponsors:
+		gs.reset_to_fresh_defaults()
+		gs.faction_rep[faction] = 50
+		var id: String = "sponsor_"+faction
+		expect.call(CitadelMarket.quote(id).error != "","rank alone cannot claim "+id)
+		gs.completed_contracts.append(sponsors[faction])
+		var q := CitadelMarket.quote(id)
+		expect.call(q.error == "" and CitadelMarket.purchase(q).error == "" and CitadelMarket.purchase(q).error != "","one specialist order "+id)
+	gs.reset_to_fresh_defaults()
+	expect.call(gs.pin_contract("c_boss_1") != "" and gs.pin_contract("unknown") != "","locked and unknown pins denied")
+	SaveManager.simulate_local_write_failure = true
+	var error: String = gs.pin_contract("c_lore_1")
+	SaveManager.simulate_local_write_failure = false
+	expect.call(error != "" and gs.pinned_contract == "","pin rollback")
+	expect.call(gs.pin_contract("c_lore_1") == "" and SaveManager.load_game() and gs.pinned_contract == "c_lore_1","pin persists")
+	main.load_raid()
+	await main.get_tree().process_frame
+	var w = main.current_world
+	var run_id: int = gs.session.active_run_id
+	gs.record_contract_event("kills",3,run_id+1)
+	gs.record_contract_event("kills",-8,run_id)
+	gs.record_contract_event("extracts",1,run_id)
+	expect.call(gs.session.contract_deltas.is_empty() and gs.pin_contract("c_kill_6") != "","invalid events and field pin rejected")
+	var terminal: Dictionary = load("res://tests/extraction_checks.gd").new().site(w,"lore")
+	w.player.global_position = terminal.pos
+	w._update_best_interactable()
+	w._on_player_interact()
+	expect.call(gs.session.contract_deltas.get("c_lore_1") == 1,"live terminal interaction")
+	gs.record_contract_event("harvests",3,run_id)
+	gs.record_contract_event("bosses",1,run_id)
+	w._finish_raid(true)
+	main._on_debrief_return_citadel()
+	expect.call(SaveManager.load_game() and gs.contract_progress.c_harvest_5 == 3 and gs.completed_contracts.has("c_lore_1") and not gs.completed_contracts.has("c_boss_1"),"partial harvest and terminal bank, boss waits")
+	for outcome in ["KIA","EXTRACTED"]:
+		main.load_raid()
+		await main.get_tree().process_frame
+		gs.record_contract_event("harvests",9,gs.session.active_run_id)
+		main.current_world.finish_raid_with_reason(outcome)
+		main._on_debrief_return_citadel()
+		expect.call(gs.contract_progress.c_harvest_5 == (3 if outcome == "KIA" else 5) and not gs.contract_progress.has("c_harvest_9"),"partial bank isolated "+outcome)
+	var old: Dictionary = gs.serialize()
+	old.erase("pinned_contract")
+	old.contract_progress = {"c_deploy_4":2,"c_kill_6":-4,"future":9}
+	old.completed_contracts = ["c_extract_1","c_extract_1","future_done"]
+	gs.hydrate(old)
+	expect.call(gs.pin_contract("c_deploy_4") == "" and gs.contract_progress.c_deploy_4 == 2 and gs.contract_progress.get("c_kill_6",0) == 0 and gs.contract_progress.future == 9 and gs.completed_contracts.count("c_extract_1") == 1 and gs.completed_contracts.has("future_done"),"schema v2 grandfathering and future IDs")
+	gs.reset_to_fresh_defaults()
