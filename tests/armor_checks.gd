@@ -206,3 +206,44 @@ func outcomes(main,gs,expect: Callable) -> void:
 	expect.call(modal._list.get_child_count()<=51,"service list has bounded page length")
 	main.close_all_modals()
 	gs.reset_to_fresh_defaults()
+
+	var first: String=gs.kit.issue_armor("shadow_Boots")
+	gs.kit.wear(first)
+	main.load_raid()
+	await tree.process_frame
+	main.current_world.request_abandon_raid()
+	main._on_debrief_return_citadel()
+	SaveManager.load_game()
+	var replacement: String=gs.kit.issue_armor("shadow_Boots")
+	expect.call(first!=replacement,"lost serial is never reassigned to newly manufactured replacement")
+	gs.reset_to_fresh_defaults()
+	var bad: Dictionary=Registry.ARMOR_SETS.vanguard.duplicate(true)
+	bad.id="invalid_resistance"
+	bad.kinetic_resist=1.3
+	expect.call(ArmorCatalog.new().register_family(bad)!="","reject impossible kinetic resistance")
+	bad.kinetic_resist=0.1
+	bad.wear_rate=-0.1
+	expect.call(ArmorCatalog.new().register_family(bad)!="","reject negative wear rate")
+	bad.wear_rate=0.1
+	bad.growth={"kinetic_resist":0.0001}
+	var c:=ArmorCatalog.new()
+	expect.call(c.register_family(bad)=="" and is_equal_approx(c.resolve_piece(bad.id,"Helm",{"level":1000}).kinetic_resist,0.1999),"level 1000 calculated without generated levels")
+	for pair in [[0.64,"lower"],[0.65,"torso"],[1.44,"torso"],[1.45,"head"],[1.81,"torso"]]:
+		expect.call(DamageResolver.region_at_height(pair[0])==pair[1],"projectile region "+str(pair))
+	var data: Dictionary=gs.serialize()
+	data.equipment_kit.armor_extensions={"scavenger_Helm":{"level":"invalid"}}
+	expect.call(not SaveManager.import_save_json(JSON.stringify(data)).ok,"reject malformed known level before replacing profile")
+	gs.reset_to_fresh_defaults()
+	gs.armor_durability.Helm=40
+	gs.estate_rooms.armory=true
+	var q: Dictionary=gs.equipped_repair_quote()
+	expect.call(gs.repair_all_armor(q)==65 and gs.credits==585 and gs.repair_all_armor(q)==0,"bulk discount once and no replay")
+	gs.reset_to_fresh_defaults()
+	var vest: String=gs.kit.issue_armor("vanguard_Chest")
+	gs.kit.stored_condition[vest]=60.0
+	SaveManager.simulate_local_write_failure=true
+	var error: String=gs.workshop.service("loom_tailor","specialist:armor:"+vest)
+	SaveManager.simulate_local_write_failure=false
+	expect.call(error!="" and gs.kit.armor_condition(vest)==60 and gs.credits==650,"stored specialist write failure restored")
+	expect.call(gs.workshop.service("loom_tailor","specialist:armor:"+vest)=="" and gs.credits==602 and gs.kit.armor_condition(vest)==100,"stored repair retry charged once")
+	gs.reset_to_fresh_defaults()
