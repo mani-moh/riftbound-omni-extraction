@@ -9,6 +9,7 @@ var hp: float = 1800.0
 var max_hp: float = 1800.0
 var shield: float = 450.0
 var max_shield: float = 450.0
+var armor: float = 0.35
 var phase: int = 1
 var primed_element: String = ""
 var attack_timer: float = 2.0
@@ -35,6 +36,7 @@ func setup_for_biome(biome: Dictionary, diff_hp_mult: float) -> void:
 	hp = max_hp
 	max_shield = max_hp * 0.22
 	shield = max_shield
+	armor = clampf(float(boss_spec.get("armor", 0.35)), 0.0, 1.0)
 	phase = 1
 	_build_visual()
 
@@ -391,26 +393,27 @@ func _process(delta: float) -> void:
 func apply_hit(amount: float, element: String, is_weakpoint: bool = false, infusion: Dictionary = {}) -> Dictionary:
 	if not alive:
 		return {}
+	return apply_weapon_hit({"dmg":amount,"range":0.1,"falloff_floor":1.0,"penetration":0.2,"element":element},0.0,is_weakpoint,infusion)
+
+
+func apply_weapon_hit(stats: Dictionary, distance: float, is_weakpoint := false, infusion := {}) -> Dictionary:
+	if not alive:
+		return {}
 	_hit_flash_t = 0.12
 	var trophy_perks: Dictionary = GameState.compute_trophy_perks()
-	var res: Dictionary = CombatPipeline.resolve_hit(amount, element, primed_element, is_weakpoint, false, infusion, float(trophy_perks["crit_bonus"]))
+	var res: Dictionary = WeaponImpactResolver.resolve(stats, distance, armor, shield, hp, is_weakpoint, str(stats.get("element", "Kinetic")), primed_element, infusion, float(trophy_perks["crit_bonus"]))
 	primed_element = str(res["next_prime"])
 	var fb_slow: float = float(res.get("frostbite_slow", 0.0))
 	if fb_slow > 0.0:
 		slow_timer = maxf(slow_timer, 3.5)
 		slow_amount = maxf(slow_amount, fb_slow)
-	elif element == "Ice":
+	elif str(stats.get("element", "")) == "Ice":
 		slow_timer = maxf(slow_timer, 2.5)
 		slow_amount = maxf(slow_amount, 0.25)
-	var final_dmg: float = float(res["final_dmg"])
-	if shield > 0.0:
-		var ab: float = minf(shield, final_dmg)
-		shield -= ab
-		final_dmg -= ab
-	if final_dmg > 0.0:
-		hp = maxf(0.0, hp - final_dmg)
+	shield = maxf(0.0, shield - float(res.get("shield_damage", 0.0)))
+	hp = maxf(0.0, hp - float(res.get("health_damage", 0.0)))
 
-	EventBus.damage_dealt.emit(entity_id, float(res["final_dmg"]), element, bool(res["is_crit"]), global_position + Vector3(0, 4.2, 0), false)
+	EventBus.damage_dealt.emit(entity_id, float(res.get("actual_damage", 0.0)), str(stats.get("element", "Kinetic")), bool(res["is_crit"]), global_position + Vector3(0, 4.2, 0), false)
 
 	var next_phase: int = BossBehaviors.get_phase(hp, max_hp)
 	if next_phase != phase:

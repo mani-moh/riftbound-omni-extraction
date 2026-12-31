@@ -80,6 +80,7 @@ func _ready() -> void:
 
 	vfx_pool.attach_to_scene(self)
 	interactables = CitadelHubKit.build_citadel(self)
+	interactables.append({"kind":"range_reset","label":"[E] Reset Training Targets","pos":Vector3(26.0,1.0,8.5),"range":4.2})
 
 	player = PLAYER_SCENE.instantiate()
 	player.position = Vector3(0.0, 1.2, 6.0)
@@ -314,6 +315,8 @@ func _on_player_interact() -> void:
 		player.start_zipline(best_interactable["from"], best_interactable["to"])
 	elif kind == "teleporter":
 		_use_teleporter(int(best_interactable.get("piece_id", -1)), bool(best_interactable.get("powered", false)))
+	elif kind == "range_reset":
+		reset_training_targets()
 	elif kind in ["station", "portal", "npc"]:
 		EventBus.station_opened.emit(str(best_interactable.get("id", "hub_command")))
 
@@ -393,12 +396,20 @@ func _on_player_fire(origin: Vector3, dir: Vector3, stats: Dictionary) -> void:
 					vfx_pool.spawn_burst(end2, Color("#fbbf24"), 6, 5.0)
 			var collider: Object = hit["collider"]
 			if collider is Node and collider.is_in_group("target_dummy"):
+				var target: TrainingTarget = collider.get_meta("training_target") as TrainingTarget
 				var dummy_y: float = (collider as Node3D).global_position.y if collider is Node3D else 0.0
 				var is_wp: bool = end_pos.y > dummy_y + 1.35
-				var final_dmg: float = float(stats["dmg"]) * (1.65 if is_wp else 1.0)
+				var impact := WeaponImpactResolver.resolve(stats, origin.distance_to(end_pos), target.armor, target.shield, target.health, is_wp, elem)
+				var actual := target.apply_impact(impact)
 				AudioManager.play_sfx("weakpoint_ping" if is_wp else "hit_tick")
-				EventBus.damage_dealt.emit(collider.get_instance_id(), final_dmg, elem, is_wp, end_pos, false)
-				EventBus.notification_pushed.emit("Target Dummy %s: %.0f %s DMG" % ["CRIT" if is_wp else "Hit", final_dmg, elem], "#fbbf24" if is_wp else "#e2e8f0")
+				EventBus.damage_dealt.emit(collider.get_instance_id(), actual.actual_damage, elem, is_wp, end_pos, false)
+				EventBus.notification_pushed.emit("Target Dummy %s: %.0f total • %.0f shield / %.0f body • %.0fm" % ["CRIT" if is_wp else "Hit", actual.actual_damage, actual.shield_damage, actual.health_damage, origin.distance_to(end_pos)], "#fbbf24" if is_wp else "#e2e8f0")
+
+func reset_training_targets() -> void:
+	for node: Node in get_tree().get_nodes_in_group("target_dummy"):
+		if node.has_meta("training_target"):
+			(node.get_meta("training_target") as TrainingTarget).reset_target()
+	EventBus.notification_pushed.emit("Training targets reset.", "#38bdf8")
 
 
 func _on_ability_world(ab_id: String, origin: Vector3, dir: Vector3, aim_pos: Vector3) -> void:

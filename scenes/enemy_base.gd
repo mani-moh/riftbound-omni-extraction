@@ -10,6 +10,7 @@ var hp: float = 95.0
 var max_hp: float = 95.0
 var shield: float = 0.0
 var max_shield: float = 0.0
+var armor: float = 0.0
 var dmg: float = 12.0
 var move_speed: float = 5.4
 var detect_range: float = 34.0
@@ -74,6 +75,7 @@ func setup(eid: int, arch: String, fac: String, diff_hp_mult: float, diff_dmg_mu
 	hp = max_hp
 	max_shield = float(spec["shield"]) * diff_hp_mult
 	shield = max_shield
+	armor = clampf(float(spec.get("armor", 0.0)), 0.0, 1.0)
 	dmg = float(spec["dmg"]) * diff_dmg_mult
 	move_speed = float(spec["speed"])
 	detect_range = float(spec["detect"])
@@ -455,13 +457,20 @@ func _has_line_of_sight(target: Node3D) -> bool:
 func apply_hit(amount: float, element: String, is_weakpoint: bool = false, infusion: Dictionary = {}) -> Dictionary:
 	if not alive:
 		return {}
+	var stats := {"dmg": amount, "range": 0.1, "falloff_floor": 1.0, "penetration": 0.2, "element": element}
+	return apply_weapon_hit(stats, 0.0, is_weakpoint, infusion)
+
+
+func apply_weapon_hit(stats: Dictionary, distance: float, is_weakpoint := false, infusion := {}) -> Dictionary:
+	if not alive:
+		return {}
 	_hit_flash_t = 0.12
 	if ai_state == AIState.PATROL or ai_state == AIState.INVESTIGATE:
 		ai_state = AIState.ALERT
 		alert_timer = 0.9
 		_update_alert_indicator()
 	var trophy_perks: Dictionary = GameState.compute_trophy_perks()
-	var res: Dictionary = CombatPipeline.resolve_hit(amount, element, primed_element, is_weakpoint, false, infusion, float(trophy_perks["crit_bonus"]))
+	var res: Dictionary = WeaponImpactResolver.resolve(stats, distance, armor, shield, hp, is_weakpoint, str(stats.get("element", "Kinetic")), primed_element, infusion, float(trophy_perks["crit_bonus"]))
 	primed_element = str(res["next_prime"])
 	prime_timer = 5.5 if not primed_element.is_empty() else 0.0
 
@@ -469,26 +478,23 @@ func apply_hit(amount: float, element: String, is_weakpoint: bool = false, infus
 	if fb_slow > 0.0:
 		slow_timer = maxf(slow_timer, 3.5)
 		slow_amount = maxf(slow_amount, fb_slow)
-	elif element == "Ice":
+	elif str(stats.get("element", "")) == "Ice":
 		slow_timer = maxf(slow_timer, 3.5)
 		slow_amount = maxf(slow_amount, 0.35)
 
-	var final_dmg: float = float(res["final_dmg"])
-	if shield > 0.0:
-		var ab: float = minf(shield, final_dmg)
-		shield -= ab
-		final_dmg -= ab
-		if shield <= 0.0:
+	var shield_loss: float = minf(shield, float(res.get("shield_damage", 0.0)))
+	var health_loss: float = minf(hp, float(res.get("health_damage", 0.0)))
+	shield -= shield_loss
+	hp -= health_loss
+	if shield <= 0.0 and shield_loss > 0.0:
 			stun_timer = 1.1
 			AudioManager.play_sfx_3d("shield_shatter", global_position)
-	if final_dmg > 0.0:
-		hp -= final_dmg
 
 	if not str(res["reaction_name"]).is_empty():
 		AudioManager.play_sfx_3d("elemental_reaction", global_position)
 		EventBus.elemental_reaction.emit(str(res["reaction_name"]), str(res["reaction_color"]), float(res["reaction_mult"]), global_position + Vector3(0, 1.5, 0))
 
-	EventBus.damage_dealt.emit(entity_id, float(res["final_dmg"]), element, bool(res["is_crit"]), global_position + Vector3(0, 1.6, 0), false)
+	EventBus.damage_dealt.emit(entity_id, float(res.get("actual_damage", 0.0)), str(stats.get("element", "Kinetic")), bool(res["is_crit"]), global_position + Vector3(0, 1.6, 0), false)
 
 	if hp <= 0.0 and alive:
 		alive = false

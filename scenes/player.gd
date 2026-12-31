@@ -1569,13 +1569,7 @@ func _try_fire_weapon() -> void:
 		var recoil_scale: float = lerpf(1.0, 0.45, ads_blend)
 		recoil_offset = 0.095 * recoil_scale
 		recoil_pitch = 0.12 * recoil_scale
-		var cam_kick: float = 0.012
-		if cls_raw in ["Sniper", "Launcher", "Shotgun"]:
-			cam_kick = 0.028
-		elif cls_raw in ["DMR", "Pistol"]:
-			cam_kick = 0.016
-		elif cls_raw == "SMG":
-			cam_kick = 0.007
+		var cam_kick: float = float(stats.get("recoil", 0.12)) * 0.10
 		_cam_recoil_pitch = minf(0.11, _cam_recoil_pitch + cam_kick * recoil_scale)
 		spread_bloom = minf(0.055, spread_bloom + (0.0075 if cls_raw != "Sniper" else 0.018) * recoil_scale)
 		muzzle_timer = 0.055

@@ -2,6 +2,8 @@ class_name CombatPipeline
 extends RefCounted
 ## Deterministic weapon stat aggregation, elemental priming/reactions, weakpoints, and infusion procs.
 
+const CLASS_DEFAULTS := {"Rifle":{"penetration":0.20,"falloff_floor":0.55,"recoil":0.12},"Pistol":{"penetration":0.12,"falloff_floor":0.50,"recoil":0.10},"SMG":{"penetration":0.12,"falloff_floor":0.48,"recoil":0.08},"Shotgun":{"penetration":0.10,"falloff_floor":0.35,"recoil":0.18},"DMR":{"penetration":0.42,"falloff_floor":0.62,"recoil":0.16},"Sniper":{"penetration":0.60,"falloff_floor":0.70,"recoil":0.20},"LMG":{"penetration":0.24,"falloff_floor":0.52,"recoil":0.14},"Energy":{"penetration":0.28,"falloff_floor":0.58,"recoil":0.11},"Launcher":{"penetration":0.30,"falloff_floor":0.50,"recoil":0.19},"Bow":{"penetration":0.28,"falloff_floor":0.64,"recoil":0.09},"Melee":{"penetration":0.35,"falloff_floor":1.0,"recoil":0.05}}
+
 
 static func accepts_attachment(wid: String, aid: String) -> bool:
 	wid = wid.get_slice("~", 0)
@@ -25,6 +27,7 @@ static func compute_weapon_stats(weapon_id: String, attachments: Dictionary = {}
 	var rng: float = float(base.get("range", 80.0))
 	var spread: float = float(base.get("spread", 0.015))
 	var element: String = str(base.get("element", "Kinetic"))
+	var class_defaults: Dictionary = CLASS_DEFAULTS.get(str(base.get("class", "Rifle")), CLASS_DEFAULTS.Rifle)
 	var crit_chance: float = 0.12
 
 	# Apply 4-slot attachments
@@ -78,6 +81,9 @@ static func compute_weapon_stats(weapon_id: String, attachments: Dictionary = {}
 		"pellets": int(base.get("pellets", 1)),
 		"is_melee": bool(base.get("is_melee", false)),
 		"crit_chance": crit_chance,
+		"penetration": float(base.get("penetration", class_defaults.penetration)),
+		"falloff_floor": float(base.get("falloff_floor", class_defaults.falloff_floor)),
+		"recoil": float(base.get("recoil", class_defaults.recoil)),
 		"special": str(base.get("special", "")),
 		"innate": str(base.get("innate", "")),
 	}

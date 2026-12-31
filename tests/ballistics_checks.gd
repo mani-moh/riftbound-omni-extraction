@@ -34,7 +34,7 @@ func run(main, gs, expect: Callable) -> void:
 	expect.call(first.shield_damage == 30.0 and target.shield == 70.0 and target.health == 500.0, "range target records shield impact")
 	target.reset_target()
 	expect.call(target.shield == 100.0 and target.health == 500.0 and target.report.shots == 0, "range reset clears state and report")
-	var before_xp := gs.skill_xp.Combat
+	var before_xp: int = int(gs.skill_xp.Combat)
 	target.apply_impact(body)
 	expect.call(gs.skill_xp.Combat == before_xp, "range target gives no progression")
 	main.queue_free()

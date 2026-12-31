@@ -343,14 +343,14 @@ const SKILL_TRACKS: Array[String] = ["Combat", "Survival", "Crafting", "Engineer
 const ENEMY_FACTIONS: Array[String] = ["Raiders", "Automata", "Wildlife", "Cultists", "Syndicate", "Boss"]
 
 const ENEMY_ARCHETYPES: Dictionary = {
-	"grunt": {"hp": 95.0, "shield": 0.0, "dmg": 12.0, "speed": 5.4, "detect": 34.0, "range": 24.0, "color": "#ef4444", "xp": 28},
+	"grunt": {"hp": 95.0, "shield": 0.0, "armor": 0.05, "dmg": 12.0, "speed": 5.4, "detect": 34.0, "range": 24.0, "color": "#ef4444", "xp": 28},
 	"rusher": {"hp": 75.0, "shield": 0.0, "dmg": 18.0, "speed": 8.4, "detect": 38.0, "range": 3.2, "color": "#f97316", "xp": 32},
-	"sniper": {"hp": 80.0, "shield": 30.0, "dmg": 26.0, "speed": 4.2, "detect": 52.0, "range": 48.0, "color": "#a855f7", "xp": 42},
-	"drone": {"hp": 70.0, "shield": 45.0, "dmg": 14.0, "speed": 7.2, "detect": 40.0, "range": 28.0, "color": "#22d3ee", "xp": 36},
+	"sniper": {"hp": 80.0, "shield": 30.0, "armor": 0.18, "dmg": 26.0, "speed": 4.2, "detect": 52.0, "range": 48.0, "color": "#a855f7", "xp": 42},
+	"drone": {"hp": 70.0, "shield": 45.0, "armor": 0.12, "dmg": 14.0, "speed": 7.2, "detect": 40.0, "range": 28.0, "color": "#22d3ee", "xp": 36},
 	"hound": {"hp": 65.0, "shield": 0.0, "dmg": 16.0, "speed": 9.2, "detect": 36.0, "range": 2.6, "color": "#84cc16", "xp": 30},
-	"cultist": {"hp": 110.0, "shield": 50.0, "dmg": 20.0, "speed": 5.0, "detect": 40.0, "range": 30.0, "color": "#ec4899", "xp": 48},
-	"assassin": {"hp": 100.0, "shield": 40.0, "dmg": 28.0, "speed": 9.5, "detect": 42.0, "range": 4.0, "color": "#f43f5e", "xp": 56},
-	"boss": {"hp": 1800.0, "shield": 450.0, "dmg": 34.0, "speed": 5.8, "detect": 75.0, "range": 42.0, "color": "#fbbf24", "xp": 350},
+	"cultist": {"hp": 110.0, "shield": 50.0, "armor": 0.15, "dmg": 20.0, "speed": 5.0, "detect": 40.0, "range": 30.0, "color": "#ec4899", "xp": 48},
+	"assassin": {"hp": 100.0, "shield": 40.0, "armor": 0.10, "dmg": 28.0, "speed": 9.5, "detect": 42.0, "range": 4.0, "color": "#f43f5e", "xp": 56},
+	"boss": {"hp": 1800.0, "shield": 450.0, "armor": 0.35, "dmg": 34.0, "speed": 5.8, "detect": 75.0, "range": 42.0, "color": "#fbbf24", "xp": 350},
 }
 
 const MATERIALS: Dictionary = {

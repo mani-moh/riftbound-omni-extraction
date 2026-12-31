@@ -2249,7 +2249,7 @@ func _on_player_fire(origin: Vector3, dir: Vector3, stats: Dictionary) -> void:
 				var wp_height: float = 2.8 if hit_node == boss else 1.35
 				var is_wp: bool = end_pos.y > (hit_node as Node3D).global_position.y + wp_height
 				var is_crit_hit: bool = is_wp or (randf() < float(stats.get("crit_chance", 0.12)))
-				var res: Dictionary = hit_node.call("apply_hit", dmg, elem, is_crit_hit, inf)
+				var res: Dictionary = hit_node.call("apply_weapon_hit", stats, origin.distance_to(end_pos), is_crit_hit, inf) if hit_node.has_method("apply_weapon_hit") else hit_node.call("apply_hit", dmg, elem, is_crit_hit, inf)
 				AudioManager.play_sfx("weakpoint_ping" if is_crit_hit else "hit_tick")
 				_apply_lifesteal(res, berserk_ls)
 				if str(inf.get("name", "")) == "Chain Lightning":

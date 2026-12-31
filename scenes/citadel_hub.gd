@@ -385,6 +385,9 @@ static func build_citadel(parent: Node3D) -> Array[Dictionary]:
 		dummy.name = "TargetDummy_%d" % d
 		dummy.position = dpos
 		dummy.add_to_group("target_dummy")
+		var training_target := TrainingTarget.new()
+		training_target.configure(500.0, 100.0)
+		dummy.set_meta("training_target", training_target)
 		_add_cyl(dummy, 0.55, 0.68, 0.18, Vector3(0.0, -0.92, 0.0), dark_trim, 10)
 		_add_cyl(dummy, 0.11, 0.16, 0.95, Vector3(0.0, -0.45, 0.0), light_metal, 8)
 		_add_box(dummy, Vector3(0.86, 0.92, 0.34), Vector3(0.0, 0.28, 0.0), dummy_mat)
