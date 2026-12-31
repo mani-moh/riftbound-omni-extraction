@@ -23,6 +23,22 @@ Open **K → Market & Contracts**. Selling exchanges all listed contraband and i
 - Compare selling a spare weapon with dismantling it. The buyback price accounts for wear and caps the full-condition price of craftable models at 80% of the fabrication fee. Make room for returned rounds and fittings. Insurance refunds the premium paid when you cancel before departure.
 - Each cast pays once. After a successful catch, allow two seconds for the next cast. If storage is full, free space and retry in the same world to collect the held catch.
 
+## Faction contracts
+
+Open **K → Market & Contracts** and scroll to **Faction Contracts**. Pin a job for guidance or unpin it to return to automatic guidance. Finishing a pinned stage moves the pin to its follow-up when one is available. All available jobs can progress. In a raid, look for **JOB** beside relevant surveyed points on the tactical map and use **Track** to set a waypoint. When an objective is met, head for an exit.
+
+**Extract to keep field progress.** Death or abandonment discards this attempt's progress. Previous extractions stay banked. The debrief shows credit, XP and reputation awards. A failed save can be retried without repeating the mission. Home crafting saves immediately. Old profiles retain previously completed jobs and partial counters.
+
+| Sponsor | Path | Daily stock with Friendly standing and the indicated job |
+|---|---|---|
+| Vanguard | Extract once; separately, defeat 6 hostiles and then 12 more | 60 Kinetic rounds after extracting |
+| Synth-Guild | Craft a Field Splint at home, then place 3 and later 4 more field modules | 2 Nano-Shield Cells after crafting |
+| Wildkeepers | Harvest 5 nodes, then 9 more | 2 Field Splints after the first 5 |
+| Black Market | Extract 400 new loot value, then open a vault | 16 shells after the first 400 |
+| Chrono-Order | Decode a lore terminal, then defeat a sector boss | 40 Energy rounds after decoding |
+
+See the [Sprint 11.5 audit](docs/releases/sprint-11.5.plan.md) and [verification](docs/releases/sprint-11.5.tdd.md).
+
 ## First expedition
 
 - **K → Armory:** select a slot before fitting a weapon. Buy into an empty slot to carry it immediately. With an occupied slot or insured kit, purchases stay home. Buy reserve ammunition here and pack it in the inventory. Your first Vanguard starts with 36 loaded rounds. If you deploy with an empty Vanguard and no spare Kinetic rounds you get one temporary magazine. It cannot be unloaded or sold.
