@@ -12,6 +12,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	seed(914009)
 	var main_scene: PackedScene = load("res://scenes/Main.tscn")
 	var game_state: Node = root.get_node("GameState")
 	var registry: Node = root.get_node("Registry")

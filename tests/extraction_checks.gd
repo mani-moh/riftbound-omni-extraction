@@ -1,0 +1,162 @@
+extends RefCounted
+
+const DRIVE := "Encrypted Hard Drive"
+const TOKEN := "Extraction Beacon Token"
+const HOLDS := {"Perimeter":12,"Powered":15,"Skiff":10,"Loud":32,"Rift":24}
+const FACTORS := {"Perimeter":1.0,"Powered":1.25,"Skiff":1.2,"Loud":1.5,"Rift":1.8}
+
+func site(w, route: String) -> Dictionary:
+	for it in w.interactables:
+		if it.get("beacon_type") == route or it.kind == route: return it
+	return {}
+
+func visit(w, route: String) -> void:
+	w.player.global_position = site(w,route).pos
+	w.player.velocity = Vector3.ZERO
+	w._update_best_interactable()
+
+func key(tree, code: int, pad := false) -> void:
+	for down in [true,false]:
+		var event = InputEventJoypadButton.new() if pad else InputEventKey.new()
+		if pad: event.button_index = code
+		else:
+			event.keycode = code
+			event.physical_keycode = code
+		event.pressed = down
+		tree.root.push_input(event,true)
+
+func tap(tree, button) -> void:
+	var at: Vector2 = button.get_global_rect().get_center()
+	for down in [true,false]:
+		var e := InputEventScreenTouch.new()
+		e.position = at
+		e.index = 4
+		e.pressed = down
+		tree.root.push_input(e,true)
+
+func run(main,gs,expect: Callable) -> void:
+	var tree = main.get_tree()
+	gs.reset_to_fresh_defaults()
+	var vehicle = load("res://scenes/contraption_root.gd").new()
+	vehicle.specs.cargo_pod_count = 1
+	gs.raid_bag[DRIVE] = 1
+	vehicle.toggle_cargo_transfer()
+	expect.call(gs.raid_bag.has(DRIVE) and vehicle.cargo_storage.is_empty(),"test drive cannot orphan packed stock")
+	vehicle.free()
+	gs.safe_pocket["part:holo_sight"] = 1
+	var before: int = gs.unlocked_attachments.count("holo_sight")
+	gs.unpack_item_to_home("safe_pocket","part:holo_sight",1)
+	expect.call(gs.unlocked_attachments.count("holo_sight") == before+1,"protected fitting unpacks to usable stock")
+	var loop := RaidLoop.new()
+	loop.start_extraction("Powered",false,15)
+	var waves := 0
+	for i in 100:
+		if loop.step(1,Vector3.RIGHT*13,false).spawn_wave: waves+=1
+	expect.call(waves==0,"paused transit does not produce endless waves")
+	expect.call(not loop.start_extraction("Loud",true).ok,"cannot replace active hold")
+	gs.reset_to_fresh_defaults()
+	gs.xp=100
+	gs.settings.extract_hold=24
+	gs.selected_mutators.assign(["Fast Collapse"])
+	gs.settings.show_touch_controls=true
+	EventBus.settings_changed.emit()
+	main.load_raid()
+	for i in 4: await tree.process_frame
+	var w = main.current_world
+	visit(w,"Perimeter")
+	tap(tree,main.touch_controls.get_node("PrimaryActions/Action_interact"))
+	expect.call(w.raid_loop.extracting,"screen USE reaches extraction")
+	if not w.raid_loop.extracting: w._on_player_interact()
+	expect.call(is_equal_approx(w.raid_loop.extract_hold_time,24.0/1.15),"departure hold scales before Fast Collapse")
+	gs.add_item_to_active_storage(DRIVE,1,true)
+	w._finish_raid(true)
+	var summary: Dictionary=gs.session.get_committed_summary()
+	expect.call(summary.contract_credits==300 and summary.level_up_credits==100,"contract XP level bonus attributed separately")
+	var balance: int=gs.credits
+	SaveManager.simulate_local_write_failure=true
+	main.post_raid_modal._on_sell_all_contraband()
+	SaveManager.simulate_local_write_failure=false
+	expect.call(gs.credits==balance and gs.stash_fir_items.get(DRIVE)==1 and not main.post_raid_modal._sell_contraband_btn.disabled,"sale save failure rolls back FiR, balance and button")
+	main.post_raid_modal._on_sell_all_contraband()
+	main._on_debrief_return_citadel()
+	SaveManager.load_game()
+	expect.call(gs.credits>balance and not gs.stash.has(DRIVE),"retry sale persisted once")
+	gs.reset_to_fresh_defaults()
+	for material in ["Silicon","Copper"]:
+		expect.call(gs.pack_item_from_home("stash",material,2).ok,"pack solar "+material)
+	main.load_raid()
+	await tree.process_frame
+	w=main.current_world
+	visit(w,"Powered")
+	var pos: Vector3=w.player.global_position-Vector3.RIGHT*9
+	pos.y=BiomeKits.get_terrain_height(pos.x,pos.z)
+	var err: String=w.construction.place([{"type":"solar_panel","pos":pos,"rot":0,"theme":"Timber"}])
+	w._update_best_interactable()
+	expect.call(err=="" and w.best_interactable.label.contains("ONLINE"),"solar updates world prompt: "+err)
+	key(tree,KEY_E)
+	expect.call(w.raid_loop.extracting and w.power_grid_state.total_draw==20,"E reserves 20 W")
+	w.raid_loop.step(1,pos,true)
+	w.construction.configure(1,"enabled",false)
+	w.raid_loop.step(1,pos,false)
+	var rows: Array=w.get_extraction_status_list()
+	expect.call(rows.any(func(r): return r.status=="PAUSED"),"power loss visible")
+	expect.call(rows.any(func(r): return r.status=="BUSY"),"other routes blocked")
+	if not w.has_method("start_route"):
+		expect.call(false,"explicit route/payment revalidation available")
+		return
+	w.track_target("breaker_powered_transit")
+	visit(w,"extract_breaker")
+	key(tree,JOY_BUTTON_B,true)
+	w.construction.power_tick(0.3)
+	w.raid_loop.step(2,w.player.global_position,not w.construction.outage)
+	expect.call(w.waypoint_id=="Powered" and not w.construction.outage and w.raid_loop.extract_progress==1,"alarm redirects to Transit without advancing outside radius")
+	visit(w,"Powered")
+	w.raid_loop.extract_progress=14.99
+	w._physics_process(0.02)
+	expect.call(gs.session.is_debrief() and gs.session.get_committed_summary().success_fee==100,"return resumes into Transit settlement")
+	main._on_debrief_return_citadel()
+	SaveManager.load_game()
+	expect.call(gs.stash.Silicon==2 and gs.stash.Copper==6,"solar materials paid once after reload")
+	await matrix(main,gs,expect)
+
+func matrix(main,gs,expect: Callable) -> void:
+	for biome in Registry.BIOMES:
+		for mode in ["tactical_extraction","high_value_blitz"]:
+			gs.reset_to_fresh_defaults()
+			gs.selected_biome=biome.id
+			gs.selected_raid_mode=mode
+			main.load_raid()
+			await main.get_tree().process_frame
+			var w=main.current_world
+			var label: String=biome.id+" "+mode+" "
+			var rows: Array=w.get_extraction_status_list()
+			expect.call(rows.size()==5 and rows.filter(func(r):return r.status=="LOCKED").size()==1,label+"four locations plus locked Rift")
+			var cash: int=gs.credits
+			expect.call(not w.start_route("Skiff","credits").ok and gs.credits==cash,label+"no remote fare")
+			for route in HOLDS:
+				visit(w,"Loud" if route=="Rift" else route)
+				if route=="Powered":
+					expect.call(not w.start_route(route).ok,label+"offline transit")
+					site(w,route).breaker_flipped=true
+				if route=="Skiff":
+					gs.safe_pocket[TOKEN]=1
+					expect.call(not w.start_route(route,"token").ok and not w.start_route(route).ok,label+"pocket excluded; choice required")
+					gs.raid_bag[TOKEN]=1
+				if route=="Loud":
+					expect.call(not w.start_route("Rift").ok,label+"Rift gate")
+					gs.raid_has_vault_core=true
+				var row: Dictionary=w.route_preview(route)
+				var payment: String="token" if mode=="high_value_blitz" else "credits"
+				var result: Dictionary=w.start_route(route,payment if route=="Skiff" else "")
+				expect.call(result.ok and is_equal_approx(row.hold,HOLDS[route]) and row.hold==w.raid_loop.extract_hold_time,label+route+" preview and start")
+				expect.call(not w.start_route(route,payment).ok,label+route+" duplicate rejected")
+				var mult:=1.35 if mode=="high_value_blitz" else 1.0
+				expect.call(row.fee==roundi(80*FACTORS[route]*mult),label+route+" projected fee")
+				w.raid_loop.step(1,w.raid_loop.extract_pos+Vector3(12,40,0))
+				w.raid_loop.step(1,w.raid_loop.extract_pos+Vector3(12.01,0,0))
+				expect.call(w.raid_loop.extract_progress==1,label+route+" horizontal boundary")
+				w.cancel_extraction()
+				expect.call(not w.raid_loop.extracting and w.raid_loop.extract_progress==0 and w.construction.transit.is_empty(),label+route+" cancel releases load")
+			expect.call(gs.credits==cash-(150 if mode=="tactical_extraction" else 0) and gs.raid_bag.get(TOKEN,0)==(1 if mode=="tactical_extraction" else 0),label+"exact fare retained")
+			w.request_abandon_raid()
+			main._on_debrief_return_citadel()

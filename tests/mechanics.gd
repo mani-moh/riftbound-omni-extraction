@@ -235,6 +235,7 @@ func _initialize() -> void:
 	main.load_raid()
 	await process_frame
 	load("res://tests/sprint85_checks.gd").new().run(main,gs,expect)
+	await load("res://tests/extraction_checks.gd").new().run(main,gs,expect)
 	main.queue_free()
 	await process_frame
 	print("PASS mechanics: " if failures == 0 else "FAILED mechanics: ", checks - failures, "/", checks)
