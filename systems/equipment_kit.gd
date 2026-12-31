@@ -72,6 +72,25 @@ func armor_uid(slot: String) -> String:
 	var uid := str(worn.get(slot, base))
 	return uid if uid.get_slice("~",0) == base else base
 
+func armor_condition(uid: String) -> float:
+	var slot := uid.get_slice("~",0).rsplit("_",true,1)[-1]
+	if slot in ArmorEngine.SLOTS and armor_uid(slot)==uid: return float(GameState.armor_durability[slot])
+	return clampf(float(stored_condition.get(uid,100.0)),0,100)
+
+func set_armor_condition(uid: String, value: float) -> void:
+	var slot := uid.get_slice("~",0).rsplit("_",true,1)[-1]
+	if slot in ArmorEngine.SLOTS and armor_uid(slot)==uid:
+		GameState.armor_durability[slot]=clampf(value,0,100)
+	else: stored_condition[uid]=clampf(value,0,100)
+
+func armor_snapshot() -> Dictionary:
+	var out := {}
+	for uid in field_armor: out[uid] = armor_condition(uid)
+	for slot in ArmorEngine.SLOTS:
+		var uid := armor_uid(slot)
+		out[uid] = armor_condition(uid)
+	return out
+
 func issue_armor(base: String) -> String:
 	var uid := _new_id(base) if GameState.unlocked_armor.has(base) else base
 	GameState.unlocked_armor[uid] = true

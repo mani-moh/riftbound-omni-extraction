@@ -437,17 +437,16 @@ func _build_deploy_tab() -> void:
 	action_flow.add_child(ins_btn)
 
 	var arm_avg: float = GameState.get_average_armor_durability()
-	var arm_cost: int = GameState.get_armor_repair_cost()
+	var armor_quote := GameState.equipped_repair_quote()
+	var arm_cost: int = armor_quote.cost
 	var arm_rep_btn: Button = Button.new()
 	arm_rep_btn.text = "REPAIR ARMOR (%.0f%% -> %d cr)" % [arm_avg, arm_cost] if arm_cost > 0 else "ARMOR 100%%"
 	arm_rep_btn.disabled = arm_cost <= 0 or GameState.credits < arm_cost
 	UiTheme.style_button_accent(arm_rep_btn, UiTheme.ACCENT_TEAL, false)
 	arm_rep_btn.pressed.connect(func() -> void:
-		var paid: int = GameState.repair_all_armor()
-		if paid > 0:
-			AudioManager.play_sfx("anvil_strike")
-			SaveManager.save_game()
-			refresh_ui()
+		var paid := GameState.repair_all_armor(armor_quote)
+		if paid > 0: AudioManager.play_sfx("anvil_strike")
+		refresh_ui()
 	)
 	action_flow.add_child(arm_rep_btn)
 

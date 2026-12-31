@@ -3,6 +3,14 @@ extends RefCounted
 ## 3-slot Exo-Armor stat aggregation and 3-piece Set Bonus evaluation across all 5 sets.
 
 
+const REGIONS := {"head":"Helm", "torso":"Chest", "lower":"Boots", "Helm":"Helm", "Chest":"Chest", "Boots":"Boots"}
+const SLOTS := ["Helm","Chest","Boots"]
+const DEFAULT_EFFECTS := {"storm_mult":1.0,"cd_mult":1.0,"extract_bonus":0.0,"reload_mult":1.0,
+	"crit_bonus":0.0,"harvest_speed_bonus":0.0,"regen_mult":1.0,"backstab_mult":1.0}
+
+static func effective_resistance(base: float, condition: float) -> float:
+	return clampf(base,0,0.65)*lerpf(0.35,1.0,clampf(condition/100.0,0,1))
+
 static func compute_armor_stats(equipped: Dictionary) -> Dictionary:
 	var hp: float = 0.0
 	var shield: float = 0.0
@@ -13,7 +21,7 @@ static func compute_armor_stats(equipped: Dictionary) -> Dictionary:
 	var detect_mult: float = 1.0
 	var set_counts: Dictionary = {}
 
-	for slot: String in ["Helm", "Chest", "Boots"]:
+	for slot: String in SLOTS:
 		var set_id: String = str(equipped.get(slot, ""))
 		if not Registry.ARMOR_SETS.has(set_id):
 			continue
@@ -29,31 +37,14 @@ static func compute_armor_stats(equipped: Dictionary) -> Dictionary:
 
 	var active_set_id: String = ""
 	var active_set_name: String = ""
-	var storm_mult: float = 1.0
-	var cd_mult: float = 1.0
-	var extract_bonus: float = 0.0
-	var reload_mult: float = 1.0
-	var crit_bonus: float = 0.0
-	var harvest_speed_bonus: float = 0.0
-
-	for sid: String in set_counts.keys():
-		if int(set_counts[sid]) >= 3:
+	var result := DEFAULT_EFFECTS.duplicate()
+	for sid: String in set_counts:
+		var definition: Dictionary = Registry.ARMOR_SETS[sid]
+		if set_counts[sid] >= int(definition.get("required",SLOTS.size())):
 			active_set_id = sid
-			active_set_name = str(Registry.ARMOR_SETS[sid]["set_name"])
-			match sid:
-				"scavenger":
-					harvest_speed_bonus = 0.10
-				"vanguard":
-					reload_mult = 0.85
-				"hazmat":
-					storm_mult = 0.60
-				"shadow":
-					crit_bonus = 0.25
-				"chrono_aegis":
-					cd_mult = 0.82
-					extract_bonus = 0.15
-
-	return {
+			active_set_name = definition.set_name
+			result.merge(definition.effects,true)
+	result.merge({
 		"hp": hp,
 		"shield": shield,
 		"bag_slots": floori(bag_slots / 3.0),
@@ -63,10 +54,5 @@ static func compute_armor_stats(equipped: Dictionary) -> Dictionary:
 		"detect_mult": detect_mult,
 		"active_set_id": active_set_id,
 		"active_set_name": active_set_name,
-		"storm_mult": storm_mult,
-		"cd_mult": cd_mult,
-		"extract_bonus": extract_bonus,
-		"reload_mult": reload_mult,
-		"crit_bonus": crit_bonus,
-		"harvest_speed_bonus": harvest_speed_bonus,
-	}
+	})
+	return result

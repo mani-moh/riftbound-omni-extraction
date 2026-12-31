@@ -577,6 +577,9 @@ func get_armor_repair_cost() -> int:
 	var missing: float = 0.0
 	for slot: String in ["Helm", "Chest", "Boots"]:
 		missing += maxf(0.0, 100.0 - clampf(float(armor_durability.get(slot, 100.0)), 0.0, 100.0))
+	return specialist_price(missing)
+
+func specialist_price(missing: float) -> int:
 	var price := armor_repair_price(missing)
 	return roundi(price*0.9) if estate_rooms.get("armory",false) else price
 
@@ -586,13 +589,23 @@ func armor_repair_price(missing: float) -> int:
 	return maxi(10, int(round(missing * 1.2)))
 
 
-func repair_all_armor() -> int:
+func equipped_repair_quote() -> Dictionary:
+	return {"pieces":kit.armor_snapshot(),"cost":get_armor_repair_cost()}
+
+func repair_all_armor(expected: Dictionary = {}) -> int:
+	if not session.can_edit_home(): return 0
+	if not expected.is_empty() and expected != equipped_repair_quote(): return 0
 	var cost: int = get_armor_repair_cost()
 	if cost <= 0 or credits < cost:
 		return 0
+	var old := armor_durability.duplicate()
 	credits -= cost
-	for slot: String in ["Helm", "Chest", "Boots"]:
-		armor_durability[slot] = 100.0
+	for slot in ArmorEngine.SLOTS: armor_durability[slot] = 100.0
+	if not SaveManager.save_game():
+		credits += cost
+		armor_durability = old
+		EventBus.notification_pushed.emit("Repair save failed • credits and condition restored", "#fb7185")
+		return 0
 	EventBus.inventory_changed.emit()
 	return cost
 
@@ -1853,6 +1866,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 	var mode_credit_mult: float = float(mode_spec.get("extract_credit_mult", 1.0))
 
 	# Immutable snapshots of the 4 carried containers after lock
+	var armor_before := kit.armor_snapshot()
 	var snap_bag: Dictionary = raid_bag.duplicate(true)
 	var snap_rig: Dictionary = tactical_rig.duplicate(true)
 	var snap_pouch: Dictionary = material_pouch.duplicate(true)
@@ -2083,8 +2097,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 			if sid == "scavenger":
 				continue
 			var akey: String = kit.armor_uid(aslot)
-			var sname: String = str(Registry.ARMOR_SETS.get(sid, {}).get("name", sid))
-			var alabel: String = "%s %s" % [sname, aslot]
+			var alabel := PackGrid.label("armor:"+akey)
 			if ins_active and covered_armor_keys.has(akey):
 				insured_saved = true
 				recovered_gear.append(alabel)
@@ -2118,6 +2131,16 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 		lost_items[label] = int(lost_items.get(label,0))+int(cargo_lost[key])
 	# Switch in_raid to false BEFORE publishing result & clear transient state
 	var kills_final: int = raid_kills
+	var armor_report: Array[Dictionary] = []
+	var maintenance := 0
+	for uid: String in armor_before:
+		var kept := bool(unlocked_armor.get(uid,false))
+		var insured: bool = manifest.get("insurance",{}).get("armor_keys",[]).has(uid)
+		var outcome := "Lost"
+		if kept:
+			outcome = "Returned" if extracted else ("Insured" if insured else "Protected")
+			maintenance += specialist_price(100.0-float(armor_before[uid]))
+		armor_report.append({"uid":uid,"condition":armor_before[uid],"outcome":outcome})
 	kit.finish_run(extracted, lost_items, brought_home)
 	var boss_final: bool = raid_boss_defeated
 	in_raid = false
@@ -2170,6 +2193,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 		"fir_contraband_bonus": int(sale_quote.get("total_fir_bonus", 0)),
 		"lost_items": lost_items,
 		"lost_gear": lost_gear,
+		"armor_report":armor_report,"maintenance_estimate":maintenance,
 		"recovered_gear": recovered_gear,
 		"protected_bag_items": protected_bag_items,
 		"secured_items": secured_safe_items,

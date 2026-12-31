@@ -1228,10 +1228,14 @@ func trigger_ability(slot: String) -> void:
 
 
 func take_damage(amount: float, source_dir: Vector3 = Vector3.ZERO, is_storm: bool = false) -> void:
-	if amount <= 0.0:
-		return
+	receive_impact(amount,source_dir,"weather" if is_storm else "kinetic")
+
+func receive_impact(amount: float, source_dir: Vector3, channel: String, region := "torso") -> Dictionary:
+	if amount <= 0 or not is_finite(amount) or health<=0 or not DamageResolver.CHANNELS.has(channel): return {}
+	if GameState.session.is_settling() or GameState.session.is_debrief(): return {}
+	var is_storm: bool = DamageResolver.CHANNELS[channel] != "physical"
 	if _invuln_timer > 0.0 and not is_storm:
-		return
+		return {}
 	if _parry_timer > 0.0 and not is_storm:
 		_parry_timer = 0.0
 		if is_instance_valid(_parry_fx_node):
@@ -1240,43 +1244,35 @@ func take_damage(amount: float, source_dir: Vector3 = Vector3.ZERO, is_storm: bo
 		AudioManager.play_sfx("weakpoint_ping")
 		EventBus.notification_pushed.emit("ELEMENTAL PARRY! 3x Reflected Crit!", "#facc15")
 		parry_reflected.emit(source_dir, amount * 3.0)
-		return
-	var armor_stats: Dictionary = ArmorEngine.compute_armor_stats(GameState.equipped_armor)
-	var dmg: float = amount
-	if is_storm:
-		dmg *= float(armor_stats["storm_mult"]) * (1.0 - float(armor_stats["hazard_resist"]))
-		if GameState.active_buffs.has("thermal_resist"):
-			dmg *= 0.35
-	else:
-		# Armor durability scales kinetic damage reduction smoothly down to 35% at 0% durability
-		var avg_dur_frac: float = clampf(GameState.get_average_armor_durability() / 100.0, 0.0, 1.0)
-		var eff_kin_resist: float = float(armor_stats["kinetic_resist"]) * lerpf(0.35, 1.0, avg_dur_frac)
-		dmg *= (1.0 - eff_kin_resist)
-		if _aegis_timer > 0.0:
-			dmg *= 0.40
-		if mech_timer > 0.0:
-			dmg *= 0.45
-		# Degrade equipped armor durability 1.5–4.5% per enemy hit
-		if GameState.in_raid:
-			for aslot: String in ["Helm", "Chest", "Boots"]:
-				var cur_ad: float = float(GameState.armor_durability.get(aslot, 100.0))
-				GameState.armor_durability[aslot] = maxf(0.0, cur_ad - randf_range(1.5, 4.5))
+		return {}
+	var slot: String = ArmorEngine.REGIONS.get(region,"Chest")
+	var uid := GameState.kit.armor_uid(slot)
+	var condition := GameState.kit.armor_condition(uid)
+	var piece: Dictionary = Registry.ARMOR_SETS.get(GameState.equipped_armor.get(slot,""),{})
+	var mult := 1.0
+	if DamageResolver.CHANNELS[channel] == "environment":
+		var stats := ArmorEngine.compute_armor_stats(GameState.equipped_armor)
+		mult = stats.storm_mult*(1.0-stats.hazard_resist)
+		if GameState.active_buffs.has("thermal_resist"): mult *= 0.35
+	elif not is_storm:
+		if _aegis_timer>0: mult *= 0.40
+		if mech_timer>0: mult *= 0.45
+	var result := DamageResolver.resolve(amount,shield,health,channel,region,piece,condition,mult)
 	shield_regen_delay = 4.5
-	var shield_was_zero: bool = shield <= 0.0
-	var shield_before_hit: float = shield
-	var health_before_hit: float = health
-	if shield > 0.0:
-		var absorbed: float = minf(shield, dmg)
-		shield -= absorbed
-		dmg -= absorbed
-		if shield <= 0.0:
-			AudioManager.play_sfx("shield_shatter")
-	if dmg > 0.0:
-		health = maxf(0.0, health - dmg)
-		if health < max_health * 0.28:
-			AudioManager.play_sfx("low_hp_pulse")
-	# Heavy hits or hits when shield is 0 can inflict Bleeding (24%) and Fracture (14%)
-	if GameState.in_raid and not is_storm and (amount >= 18.0 or shield_was_zero or shield <= 0.0):
+	shield -= result.shield
+	health -= result.health
+	if result.shield>0 and shield<=0: AudioManager.play_sfx("shield_shatter")
+	if result.health>0 and health<max_health*0.28: AudioManager.play_sfx("low_hp_pulse")
+	if not GameState.session.can_use_field_items(): result.wear = 0.0
+	if result.wear>0:
+		var after: float = condition-result.wear
+		GameState.kit.set_armor_condition(uid,after)
+		EventBus.armor_hit.emit(slot,after,result.armor)
+		for boundary in [0,25,50]:
+			if condition>boundary and after<=boundary:
+				EventBus.notification_pushed.emit("%s • %.1f%% • %s" % [PackGrid.label("armor:"+uid),after,"BROKEN" if after==0 else "REPAIR ADVISED"],"#fbbf24")
+				break
+	if GameState.session.can_use_field_items() and result.injury:
 		if not is_bleeding and randf() < 0.24:
 			is_bleeding = true
 			EventBus.notification_pushed.emit("BLEEDING (-2.5 HP/s)! Press [H] to apply Bandage or Medkit!", "#fb7185")
@@ -1284,7 +1280,8 @@ func take_damage(amount: float, source_dir: Vector3 = Vector3.ZERO, is_storm: bo
 			is_fractured = true
 			EventBus.notification_pushed.emit("FRACTURE (-22% Move Speed)! Press [H] for Field Medkit!", "#fbbf24")
 	EventBus.player_damaged.emit(amount, source_dir, is_storm)
-	EventBus.player_damage_resolved.emit(maxf(0.0, shield_before_hit - shield), maxf(0.0, health_before_hit - health), source_dir, is_storm)
+	EventBus.player_damage_resolved.emit(result.shield,result.health,source_dir,is_storm)
+	return result
 
 
 func _physics_process(delta: float) -> void:
@@ -1338,7 +1335,7 @@ func _physics_process(delta: float) -> void:
 		acid_dot_dps = 0.0
 	elif acid_dot_timer > 0.0:
 		acid_dot_timer = maxf(0.0, acid_dot_timer - delta)
-		take_damage(acid_dot_dps * delta, Vector3.ZERO, true)
+		receive_impact(acid_dot_dps * delta, Vector3.ZERO, "corrosive")
 
 	# Tick Bleeding Trauma DoT (-2.5 HP/s directly to health)
 	if is_bleeding and GameState.in_raid:
@@ -1357,7 +1354,7 @@ func _physics_process(delta: float) -> void:
 	shield_regen_delay = maxf(0.0, shield_regen_delay - delta)
 	var has_shield_buff: bool = GameState.active_buffs.has("shield_regen")
 	if (shield_regen_delay <= 0.0 or has_shield_buff) and shield < max_shield:
-		var regen_rate: float = 14.0 if has_shield_buff else 7.0
+		var regen_rate: float = (14.0 if has_shield_buff else 7.0)*ArmorEngine.compute_armor_stats(GameState.equipped_armor).regen_mult
 		shield = minf(max_shield, shield + regen_rate * delta)
 
 	# Mounted vehicle delegation
