@@ -186,6 +186,7 @@ func _ready() -> void:
 
 	drone = DRONE_SCENE.instantiate()
 	add_child(drone)
+	drone.collection_noise.connect(emit_noise)
 
 	var base_storm: float = float(GameState.get_active_rule_setting("storm_duration", 280.0)) / maxf(0.5, float(active_mode_spec.get("storm_speed_mult", 1.0)))
 	raid_loop.reset(base_storm, active_muts)
@@ -330,6 +331,7 @@ func _physics_process(delta: float) -> void:
 	if bool(step["spawn_wave"]) and enemies.size() <= 37:
 		var diff: Dictionary = Registry.DIFFICULTIES.get(GameState.get_active_difficulty(), Registry.DIFFICULTIES["Standard"])
 		var wave_archs: Array[String] = ["grunt", "rusher", "drone", "sniper"]
+		var before_wave := enemies.size()
 		var wave_cnt: int = 3 if raid_loop.extract_type == "Loud" else 2
 		for wi: int in range(wave_cnt):
 			var wang: float = randf() * TAU
@@ -339,13 +341,14 @@ func _physics_process(delta: float) -> void:
 			var warch: String = wave_archs[(wi + randi()) % wave_archs.size()]
 			_spawn_enemy(Vector3(wx, BiomeKits.get_terrain_height(wx, wz) + 0.6, wz), warch, "Syndicate", float(diff["hp_mult"]), float(diff["dmg_mult"]), true)
 		emit_noise(raid_loop.extract_pos, 150.0)
-		EventBus.notification_pushed.emit("Hunter Squad converging on Extraction Beacon!", "#fb7185")
+		if enemies.size() > before_wave: EventBus.notification_pushed.emit("Hunter Squad converging on Extraction Beacon!", "#fb7185")
 
 	if GameState.has_mutator("Infinite Swarm"):
 		_swarm_timer += delta
 		if _swarm_timer >= 28.0 and enemies.size() < 32:
 			_swarm_timer = 0.0
 			var diff2: Dictionary = Registry.DIFFICULTIES.get(GameState.get_active_difficulty(), Registry.DIFFICULTIES["Standard"])
+			var before_swarm := enemies.size()
 			var squad_archs: Array[String] = ["grunt", "rusher", "hound"]
 			var base_ang: float = randf() * TAU
 			for si: int in range(squad_archs.size()):
@@ -354,7 +357,7 @@ func _physics_process(delta: float) -> void:
 				var sx: float = clampf(player.global_position.x + cos(ang) * dist, -Registry.MAP_HALF + 8.0, Registry.MAP_HALF - 8.0)
 				var sz: float = clampf(player.global_position.z + sin(ang) * dist, -Registry.MAP_HALF + 8.0, Registry.MAP_HALF - 8.0)
 				_spawn_enemy(Vector3(sx, BiomeKits.get_terrain_height(sx, sz) + 0.6, sz), squad_archs[si], "Syndicate", float(diff2["hp_mult"]), float(diff2["dmg_mult"]), true)
-			EventBus.notification_pushed.emit("Infinite Swarm: Reinforcement squad inbound!", "#fb7185")
+			if enemies.size() > before_swarm: EventBus.notification_pushed.emit("Infinite Swarm: Reinforcement squad inbound!", "#fb7185")
 
 	# Step Pluggable RaidDirector Dynamic Mid-Raid Events
 	var dir_step: Dictionary = raid_director.step(delta, raid_loop.elapsed, raid_loop.heat, player.global_position)
@@ -1358,6 +1361,7 @@ func _handle_director_event(ev: Dictionary) -> void:
 	var snapped_pos: Vector3 = Vector3(raw_pos.x, BiomeKits.get_terrain_height(raw_pos.x, raw_pos.z), raw_pos.z)
 	ev["pos"] = snapped_pos
 
+	var active_before := raid_director.active_events.size()
 	match eid:
 		"contested_supply_drop":
 			_spawn_contested_supply_drop(ev, snapped_pos)
@@ -1368,6 +1372,7 @@ func _handle_director_event(ev: Dictionary) -> void:
 		_:
 			raid_director.register_active_event(ev)
 
+	if raid_director.active_events.size() == active_before: return
 	AudioManager.play_sfx("extract_siren" if eid == "syndicate_hunter_squad" else "arcane_chime")
 	EventBus.raid_event_triggered.emit(eid, title, radio, col_hex, snapped_pos)
 	EventBus.notification_pushed.emit("%s — %s" % [title, radio], col_hex)
@@ -2575,6 +2580,7 @@ func _on_ability_world(ab_id: String, origin: Vector3, dir: Vector3, aim_pos: Ve
 			decoy.position = dpos
 			fx_container.add_child(decoy)
 			_holo_decoys.append({"node": decoy, "life": 6.0})
+			emit_noise(dpos,24.0)
 		"micro_missiles":
 			for _i: int in range(6):
 				var mdir: Vector3 = (dir + Vector3(randf_range(-0.22, 0.22), randf_range(0.08, 0.26), randf_range(-0.22, 0.22))).normalized()

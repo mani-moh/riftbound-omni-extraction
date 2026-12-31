@@ -1,6 +1,8 @@
 extends Node3D
 ## Autonomous 3D Collector Drone (MK-I Quarry, MK-II Salvage, MK-III Chrono-Swarm).
 
+signal collection_noise(at: Vector3, radius: float)
+
 var runtime_state: Dictionary = {}
 var _angle: float = 0.0
 
@@ -65,6 +67,7 @@ func tick_drone(delta: float, player: Node3D, resource_nodes: Array, salvage_pro
 					if is_instance_valid(n["node"]):
 						n["node"].queue_free()
 					runtime_state["items_collected"] = int(runtime_state["items_collected"]) + out_qty
+					collection_noise.emit(n.pos,16.0)
 					EventBus.node_harvested.emit(int(n["id"]), out_item, out_qty, n["pos"])
 					return
 		if bool(runtime_state["salvage"]):
@@ -81,5 +84,6 @@ func tick_drone(delta: float, player: Node3D, resource_nodes: Array, salvage_pro
 						sp["node"].queue_free()
 					for qty: int in sp.pending_drops.values():
 						runtime_state["items_collected"] += qty
+					collection_noise.emit(sp.pos,18.0)
 					EventBus.salvage_broken.emit(int(sp["id"]), str(sp["arch"]), sp["pos"])
 					return

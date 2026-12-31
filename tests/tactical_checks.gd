@@ -174,6 +174,7 @@ func _encounters(main,gs,expect: Callable) -> void:
 	observer.ai_state = 0
 	w.drone.tick_drone(1.81,pl,[ore],[])
 	expect.call(observer.ai_state == 0,"idle drone silent")
+	observer.global_position.y = BiomeKits.get_terrain_height(observer.global_position.x,observer.global_position.z)+1.0
 	w._on_ability_world("holo_decoy",pl.global_position,Vector3.BACK,pl.global_position)
 	expect.call(observer.ai_state == 1 and observer.investigate_pos == w._holo_decoys.back().node.global_position,"decoy broadcasts its actual location")
 	var reserve = w.enemies.duplicate()
