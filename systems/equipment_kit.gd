@@ -142,22 +142,48 @@ func spare(family: String) -> int:
 	var key := family + " rounds"
 	return int(GameState.raid_ammo_reserve.get(family,0)) + int(GameState.tactical_rig.get(key,0)) + int(GameState.raid_bag.get(key,0))
 
-func load_mag(uid: String) -> int:
-	var family := GameState.get_ammo_class_for_weapon(uid)
-	var missing := mag_capacity(uid) - remaining(uid)
-	if missing <= 0 or family.is_empty(): return 0
-	var key := family + " rounds"
-	var loaded := 0
+
+func reload_preview(uid: String) -> Dictionary:
+	var family: String = GameState.get_ammo_class_for_weapon(uid)
+	var capacity: int = mag_capacity(uid)
+	var loaded: int = remaining(uid)
+	var available: int = 0
+	var eligible: bool = false
+	if family.is_empty() or capacity <= 0:
+		return {"ok":false,"reason":"not_reloadable","family":"","loaded":loaded,"capacity":capacity,"available":0,"transfer":0}
 	if GameState.session.can_use_field_items() and GameState.hotbar_weapons.has(uid):
-		loaded = mini(missing, int(GameState.raid_ammo_reserve.get(family, 0)))
-		GameState.raid_ammo_reserve[family] -= loaded
-		var amount := mini(missing - loaded, GameState.get_accessible_item_count(key, "field_consumable"))
-		if amount > 0 and GameState.consume_materials({key:amount}, "field_consumable"): loaded += amount
+		eligible = true
+		available = spare(family)
 	elif GameState.session.can_edit_home() and GameState.unlocked_weapons.has(uid):
-		loaded = mini(missing, int(GameState.stash.get(key,0)))
-		if loaded > 0 and not GameState.consume_materials({key:loaded}, "home_craft"): return 0
-	magazines[uid] = remaining(uid) + loaded
-	return loaded
+		eligible = true
+		available = int(GameState.stash.get(family + " rounds",0))
+	if not eligible:
+		return {"ok":false,"reason":"weapon_unavailable","family":family,"loaded":loaded,"capacity":capacity,"available":0,"transfer":0}
+	var transfer: int = mini(maxi(0, capacity - loaded), maxi(0, available))
+	var reason: String = "ready" if transfer > 0 else ("magazine_full" if loaded >= capacity else "no_reserve")
+	return {"ok":transfer > 0,"reason":reason,"family":family,"loaded":loaded,"capacity":capacity,"available":available,"transfer":transfer}
+
+
+func load_mag(uid: String) -> int:
+	var plan: Dictionary = reload_preview(uid)
+	var family: String = str(plan.get("family", ""))
+	var transfer: int = int(plan.get("transfer", 0))
+	if transfer <= 0: return 0
+	var key := family + " rounds"
+	if GameState.session.can_use_field_items() and GameState.hotbar_weapons.has(uid):
+		var reserve_loaded: int = mini(transfer, int(GameState.raid_ammo_reserve.get(family, 0)))
+		var carried_needed: int = transfer - reserve_loaded
+		if carried_needed > 0:
+			var accessible: int = GameState.get_accessible_item_count(key, "field_consumable")
+			if accessible < carried_needed or not GameState.consume_materials({key:carried_needed}, "field_consumable"):
+				return 0
+		GameState.raid_ammo_reserve[family] -= reserve_loaded
+	elif GameState.session.can_edit_home() and GameState.unlocked_weapons.has(uid):
+		if not GameState.consume_materials({key:transfer}, "home_craft"): return 0
+	else:
+		return 0
+	magazines[uid] = remaining(uid) + transfer
+	return transfer
 
 func unload(uid: String) -> bool:
 	var amount := remaining(uid)

@@ -1936,15 +1936,15 @@ func _process(delta: float) -> void:
 	else:
 		var mag_max: int = int(wstats["mag"])
 		var cur_ammo: int = p.get_ammo_in_mag(wid, mag_max)
-		_ammo_big_lbl.text = "%d" % cur_ammo
+		_ammo_big_lbl.text = "%d MAG" % cur_ammo
 		_ammo_big_lbl.add_theme_color_override("font_color", UiTheme.ACCENT_RED if cur_ammo <= maxi(1, mag_max / 5) else UiTheme.TEXT_PRIMARY)
 		var ammo_cls: String = GameState.get_ammo_class_for_weapon(wid)
 		if GameState.in_raid and not ammo_cls.is_empty():
 			var res_cnt: int = GameState.kit.spare(ammo_cls)
-			_ammo_sub_lbl.text = "/ %d  [%s]" % [res_cnt, ammo_cls.to_upper()]
+			_ammo_sub_lbl.text = "RESERVE %d · %s" % [res_cnt, ammo_cls.to_upper()]
 			_ammo_sub_lbl.add_theme_color_override("font_color", UiTheme.ACCENT_RED if res_cnt <= 0 else (UiTheme.ACCENT_AMBER if res_cnt < mag_max else UiTheme.TEXT_SECONDARY))
 		else:
-			_ammo_sub_lbl.text = "/ %d" % mag_max
+			_ammo_sub_lbl.text = "MAG CAPACITY %d" % mag_max
 			_ammo_sub_lbl.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
 		_reload_bar.visible = false
 

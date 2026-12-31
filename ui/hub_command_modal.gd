@@ -323,7 +323,8 @@ func _build_deploy_tab() -> void:
 		var suffix := ""
 		if count == 0: suffix = " · no spare rounds"
 		if count == 0 and GameState.kit.remaining(uid) == 0: suffix = " · emergency magazine" if uid == "ar_vanguard" else " · EMPTY"
-		reserves.append("%s: %d loaded / %d %s%s" % [PackGrid.label("gun:"+uid),GameState.kit.remaining(uid),count,family,suffix])
+		var capacity: int = GameState.kit.mag_capacity(uid)
+		reserves.append("%s: MAG %d/%d · RESERVE %d %s%s" % [PackGrid.label("gun:"+uid),GameState.kit.remaining(uid),capacity,count,family,suffix])
 	var ammo := Label.new()
 	ammo.text = "\n".join(reserves)
 	ammo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

@@ -846,8 +846,8 @@ func start_reload() -> void:
 		return
 	var ammo_cls: String = GameState.get_ammo_class_for_weapon(wid)
 	if GameState.in_raid and not ammo_cls.is_empty():
-		var reserve: int = GameState.kit.spare(ammo_cls)
-		if reserve <= 0:
+		var reload_plan: Dictionary = GameState.kit.reload_preview(wid)
+		if int(reload_plan.get("transfer", 0)) <= 0:
 			EventBus.notification_pushed.emit("Out of %s reserve ammo! Loot Ammo Crates or enemy satchels." % ammo_cls, "#fb7185")
 			AudioManager.play_sfx("ui_click")
 			return
