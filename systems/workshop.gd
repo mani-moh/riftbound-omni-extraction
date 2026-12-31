@@ -213,7 +213,7 @@ func craft(key: String, id: String, qty := 1) -> Dictionary:
 	var error := _commit(before)
 	if error.is_empty():
 		if not reward.is_empty():
-			EventBus.contract_updated.emit(reward.id,1,1,true)
+			ContractBoard.notify_saved(reward)
 			EventBus.notification_pushed.emit("Synth-Guild • +%d cr, +%d XP, +%d rep • sponsor stock unlocked" % [reward.credits,reward.xp,reward.rep],"#4ade80")
 		EventBus.station_produced.emit(key)
 		AudioManager.play_sfx(SOUNDS.get(r.station,"anvil_strike"))

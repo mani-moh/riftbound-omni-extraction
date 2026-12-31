@@ -2,6 +2,7 @@ class_name ContractBoard
 extends RefCounted
 ## Definitions and event index are shared. Profile state lives in GameState;
 ## preliminary progress belongs to the current expedition only.
+const FIELD_EVENTS := ["kills","harvests","builds","bosses","vaults","lore"]
 static var by_id := {}
 static var by_event := {}
 
@@ -36,7 +37,7 @@ static func restore(data: Dictionary) -> void:
 	if eligible(by_id.get(pin,{})): GameState.pinned_contract = pin
 
 static func add_field(event: String, amount: int, run_id: int) -> void:
-	if not GameState.session.is_run_current(run_id) or amount <= 0 or event in ["extracts","loot_value","splints"]: return
+	if not GameState.session.is_run_current(run_id) or amount <= 0 or event not in FIELD_EVENTS: return
 	prepare()
 	for job: Dictionary in by_event.get(event,[]):
 		if not eligible(job): continue
@@ -72,7 +73,8 @@ static func bank_splint() -> Dictionary:
 
 static func settle(haul: int) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
-	if not GameState.session.is_settling(): return rows
+	if not GameState.session.is_settling() or GameState.session.contracts_settled: return rows
+	GameState.session.contracts_settled = true
 	prepare()
 	var pending := GameState.session.contract_deltas.duplicate()
 	for event: String in ["extracts","loot_value"]:
@@ -83,3 +85,6 @@ static func settle(haul: int) -> Array[Dictionary]:
 	for id: String in pending:
 		if eligible(by_id.get(id,{})): rows.append(_bank(id,pending[id]))
 	return rows
+
+static func notify_saved(row: Dictionary) -> void:
+	EventBus.contract_updated.emit(row.id,row.progress,row.target,row.progress >= row.target)

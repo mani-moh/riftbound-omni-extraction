@@ -61,6 +61,7 @@ var field_expenses := 0
 var tokens_spent := 0
 var sale_complete := false
 var contract_deltas := {}
+var contracts_settled := false
 var world_acquired_counts: Dictionary = {}
 
 
@@ -212,6 +213,7 @@ func begin_commit(manifest: Dictionary, checkpoint_payload: Dictionary) -> Dicti
 	_departure_checkpoint = checkpoint_payload.duplicate(true)
 	_departure_checkpoint["next_run_number"] = next_run_number
 	phase = Phase.COMMITTING
+	contracts_settled = false
 	outcome_locked = false
 	pending_save = false
 	pending_save_error = ""
@@ -286,6 +288,8 @@ func confirm_saved(summary_override: Dictionary = {}) -> bool:
 	_departure_manifest.clear()
 	clear_field_runtime()
 	phase = Phase.DEBRIEF
+	for row: Dictionary in _committed_summary.get("contracts",[]):
+		ContractBoard.notify_saved(row)
 	return true
 
 
