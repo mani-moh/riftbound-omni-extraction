@@ -3,6 +3,11 @@ extends RefCounted
 ## Quotes are transient. Only the day and sold IDs travel in a profile.
 
 const EXTRA := [
+	{"id":"sponsor_vanguard","name":"Vanguard patrol kit","sponsor":"vanguard","job":"c_extract_1","mat":"Kinetic rounds","qty":60,"cost":40},
+	{"id":"sponsor_synth_guild","name":"Synth-Guild battery kit","sponsor":"synth_guild","job":"c_splint_1","mat":"Nano-Shield Cell","qty":2,"cost":85},
+	{"id":"sponsor_wildkeepers","name":"Wildkeepers rescue kit","sponsor":"wildkeepers","job":"c_harvest_5","mat":"Field Splint","qty":2,"cost":70},
+	{"id":"sponsor_black_market","name":"Black Market shells","sponsor":"black_market","job":"c_loot_400","mat":"Shells rounds","qty":16,"cost":40},
+	{"id":"sponsor_chrono_order","name":"Chrono-Order reserve","sponsor":"chrono_order","job":"c_lore_1","mat":"Energy rounds","qty":40,"cost":45},
 	{"id":"deal_rep_meds", "name":"Faction Medkit Case", "rank":1, "mat":"Field Medkit", "qty":3, "cost":195},
 	{"id":"deal_rep_core", "name":"Syndicate Rift Core", "rank":2, "mat":"Rift Core", "qty":1, "cost":480},
 	{"id":"relief", "name":"Kinetic relief", "mat":"Kinetic rounds", "qty":30, "bill":{"Copper":1,"Coal":1}},
@@ -59,7 +64,10 @@ static func quote(id: String) -> Dictionary:
 		q.bill = spec.get("bill",{}).duplicate()
 		q.daily = q.bill.is_empty()
 		if q.daily: q.cost = maxi(40,roundi(spec.cost*(1.0-perks.shop_discount)))
-		if perks.highest_rank < spec.get("rank",0):
+		if spec.has("sponsor") and (spec.job not in GameState.completed_contracts or GameState.get_faction_rank_index(spec.sponsor) < 1):
+			ContractBoard.prepare()
+			q.error = "Requires Friendly + " + ContractBoard.by_id[spec.job].name
+		elif perks.highest_rank < spec.get("rank",0):
 			q.error = "Requires Friendly" if spec.rank == 1 else "Requires Honored"
 		elif q.daily and sold_today(id): q.error = "Sold out"
 	else: q.error = "Unknown offer."

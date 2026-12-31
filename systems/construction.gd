@@ -272,7 +272,7 @@ func place(entries: Array,move_id:=0) -> String:
 		if field:
 			GameState.raid_builds_placed+=staged.ids.size()
 			GameState.add_xp(22*staged.ids.size(),"Engineering")
-			GameState.record_contract_event("builds",staged.ids.size())
+			GameState.record_contract_event("builds",staged.ids.size(),world._run_id)
 		for id in staged.ids:
 			var rec: Dictionary=engine.pieces[id]
 			EventBus.build_placed.emit(id,rec.type,Vector3i(rec.pos))

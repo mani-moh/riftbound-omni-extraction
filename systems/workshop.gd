@@ -209,8 +209,12 @@ func craft(key: String, id: String, qty := 1) -> Dictionary:
 				_: _deliver(r.name,r.qty,check.dest)
 		GameState.add_xp(15*qty,"Crafting")
 		pins.erase(id)
+	var reward := ContractBoard.bank_splint() if id == "field_splint" else {}
 	var error := _commit(before)
 	if error.is_empty():
+		if not reward.is_empty():
+			EventBus.contract_updated.emit(reward.id,1,1,true)
+			EventBus.notification_pushed.emit("Synth-Guild • +%d cr, +%d XP, +%d rep • sponsor stock unlocked" % [reward.credits,reward.xp,reward.rep],"#4ade80")
 		EventBus.station_produced.emit(key)
 		AudioManager.play_sfx(SOUNDS.get(r.station,"anvil_strike"))
 	return _result(error,check.dest)

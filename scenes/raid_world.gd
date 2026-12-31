@@ -1638,13 +1638,14 @@ func on_vault_hack_miss() -> void:
 
 
 func complete_vault_hack(vault_entry: Dictionary, used_keycard: bool = false) -> void:
+	if _raid_ended or (not _is_direct_preview and not GameState.session.is_run_current(_run_id)): return
 	if bool(vault_entry.get("hacked", false)):
 		EventBus.loot_container_opened.emit(vault_entry)
 		return
 	vault_entry["hacked"] = true
 	GameState.raid_has_vault_core = true
 	GameState.raid_vaults_hacked += 1
-	GameState.record_contract_event("vaults", 1)
+	GameState.record_contract_event("vaults", 1, _run_id)
 	raid_loop.add_heat(10.0 if used_keycard else 22.0)
 	var vpos: Vector3 = vault_entry.get("pos", player.global_position if is_instance_valid(player) else Vector3.ZERO)
 	emit_noise(vpos, 45.0 if used_keycard else 80.0)
@@ -2008,6 +2009,7 @@ func _on_player_interact() -> void:
 			if not GameState.unlocked_lore.has(lid):
 				GameState.unlocked_lore.append(lid)
 			GameState.add_xp(85, "Exploration")
+			GameState.record_contract_event("lore",1,_run_id)
 			AudioManager.play_sfx("arcane_chime")
 			EventBus.notification_pushed.emit("Rift Lore Decoded (+85 XP)", "#c084fc")
 		"fish_spot":
@@ -2769,6 +2771,7 @@ func _find_aimed_enemy(origin: Vector3, dir: Vector3, max_d: float) -> Character
 
 
 func _hit_resource_node(rn: Dictionary, inf: Dictionary) -> void:
+	if _raid_ended or (not _is_direct_preview and not GameState.session.is_run_current(_run_id)): return
 	if not bool(rn.get("alive", false)):
 		return
 	var auto_smelt: int = int(inf.get("level", 0)) if str(inf.get("name", "")) == "Auto-Smelt" else 0
@@ -2798,7 +2801,7 @@ func _hit_resource_node(rn: Dictionary, inf: Dictionary) -> void:
 			rn["node"].queue_free()
 		GameState.raid_harvests += 1
 		GameState.add_xp(18, "Crafting")
-		GameState.record_contract_event("harvests", 1)
+		GameState.record_contract_event("harvests", 1, _run_id)
 		AudioManager.play_sfx("pickup_chime")
 		EventBus.node_harvested.emit(int(rn["id"]), item, qty, rn["pos"])
 		var btxt: String = " (+1 Crafting Bonus!)" if got_bonus else ""
@@ -2853,16 +2856,18 @@ func _detonate_barrel(b: Dictionary) -> void:
 
 
 func _on_enemy_killed(_eid: int, _arch: String, _fac: String, world_pos: Vector3, is_boss: bool) -> void:
+	if _raid_ended or (not _is_direct_preview and not GameState.session.is_run_current(_run_id)): return
 	GameState.raid_kills += 1
 	raid_loop.add_heat(6.0)
 	GameState.add_xp(350 if is_boss else 35, "Combat")
-	GameState.record_contract_event("kills", 1)
+	GameState.record_contract_event("kills", 1, _run_id)
 	if not is_boss:
 		_spawn_loot_satchel(world_pos, "enemy_satchel")
 		vfx_pool.spawn_burst(world_pos + Vector3(0, 1.0, 0), Color("#fbbf24"), 10, 6.0)
 
 
 func _on_boss_defeated(_boss_id: String, _biome_id: String, trophy_id: String) -> void:
+	if _raid_ended or (not _is_direct_preview and not GameState.session.is_run_current(_run_id)): return
 	var bpos: Vector3 = boss.global_position if is_instance_valid(boss) else Vector3(0.0, 0.0, 92.0)
 	boss = null
 	GameState.raid_boss_defeated = true
@@ -2871,7 +2876,7 @@ func _on_boss_defeated(_boss_id: String, _biome_id: String, trophy_id: String) -
 		GameState.earned_trophies.append(trophy_id)
 	if is_instance_valid(player) and player.has_method("refresh_stats_from_state"):
 		player.refresh_stats_from_state()
-	GameState.record_contract_event("bosses", 1)
+	GameState.record_contract_event("bosses", 1, _run_id)
 	_spawn_loot_satchel(bpos, "boss_chest", 3)
 	EventBus.notification_pushed.emit("APEX BOSS DEFEATED! Sanctum Chest Dropped & Rift Extraction Unlocked!", "#fbbf24")
 

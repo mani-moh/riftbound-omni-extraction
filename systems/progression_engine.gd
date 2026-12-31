@@ -37,13 +37,13 @@ static func roll_mystery_crate(seed_val: int = 0) -> Dictionary:
 	return CRATE_TABLE.back().duplicate()
 
 
+const RANKS := ["Initiate","Friendly","Honored","Revered","Exalted"]
+const THRESHOLDS := [0,50,150,300,500]
+
+static func rank_index(rep: int) -> int:
+	for i in range(THRESHOLDS.size()-1,0,-1):
+		if rep >= THRESHOLDS[i]: return i
+	return 0
+
 static func get_faction_rank(rep: int) -> String:
-	if rep >= 500:
-		return "Exalted"
-	elif rep >= 300:
-		return "Revered"
-	elif rep >= 150:
-		return "Honored"
-	elif rep >= 50:
-		return "Friendly"
-	return "Initiate"
+	return RANKS[rank_index(rep)]

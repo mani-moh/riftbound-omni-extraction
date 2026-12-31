@@ -85,6 +85,7 @@ var workshop := Workshop.new()
 var enchanting_offers: Array[Dictionary] = []
 
 # Contracts, Trophies, Lore, Blueprints & Citadel Builds
+var pinned_contract := ""
 var contract_progress: Dictionary = {} # contract_id -> int
 var completed_contracts: Array[String] = []
 var earned_trophies: Array[String] = []
@@ -1433,16 +1434,7 @@ func get_mystery_crate_cost() -> int:
 
 
 func get_faction_rank_index(faction_id: String) -> int:
-	var rep: int = int(faction_rep.get(faction_id, 0))
-	if rep >= 500:
-		return 4 # Exalted
-	elif rep >= 300:
-		return 3 # Revered
-	elif rep >= 150:
-		return 2 # Honored
-	elif rep >= 50:
-		return 1 # Friendly
-	return 0 # Initiate
+	return ProgressionEngine.rank_index(int(faction_rep.get(faction_id,0)))
 
 
 func get_highest_faction_rank_index() -> int:
@@ -1680,29 +1672,20 @@ func add_xp(amount: int, skill_name: String = "Combat") -> int:
 	return gained
 
 
-func record_contract_event(event_type: String, amount: int = 1) -> Dictionary:
-	var completed_now: Array[Dictionary] = []
-	for c: Dictionary in Registry.CONTRACTS:
-		var cid: String = str(c["id"])
-		if completed_contracts.has(cid):
-			continue
-		if str(c["type"]) != event_type:
-			continue
-		var cur: int = int(contract_progress.get(cid, 0)) + amount
-		var tgt: int = int(c["target"])
-		contract_progress[cid] = mini(cur, tgt)
-		var done: bool = cur >= tgt
-		if done:
-			completed_contracts.append(cid)
-			var c_cr: int = int(c["credits"])
-			credits += c_cr
-			var gained := add_xp(int(c["xp"]), "Exploration")
-			var fac: String = str(c["faction"])
-			faction_rep[fac] = int(faction_rep.get(fac, 0)) + int(c["rep"])
-			completed_now.append({"id": cid, "name": str(c["name"]), "credits": c_cr,"xp":gained})
-			EventBus.notification_pushed.emit("Contract Complete: %s (+%d cr)" % [str(c["name"]), c_cr], "#4ade80")
-		EventBus.contract_updated.emit(cid, mini(cur, tgt), tgt, done)
-	return {"completed": completed_now}
+func record_contract_event(event_type: String, amount := 1, run_id := 0) -> void:
+	ContractBoard.add_field(event_type,amount,run_id)
+
+
+func pin_contract(id: String) -> String:
+	ContractBoard.prepare()
+	if not session.can_edit_home(): return "Select a contract in the Citadel."
+	if id != "" and not ContractBoard.eligible(ContractBoard.by_id.get(id,{})): return "Contract unavailable. Review its prerequisite."
+	var before := pinned_contract
+	pinned_contract = id
+	if not SaveManager.save_game():
+		pinned_contract = before
+		return "Save failed. Contract selection restored."
+	return ""
 
 
 func reset_raid_transient_state() -> void:
@@ -1908,6 +1891,8 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 	var success_fee_cr: int = 0
 	var duplicate_credits: int = 0
 	var duplicate_items: Array[String] = []
+	var contract_rows: Array[Dictionary] = []
+	var contracts_lost := 0 if extracted else session.contract_deltas.size()
 	var contract_xp := 0
 	var returned_packed := {}
 	var fir_awarded := {}
@@ -1988,10 +1973,8 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 
 		# Contracts: clean extract + c_loot_400 from new-haul reference value
 		var cr_pre_contract: int = credits
-		var completed: Array = record_contract_event("extracts",1).completed
-		if new_haul_ref_value > 0:
-			completed.append_array(record_contract_event("loot_value",new_haul_ref_value).completed)
-		for reward in completed:
+		contract_rows = ContractBoard.settle(new_haul_ref_value)
+		for reward in contract_rows:
 			contract_credits += reward.credits
 			contract_xp += reward.xp
 		level_up_credits = credits - cr_pre_contract - contract_credits
@@ -2184,6 +2167,8 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 		"success_fee": success_fee_cr,
 		"success_fee_info": success_fee_info,
 		"contract_credits": contract_credits,
+		"contracts":contract_rows,
+		"contracts_lost":contracts_lost,
 		"level_up_credits": level_up_credits,
 		"duplicate_credits": duplicate_credits,
 		"duplicate_items": duplicate_items,
@@ -2283,6 +2268,7 @@ func reset_to_fresh_defaults() -> void:
 	gadgets_owned = {"vault_bypass_keycard": 1}
 	workshop = Workshop.new()
 	enchanting_offers = []
+	pinned_contract = ""
 	contract_progress = {}
 	completed_contracts = []
 	earned_trophies = []
@@ -2379,6 +2365,7 @@ func serialize() -> Dictionary:
 		"workshop": workshop.serialize(),
 		"enchanting_offers": enchanting_offers.duplicate(true),
 		"contract_progress": contract_progress.duplicate(true),
+		"pinned_contract":pinned_contract,
 		"completed_contracts": completed_contracts.duplicate(),
 		"earned_trophies": earned_trophies.duplicate(),
 		"unlocked_lore": unlocked_lore.duplicate(),
@@ -2532,12 +2519,7 @@ func hydrate(data: Dictionary) -> void:
 
 	session.reset_to_home(maxi(1, int(data.get("next_run_number", 1))))
 
-	if data.get("contract_progress") is Dictionary:
-		contract_progress = data["contract_progress"].duplicate(true)
-	if data.get("completed_contracts") is Array:
-		completed_contracts.clear()
-		for cc: Variant in data["completed_contracts"]:
-			completed_contracts.append(str(cc))
+	ContractBoard.restore(data)
 	if data.get("earned_trophies") is Array:
 		earned_trophies.clear()
 		for t: Variant in data["earned_trophies"]:

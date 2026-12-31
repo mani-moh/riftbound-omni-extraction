@@ -60,6 +60,7 @@ var field_earnings := 0
 var field_expenses := 0
 var tokens_spent := 0
 var sale_complete := false
+var contract_deltas := {}
 var world_acquired_counts: Dictionary = {}
 
 
@@ -186,6 +187,7 @@ func get_durable_payload(live_payload: Dictionary) -> Dictionary:
 
 
 func clear_field_runtime() -> void:
+	contract_deltas.clear()
 	treatment = {}
 	world_acquired_counts.clear()
 
