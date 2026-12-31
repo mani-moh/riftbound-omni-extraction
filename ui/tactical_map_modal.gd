@@ -278,6 +278,7 @@ func refresh_ui() -> void:
 		if not points.has(id):
 			_buttons[id].queue_free()
 			_buttons.erase(id)
+	var objective := ContractBoard.marker_kind()
 	for id in points:
 		var point: Dictionary = points[id]
 		if not _buttons.has(id):
@@ -286,7 +287,7 @@ func refresh_ui() -> void:
 			row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			_buttons[id] = row
 		var dist: float = point.get("dist",point.pos.distance_to(_radar.player_pos))
-		_buttons[id].text = "%s%s   %.0fm   %s" % ["> " if id==_selected else "",point.name,dist,point.get("status","")]
+		_buttons[id].text = "%s%s%s   %.0fm   %s" % ["> " if id==_selected else "","JOB • " if point.kind == objective else "",point.name,dist,point.get("status","")]
 	_radar.points = points
 	_radar.selected = _selected
 	_radar.queue_redraw()

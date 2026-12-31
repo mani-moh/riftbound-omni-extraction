@@ -227,6 +227,19 @@ func show_summary(s: Dictionary) -> void:
 		paid_lines.append("+0 cr (no extraction payout on %s)" % reason)
 	sections.append("[color=#4ade80][b]PAID NOW (+%d cr · +%d XP):[/b][/color]\n • %s" % [int(s.get("credits", 0)), int(s.get("xp", 0)), "\n • ".join(paid_lines)])
 
+	var jobs: Array[String] = []
+	for job: Dictionary in s.get("contracts",[]):
+		var line := "%s • %s %d/%d" % [ContractBoard.sponsor_name(job.faction),job.name,job.progress,job.target]
+		if job.progress >= job.target:
+			line += " • +%d cr, +%d XP, +%d rep" % [job.credits,job.xp,job.rep]
+			var offer: Dictionary = CitadelMarket.catalog().get("sponsor_"+job.faction,{})
+			if offer.get("job") == job.id: line += " • Unlocked: "+offer.name
+		else: line += " • progress saved"
+		jobs.append(line)
+	if s.get("contracts_lost",0) > 0:
+		jobs.append("Field progress lost on %d jobs. Previously banked progress kept." % s.contracts_lost)
+	if not jobs.is_empty(): sections.append("[b]CONTRACTS[/b]\n"+"\n".join(jobs))
+
 	# 2. Items Brought Home (Extracted)
 	if extracted:
 		var bh: Dictionary = s.get("brought_home", {}) as Dictionary

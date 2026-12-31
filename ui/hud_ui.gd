@@ -1520,6 +1520,11 @@ func _apply_responsive_layout() -> void:
 		_armor_scale=clampf(1.0/get_viewport().get_final_transform().get_scale().x,1.0,4.0)
 		_armor_status.custom_minimum_size=Vector2(124,29)*_armor_scale
 		_armor_status.queue_redraw()
+	if is_instance_valid(_contract_ticker_lbl):
+		var px := clampi(ceili(11.0/get_viewport().get_final_transform().get_scale().x),12,40)
+		_contract_ticker_lbl.add_theme_font_size_override("font_size",px)
+		_contract_ticker_lbl.custom_minimum_size.x = minf(400.0*_armor_scale,sz.x*0.42)
+		_contract_ticker_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if is_instance_valid(_vitals_panel):
 		_vitals_panel.custom_minimum_size = Vector2(150 if is_phone_portrait else (195 if is_compact else 236), 0)
 	if is_instance_valid(_weapon_panel):
@@ -2036,11 +2041,4 @@ func _on_raid_event_triggered(_event_id: String, title: String, subtitle: String
 
 
 func _get_pinned_contract_text() -> String:
-	for c: Dictionary in Registry.CONTRACTS:
-		var cid: String = str(c["id"])
-		if GameState.completed_contracts.has(cid):
-			continue
-		var prog: int = int(GameState.contract_progress.get(cid, 0))
-		var tgt: int = maxi(1, int(c["target"]))
-		return "OBJECTIVE: %s (%d/%d)" % [str(c["name"]), prog, tgt]
-	return ""
+	return ContractBoard.ticker()

@@ -88,3 +88,41 @@ static func settle(haul: int) -> Array[Dictionary]:
 
 static func notify_saved(row: Dictionary) -> void:
 	EventBus.contract_updated.emit(row.id,row.progress,row.target,row.progress >= row.target)
+
+const HINTS := {
+	"kills":"Defeat hostiles in a raid.", "builds":"Place new modules in the field. Moving modules does not count.",
+	"harvests":"Use your multitool on surveyed nodes. Make room for the yield.",
+	"extracts":"Complete any extraction route.", "loot_value":"Bring home new loot. Packed goods do not count.",
+	"vaults":"Survey a vault and hack it or use a keycard.", "bosses":"Track the sector apex on the map.",
+	"lore":"Survey the terminal near 18 / −22 and interact.", "splints":"Citadel workbench • 2 Wood + 1 Iron."
+}
+const MAP_KIND := {"harvests":"resource","lore":"lore","vaults":"vault","bosses":"boss","extracts":"extract","loot_value":"extract"}
+
+static func tracked() -> Dictionary:
+	prepare()
+	var selected: Dictionary = by_id.get(GameState.pinned_contract,{})
+	if eligible(selected): return selected
+	for job: Dictionary in Registry.CONTRACTS:
+		if job.type != "splints" and eligible(job): return job
+	return {}
+
+static func progress(job: Dictionary) -> int:
+	return int(GameState.contract_progress.get(job.id,0))+int(GameState.session.contract_deltas.get(job.id,0))
+
+static func marker_kind() -> String:
+	var job := tracked()
+	if job.is_empty(): return ""
+	return "extract" if progress(job) >= job.target else MAP_KIND.get(job.type,"")
+
+static func ticker() -> String:
+	var job := tracked()
+	if job.is_empty(): return ""
+	if job.type == "splints": return "Field Splint • craft at home"
+	var count := progress(job)
+	var prefix := "Extract" if count >= job.target else ("Banked" if job.type == "loot_value" else "Job")
+	return "%s • %s %d/%d" % [prefix,job.name,count,job.target]
+
+static func sponsor_name(id: String) -> String:
+	for faction: Dictionary in Registry.FACTIONS:
+		if faction.id == id: return faction.name
+	return id

@@ -126,6 +126,9 @@ func refresh_ui() -> void:
 
 
 func _build_field_command_view() -> void:
+	var job := ContractBoard.tracked()
+	if not job.is_empty():
+		_contract_label(_tab_content,ContractBoard.ticker()+" • "+ContractBoard.HINTS.get(job.type,"")+" Field progress requires extraction.",UiTheme.ACCENT_AMBER)
 	var mode_spec: Dictionary = GameState.get_active_raid_mode_spec()
 	var bdata: Dictionary = Registry.get_biome(GameState.get_active_biome_id())
 	var rl: RaidLoop = _world.get("raid_loop") if is_instance_valid(_world) else null
@@ -961,7 +964,9 @@ func _build_market_tab() -> void:
 		var rank_s: String = ProgressionEngine.get_faction_rank(rep_now)
 		var is_fsel: bool = GameState.selected_trade_faction == fid
 		var fbtn: Button = Button.new()
-		fbtn.text = "%s\n%s (%d Rep)" % [str(fac["name"]).to_upper(), rank_s, rep_now]
+		var rank := ProgressionEngine.rank_index(rep_now)
+		var next_rank := "" if rank+1 >= ProgressionEngine.RANKS.size() else " • %d to %s" % [ProgressionEngine.THRESHOLDS[rank+1]-rep_now,ProgressionEngine.RANKS[rank+1]]
+		fbtn.text = "%s\n%s (%d Rep)%s" % [str(fac["name"]).to_upper(), rank_s, rep_now,next_rank]
 		UiTheme.style_button_accent(fbtn, Color.html(str(fac["color"])), is_fsel)
 		var fac_key: String = fid
 		_size_trade_button(fbtn)
@@ -1030,46 +1035,61 @@ func _build_market_tab() -> void:
 		for spec: Dictionary in CitadelMarket.catalog().values():
 			if spec.has("bill") == barter: _offer(grid,spec.id,spec.name)
 
-	_tab_content.add_child(UiTheme.make_section_header("Faction Contracts (10 across 5 Factions)", UiTheme.BORDER_CYAN))
-	var c_grid: GridContainer = GridContainer.new()
-	c_grid.columns = UiTheme.responsive_columns(self, 2, 1, 1)
-	c_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	c_grid.add_theme_constant_override("h_separation", 8)
-	c_grid.add_theme_constant_override("v_separation", 6)
-	_tab_content.add_child(c_grid)
-	for c: Dictionary in Registry.CONTRACTS:
-		var cid: String = str(c["id"])
-		var done: bool = GameState.completed_contracts.has(cid)
-		var prog: int = int(GameState.contract_progress.get(cid, 0))
-		var target: int = maxi(1, int(c["target"]))
-		var card: PanelContainer = UiTheme.make_card(UiTheme.ACCENT_GREEN if done else UiTheme.BORDER_MUTED)
-		var vb: VBoxContainer = VBoxContainer.new()
-		vb.add_theme_constant_override("separation", 4)
-		card.add_child(vb)
+	_build_contracts()
 
-		var top_r: HBoxContainer = HBoxContainer.new()
-		top_r.add_theme_constant_override("separation", 6)
-		vb.add_child(top_r)
-		var cl: Label = Label.new()
-		cl.text = str(c["name"])
-		cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cl.add_theme_font_override("font", UiTheme.get_bold_font())
-		top_r.add_child(cl)
-		top_r.add_child(UiTheme.make_badge("DONE" if done else "%d/%d" % [prog, target], UiTheme.ACCENT_GREEN if done else UiTheme.ACCENT_AMBER, 10))
 
-		var sub: Label = Label.new()
-		sub.text = "%s  •  Reward: +%d cr, +%d XP" % [str(c["faction"]).to_upper(), int(c["credits"]), int(c["xp"])]
-		sub.add_theme_font_size_override("font_size", 12)
-		sub.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-		vb.add_child(sub)
+func _contract_label(parent: Control, message: String, color: Color) -> void:
+	var label := Label.new()
+	label.text = message
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_size_override("font_size",clampi(ceili(12.0/get_viewport().get_final_transform().get_scale().y),14,44))
+	label.add_theme_color_override("font_color",color)
+	parent.add_child(label)
 
-		var pb: ProgressBar = ProgressBar.new()
-		pb.max_value = float(target)
-		pb.value = float(mini(prog, target))
-		pb.custom_minimum_size = Vector2(0, 6)
-		pb.show_percentage = false
-		vb.add_child(pb)
-		c_grid.add_child(card)
+
+func _choose_job(id: String, previous: String) -> void:
+	if not visible or not GameState.session.can_edit_home() or GameState.pinned_contract != previous: return
+	var error := GameState.pin_contract("" if id == previous else id)
+	_trade_feedback(error,"Automatic guidance" if id == previous else "Tracking: "+str(ContractBoard.by_id[id].name))
+	var next := _tab_content.find_child("Contract_"+id,true,false)
+	if is_instance_valid(next): next.grab_focus.call_deferred()
+
+
+func _build_contracts() -> void:
+	ContractBoard.prepare()
+	_contract_label(_tab_content,"FACTION CONTRACTS • Pin one for guidance. All available jobs count. Extract to keep field progress. JOB marks known map targets.",UiTheme.BORDER_CYAN)
+	var grid := GridContainer.new()
+	grid.columns = 1 if size.y > size.x else 2
+	grid.add_theme_constant_override("h_separation",8)
+	grid.add_theme_constant_override("v_separation",8)
+	_tab_content.add_child(grid)
+	for job: Dictionary in Registry.CONTRACTS:
+		var paid := GameState.completed_contracts.has(job.id)
+		var available := ContractBoard.eligible(job)
+		var pinned: bool = GameState.pinned_contract == job.id
+		var card := UiTheme.make_card(UiTheme.ACCENT_GREEN if paid else (UiTheme.ACCENT_AMBER if pinned else UiTheme.BORDER_MUTED))
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(card)
+		var body := VBoxContainer.new()
+		card.add_child(body)
+		var button := Button.new()
+		button.name = "Contract_"+job.id
+		var action := "Paid" if paid else ("Locked" if not available else ("Unpin" if pinned else "Pin"))
+		button.text = "%s • %s" % [action,job.name]
+		button.disabled = not available
+		UiTheme.style_button_accent(button,UiTheme.ACCENT_AMBER if pinned else UiTheme.BORDER_CYAN,pinned)
+		_size_trade_button(button)
+		button.pressed.connect(_choose_job.bind(job.id,GameState.pinned_contract))
+		body.add_child(button)
+		var faction := ContractBoard.sponsor_name(job.faction)
+		var progress: int = job.target if paid else ContractBoard.progress(job)
+		_contract_label(body,"%s • %d/%d • %d cr • %d base XP • +%d rep" % [faction,progress,job.target,job.credits,job.xp,job.rep],UiTheme.TEXT_PRIMARY)
+		if not paid:
+			var tip: String = ContractBoard.HINTS.get(job.type,"") if available else "First: "+str(ContractBoard.by_id[job.requires].name)
+			_contract_label(body,tip,UiTheme.TEXT_SECONDARY)
+		var stock: Dictionary = CitadelMarket.catalog().get("sponsor_"+job.faction,{})
+		if stock.get("job") == job.id:
+			_contract_label(body,"Friendly + completion • "+stock.name,UiTheme.ACCENT_TEAL)
 
 
 func _build_settings_tab() -> void:
