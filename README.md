@@ -35,6 +35,13 @@ See [Sprint 9.5 verification and tuning](docs/releases/sprint-9.5.tdd.md).
 
 See [Sprint 9.6 verification and tuning](docs/releases/sprint-9.6.tdd.md).
 
+## Sprint 9.7 • Advanced gunplay and shooting range
+
+- Weapon impacts now share distance falloff, penetration, target armor, weakpoint and actual shield/body reporting. Weapon definitions resolve penetration, falloff and recoil fields while preserving the existing 24-model catalog, attachments and special weapons.
+- The Citadel target range has resettable targets with 500 HP and 100 shield. Hits report actual shield/body damage and distance; `[E] Reset Training Targets` clears the range state. Range testing does not award XP, wear weapons or affect saves.
+
+See [Sprint 9.7 verification and tuning](docs/releases/sprint-9.7.tdd.md).
+
 ## Sprint 9 • Extraction and navigation
 
 Choose **Plan Exit** in the deployment brief to start with a waypoint. You can change it in the field. Open **M / Map** for the live sector or **O / Exfils** for just the routes and breaker. Drag to pan, scroll or pinch to zoom, and select a marker or list entry to track it. Tap empty ground to place a personal pin. **Fit** shows the sector; **Center** returns to your position. The world keeps moving. On a controller use View for the map, the left stick to pan, triggers to zoom, and right-stick click to recenter. East interacts in play and goes back in menus. South confirms; LB goes to the previous Hub tab.
