@@ -3,6 +3,13 @@ extends RefCounted
 
 func run(main: Node, game_state: Node, expect: Callable) -> void:
 	_assert_controller_actions(expect)
+	main.open_modal("hub_command")
+	main.open_modal("inventory")
+	expect.call(main.active_modal == main.modals["InventoryModal"], "nested navigation opens the requested child modal")
+	main.close_active_modal()
+	expect.call(main.active_modal == main.modals["HubCommandModal"] and main.active_modal.visible, "Back restores the previous modal")
+	main.close_active_modal()
+	expect.call(main.active_modal == null, "Back closes the root modal when history is empty")
 	expect.call(not bool(game_state.settings.get("disable_storm_damage", false)), "storm damage remains enabled by default")
 	var player: Node = main.current_world.player
 	game_state.settings["disable_storm_damage"] = true
@@ -41,6 +48,7 @@ func _assert_controller_actions(expect: Callable) -> void:
 		"move_left", "move_right", "move_forward", "move_back", "fire", "ads", "jump", "interact",
 		"reload", "sprint", "crouch", "quick_heal", "ability_move", "ability_tactical",
 		"ability_utility", "ability_ultimate", "weapon_next", "weapon_prev", "inventory", "citadel_hub",
+		"look_left", "look_right", "look_up", "look_down",
 	]:
 		var has_controller_event: bool = false
 		for event: InputEvent in InputMap.action_get_events(action):

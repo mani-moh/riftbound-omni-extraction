@@ -1423,6 +1423,10 @@ func _physics_process(delta: float) -> void:
 	wish.y = 0.0
 	if wish.length_squared() > 1.0:
 		wish = wish.normalized()
+	if not _inventory_open():
+		var stick_look: Vector2 = Input.get_vector("look_left", "look_right", "look_up", "look_down")
+		if stick_look.length_squared() > 0.0025:
+			add_look_delta(stick_look * 190.0 * delta)
 
 	var eff: Dictionary = GameplayHooks.compute_effective_stats({"actor": "player", "action": "move"})
 	var skill_bonuses: Dictionary = GameState.compute_skill_bonuses()
