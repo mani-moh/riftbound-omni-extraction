@@ -19,6 +19,26 @@ Download **[Android ARM64](https://github.com/mani-moh/riftbound-omni-extraction
 - **K → Deploy:** review your exposure, choose a destination and launch. **E** interacts, **H** treats injuries, **M** opens the map and **O** shows exits. **B** toggles construction. Select a prefab to preview it, **R** rotates, left click confirms and right click cancels.
 - Field vehicles cost the parts listed on their blueprint. Cargo pods add four local cells each. Recall returns half the paid quantity of each material, rounded down. Home test drives are free. If an ore vein or salvage bundle won't fit, make space and retry.
 
+## Sprint 9 • Extraction and navigation
+
+Choose **Plan Exit** in the deployment brief to start with a waypoint. You can change it in the field. Open **M / Map** for the live sector or **O / Exfils** for just the routes and breaker. Drag to pan, scroll or pinch to zoom, and select a marker or list entry to track it. Tap empty ground to place a personal pin. **Fit** shows the sector; **Center** returns to your position. The world keeps moving. On a controller use View for the map, the left stick to pan, triggers to zoom, and right-stick click to recenter. East interacts in play and goes back in menus. South confirms; LB goes to the previous Hub tab.
+
+| Route | Base hold | Fee factor | Access |
+| --- | ---: | ---: | --- |
+| Perimeter | 12 s | 1.00× | Free |
+| Powered Transit | 15 s | 1.25× | Supply 20 W via a source or relay within 24 m, or flip the noisy breaker |
+| Sky-Skiff | 10 s | 1.20× | Choose 150 credits or one token from your rig or backpack |
+| Siege: Loud | 32 s | 1.50× | Always available at Siege |
+| Siege: Rift | 24 s | 1.80× | Open a vault or defeat the boss |
+
+**E / USE** at the site starts an available free route or opens the route choices. The previously inactive hold slider now scales all base times: 12 is normal, 24 doubles them. Armor and Fast Collapse also affect the preview. The minimum is 4 s. Travel and storm margins are straight-line estimates; allow time for obstacles, combat and restoring power. The ring stops at 36 m. Turning off ring damage keeps the visual boundary and other hazards.
+
+Stay within the marked 12 m radius. Leaving or losing Transit power pauses progress and extraction waves. Return and restore power to resume. To try another route, open Exfils and confirm **Cancel extraction**. **Abandon raid** in the Hub ends the expedition. Skiff fares are charged at start and never refunded. A lethal hit wins even on the last tick.
+
+On success the fee is `round((80 + 15 × min(kills, 10) + boss bonus) × route × mode)`. The boss bonus is 100 on defeat, otherwise zero. Tactical uses 1.0; High-Value Blitz uses 1.35. The receipt separates packed returns, new loot, reference value and paid credits. Surviving vehicles return cargo on success even with a full backpack. Recover any remaining cargo from wrecks before leaving. Home test drives cannot hold stock. If saving fails, keep the game open and retry: pending results exist only in memory. An optional sale that fails to save leaves your extraction intact.
+
+See [Sprint 9 verification](docs/releases/sprint-9.tdd.md) for the test journeys and hardware limitations.
+
 ## Workshops and projects
 
 Press **J** to open the manufacturing Codex. Start with **MK-II Salvage Scavenger Drone** and pin the recipe. The HUD follows your most recently pinned project. A cyan **P** on a revealed stack means a project needs it. Select an ingredient in the inventory and choose **Show uses** to see what else it can make. A carried item counts toward your expedition target; the Citadel can spend it only once it reaches the stash.
