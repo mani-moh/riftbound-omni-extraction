@@ -172,7 +172,27 @@ func _run() -> void:
 	expect(_main.hud._boss_panel.visible and Rect2(Vector2.ZERO,Vector2(360,800)).grow(2).encloses(apex_panel),"portrait boss panel "+str(apex_panel))
 	print("Apex cue ",_main.hud._boss_name_lbl.text," display px ",_main.hud._boss_name_lbl.get_theme_font_size("font_size")*root.get_final_transform().get_scale().x," panel ",apex_panel)
 	expect(_main.hud._boss_name_lbl.text.contains("MORTAR") and _main.hud._boss_name_lbl.get_theme_font_size("font_size")*root.get_final_transform().get_scale().x >= 10,"readable boss attack cue")
+	var event_world = _main.current_world
+	var signal_id := "map_test_drop"
+	event_world._handle_director_event({"uid":signal_id,"title":"ORBITAL DROP","event_id":"contested_supply_drop","pos":Vector3(45,0,45),"ttl":90.0})
 	_main.open_modal("tactical_map@Powered")
+	var event_map = _main.active_modal
+	expect(not event_map._buttons.has("event:"+signal_id),"Exits filter hides events")
+	event_map._filter_button.pressed.emit()
+	expect(event_map._buttons.has("event:"+signal_id),"Intel filter exposes event row")
+	event_map._buttons["event:"+signal_id].pressed.emit()
+	event_map.track.pressed.emit()
+	await _frames(3)
+	expect(event_world.waypoint_id == "event:"+signal_id and event_map._info.text.contains("CRATE LANDED") and event_map._info.text.contains("s"),"map shows live drop status")
+	_main.hud._process(0.2)
+	expect(_main.hud._event_ticker_lbl.text.contains("ORBITAL DROP") and _main.hud._event_ticker_lbl.text.contains("s)"),"tracked drop countdown on HUD")
+	event_world.raid_director.complete_active_event(signal_id,"EXPIRED")
+	event_world._tick_director_events(.1)
+	event_map.refresh_ui()
+	expect(event_world.waypoint_id.is_empty() and not event_map._buttons.has("event:"+signal_id),"expired signal removes map row and pin")
+	event_map._filter_button.pressed.emit()
+	event_map._filter_button.pressed.emit()
+	event_map.select_point("Powered")
 	var map = _main.active_modal
 	for dims in [Vector2i(1920,1080),Vector2i(1280,720),Vector2i(1024,768),Vector2i(844,390),Vector2i(390,844),Vector2i(360,800)]:
 		root.size = dims

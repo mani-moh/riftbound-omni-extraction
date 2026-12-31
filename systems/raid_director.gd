@@ -19,6 +19,7 @@ var _seen := {}
 var results: Array[String] = []
 var _next_start := 0.0
 var _proposal := {}
+var _generation := 0
 var _next_event_uid: int = 1
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
@@ -180,6 +181,7 @@ func reset(mode_id: String = "tactical_extraction", seed_val: int = 0) -> void:
 	_seen.clear()
 	results.clear()
 	_next_start = 0.0
+	_generation += 1
 	_proposal.clear()
 	_ordered_ids = _event_types.keys()
 	_ordered_ids.sort()
@@ -281,6 +283,7 @@ func step(delta: float, elapsed: float, heat: float, player_pos: Vector3, live :
 		}
 		triggered.append(payload)
 		if live:
+			payload["generation"] = _generation
 			_proposal = {"uid":uid,"id":eid,"cd":cd_val,"time":elapsed}
 			break
 
@@ -330,8 +333,14 @@ func active(uid: String) -> bool:
 	return false
 
 
+func can_register(ev: Dictionary) -> bool:
+	if known(ev.get("uid","")): return false
+	if not ev.has("generation"): return true
+	return ev.generation == _generation and ev.uid == _proposal.get("uid") and ev.event_id == _proposal.get("id")
+
+
 func register_active_event(ev: Dictionary) -> void:
-	if known(ev.get("uid","")): return
+	if not can_register(ev): return
 	_seen[ev.uid] = true
 	if _proposal.get("uid") == ev.uid:
 		var id: String = _proposal.id

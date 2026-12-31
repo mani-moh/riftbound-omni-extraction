@@ -19,6 +19,7 @@ var storm_duration: float = 280.0
 var storm_radius: float = 760.0
 var storm_center: Vector3 = Vector3.ZERO
 var heat: float = 0.0
+var _next_shot_heat := 0.0
 var extracting: bool = false
 var extract_type: String = "Loud"
 var extract_progress: float = 0.0
@@ -55,6 +56,7 @@ func reset(duration_sec: float, mutators: Array = []) -> void:
 	storm_radius = Registry.MAP_HALF
 	storm_center = Vector3.ZERO
 	heat = 0.0
+	_next_shot_heat = 0.0
 	extracting = false
 	extract_progress = 0.0
 	extract_pos = Vector3.ZERO
@@ -153,3 +155,14 @@ static func compute_grade(loot_value: int, kills: int, boss_ko: bool, extracted:
 	elif score >= 200:
 		return "C"
 	return "D"
+
+
+func shot_radius(radius: float, weather: String) -> float:
+	return radius*float(Registry.WEATHER_STATES.get(weather,{}).get("shot_audibility",1.0))
+
+
+func register_shot(radius: float, weather: String) -> float:
+	if radius >= 40.0 and elapsed >= _next_shot_heat:
+		add_heat(2.0 if radius >= 56.0 else 1.0)
+		_next_shot_heat = elapsed+1.0
+	return shot_radius(radius,weather)

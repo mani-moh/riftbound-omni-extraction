@@ -58,9 +58,9 @@ const MUTATORS: Dictionary = {
 
 const WEATHER_STATES: Dictionary = {
 	"Clear": {"fog_color": "#7aa4c4", "fog_density": 0.0014, "ambient": "#8cb2d1", "hazard_dps": 0.0},
-	"Acid Rain": {"fog_color": "#4d6b38", "fog_density": 0.0038, "ambient": "#769952", "hazard_dps": 4.0},
-	"Sandstorm": {"fog_color": "#c29248", "fog_density": 0.0055, "ambient": "#d4a65a", "hazard_dps": 3.0},
-	"Blizzard": {"fog_color": "#9ec5e6", "fog_density": 0.0052, "ambient": "#b8d9f5", "hazard_dps": 4.5},
+	"Acid Rain": {"shot_audibility": 0.9, "fog_color": "#4d6b38", "fog_density": 0.0038, "ambient": "#769952", "hazard_dps": 4.0},
+	"Sandstorm": {"shot_audibility": 0.8, "fog_color": "#c29248", "fog_density": 0.0055, "ambient": "#d4a65a", "hazard_dps": 3.0},
+	"Blizzard": {"shot_audibility": 0.8, "fog_color": "#9ec5e6", "fog_density": 0.0052, "ambient": "#b8d9f5", "hazard_dps": 4.5},
 	"Magnetic Surge": {"fog_color": "#4f46e5", "fog_density": 0.0035, "ambient": "#7c72ff", "hazard_dps": 3.5},
 	"Meteor Shower": {"fog_color": "#7c2d12", "fog_density": 0.0032, "ambient": "#b45309", "hazard_dps": 5.5},
 	"Blood Moon": {"fog_color": "#6b1525", "fog_density": 0.0040, "ambient": "#9f1239", "hazard_dps": 2.5},

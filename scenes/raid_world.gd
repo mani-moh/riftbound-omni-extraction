@@ -1369,7 +1369,7 @@ func _spawn_golden_airdrop(drop_pos: Vector3) -> void:
 func _handle_director_event(ev: Dictionary) -> void:
 	var eid: String = str(ev.get("event_id", ""))
 	var uid: String = str(ev.get("uid", ""))
-	if _raid_ended or raid_director.known(uid): return
+	if _raid_ended or not raid_director.can_register(ev): return
 	var title: String = str(ev.get("title", eid.to_upper()))
 	var radio: String = str(ev.get("radio", ""))
 	var col_hex: String = str(ev.get("color", "#fbbf24"))
@@ -2124,7 +2124,7 @@ func _on_player_fire(origin: Vector3, dir: Vector3, stats: Dictionary) -> void:
 	var dmg: float = float(stats["dmg"])
 	var wcls: String = str(stats.get("class", "Rifle"))
 	var noise_rad: float = 12.0 if (bool(stats.get("is_melee", false)) or wcls == "Bow") else (56.0 if wcls in ["Sniper", "Launcher", "Shotgun"] else 40.0)
-	emit_noise(player.global_position, noise_rad)
+	emit_noise(player.global_position,raid_loop.register_shot(noise_rad,GameState.current_weather))
 	if bool(stats.get("stealth_crit", false)):
 		dmg *= 1.85*ArmorEngine.compute_armor_stats(GameState.equipped_armor).backstab_mult
 		AudioManager.play_sfx("stealth_backstab")
