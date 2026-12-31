@@ -162,6 +162,14 @@ func _run() -> void:
 	expect(_main.hud._bleed_pill.get_child(0).text.contains("2.5"), "bleeding rate is visible")
 	_main.current_world.player.is_bleeding = false
 	_main.current_world.player.is_fractured = false
+	var apex = _main.current_world.boss
+	apex.global_position = _main.current_world.player.global_position+Vector3.BACK*12
+	apex.attack_timer = 0
+	await _frames(5)
+	_main.hud._process(0.2)
+	var apex_panel: Rect2 = root.get_final_transform()*_main.hud._boss_panel.get_global_rect()
+	expect(_main.hud._boss_panel.visible and Rect2(Vector2.ZERO,Vector2(360,800)).grow(2).encloses(apex_panel),"portrait boss panel "+str(apex_panel))
+	expect(_main.hud._boss_name_lbl.text.contains("MORTAR") and _main.hud._boss_name_lbl.get_theme_font_size("font_size")*root.get_final_transform().get_scale().x >= 10,"readable boss attack cue")
 	_main.open_modal("tactical_map@Powered")
 	var map = _main.active_modal
 	for dims in [Vector2i(1920,1080),Vector2i(1280,720),Vector2i(1024,768),Vector2i(844,390),Vector2i(390,844),Vector2i(360,800)]:

@@ -49,6 +49,30 @@ func run(main,gs,expect: Callable) -> void:
 		b.tick_boss(3,pl)
 		expect.call(b.active_hazards.is_empty(),"arena disengage clears warnings")
 		pl.global_position = p+Vector3.BACK*4
+		expect.call(b.core_hit(b._weakpoint_core.global_position) and not b.core_hit(b.to_global(Vector3(0,3.5,-1.4))),"front core only")
+		var wall := StaticBody3D.new()
+		var col := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(4,5,0.3)
+		col.shape = box
+		wall.add_child(col)
+		w.add_child(wall)
+		wall.global_position = p+Vector3.BACK*2
+		await main.get_tree().physics_frame
+		b.active_hazards.assign([bolt.duplicate()])
+		expect.call(b.tick_boss(.25,pl) == 0 and b.active_hazards.is_empty(),"boss bolt blocked by wall")
+		var lure := Node3D.new()
+		w.add_child(lure)
+		lure.global_position = p+Vector3.RIGHT*10
+		b.attack_timer = 0
+		b.tick_boss(.1,pl,lure)
+		expect.call(b.active_hazards[0].pos == lure.global_position and is_equal_approx(b.active_hazards[0].dmg,34.0*0.52),"decoy and standard damage")
+		main.hud._process(.2)
+		expect.call(main.hud._boss_hp_lbl.text.contains("SH") and main.hud._boss_name_lbl.text.contains("MORTAR"),"boss HUD shows shield and cast")
+		b._clear_hazards()
+		w._spawn_syndicate_hunter_squad({"uid":"veteran-test"},p+Vector3.RIGHT*40)
+		var hunter = w._director_hunter_squads.back().members.front()
+		expect.call(hunter._alert_label.text.contains("ELITE"),"elite hunter label")
 		var phases := []
 		var capture := func(id,n,frac): phases.append(n)
 		EventBus.boss_phase_changed.connect(capture)
@@ -64,6 +88,8 @@ func run(main,gs,expect: Callable) -> void:
 		w._on_boss_defeated.callv(args)
 		var chests: Array = w.interactables.filter(func(x):return x.get("container_kind")=="boss_chest")
 		expect.call(gs.raid_boss_defeated and gs.bosses_defeated_count == 1 and chests.size() == 1 and gs.raid_kills == 1,"one real defeat, one chest")
+		hunter.apply_hit(50000,"Kinetic")
+		expect.call(w.interactables.back().title.contains("Elite"),"elite satchel label")
 		SaveManager.simulate_local_write_failure = true
 		w._finish_raid(outcome == "EXTRACTED")
 		SaveManager.simulate_local_write_failure = false
