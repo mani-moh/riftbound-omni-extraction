@@ -1,14 +1,27 @@
 # Riftbound: Omni-Extraction
 
-[Download the latest playtest](https://github.com/mani-moh/riftbound-omni-extraction/releases/latest) · [Release builds](https://github.com/mani-moh/riftbound-omni-extraction/actions/workflows/releases.yml)
+[Download the latest Early Access build](https://github.com/mani-moh/riftbound-omni-extraction/releases/latest) · [Release builds](https://github.com/mani-moh/riftbound-omni-extraction/actions/workflows/releases.yml)
 
-For a typical Windows PC, [download Riftbound-Windows-x86_64.zip](https://github.com/mani-moh/riftbound-omni-extraction/releases/latest/download/Riftbound-Windows-x86_64.zip), extract it and run `Riftbound.exe` beside `Riftbound.pck`. Downloads are public. No GitHub account is required. Each release also includes Windows x86 and ARM64, Linux x86/x64 and ARM32/ARM64, a universal Mac app, a signed Android playtest APK, a Web build for static hosting, and iOS/iPadOS and visionOS developer projects. Apple device builds require Xcode and your own signing team. Windows exports are unsigned and the Mac app is ad-hoc signed without notarization.
+For a typical Windows PC, [download Riftbound-Windows-x86_64.zip](https://github.com/mani-moh/riftbound-omni-extraction/releases/latest/download/Riftbound-Windows-x86_64.zip), extract it and run `Riftbound.exe` beside `Riftbound.pck`. Downloads are public. No GitHub account is required. Each release also includes Windows x86 and ARM64, Linux x86/x64 and ARM32/ARM64, a universal Mac app, a signed Android APK, a Web build for static hosting, and iOS/iPadOS and visionOS developer projects. Apple device builds require Xcode and your own signing team. Windows exports are unsigned and the Mac app is ad-hoc signed without notarization.
 
 Single-player tactical extraction sandbox. Open `project.godot` in Godot 4.5 (GL Compatibility), then run `scenes/Main.tscn` with F5. The first import generates `.godot/` locally. The `pillowfort-v10` tag preserves the original uploaded source.
+
+## Early Access versions
+
+Starting with Sprint 11, releases use **v0.11.0**, **v0.11.1**, and so on. The middle number identifies the main sprint series. Follow-up builds, including fractional sprints, advance the last number. The release page links the source commit. Earlier `playtest-…` downloads keep their original tags. Use **Latest** for the newest public build.
 
 ## Android installation
 
 Download **[Android ARM64](https://github.com/mani-moh/riftbound-omni-extraction/releases/latest/download/Riftbound-Android-arm64.apk)** for most recent phones. For 32-bit ARM or Intel devices, or if unsure, use **[Android universal](https://github.com/mani-moh/riftbound-omni-extraction/releases/latest/download/Riftbound-Android-universal.apk)**. Each download is a complete APK. Both use the same app ID and signing certificate. Install one, and choose **Update** if prompted. Keep your existing install and export a save backup before updating. Android 7.0 or later and OpenGL ES 3.0 are required.
+
+## Trading at the Citadel
+
+Open **K → Market & Contracts**. Selling exchanges all listed contraband and intel for credits. Donating transfers those goods to the selected faction for reputation. Check the recipient and totals first. Only Found-in-Raid units get the 35% premium. To sell fewer, select a stack and quantity in Inventory.
+
+- Each daily bundle restocks at 00:00 UTC using your device clock. Friendly and Honored unlock extra offers. Mystery crates need enough stash space for any possible prize.
+- Out of credits? Trade 1 Copper and 1 Coal for 30 Kinetic rounds, or 2 Wood and 1 Stone for a Field Medkit. Barter uses stash materials. Pack supplies before deploying.
+- Compare selling a spare weapon with dismantling it. The buyback price accounts for wear and caps the full-condition price of craftable models at 80% of the fabrication fee. Make room for returned rounds and fittings. Insurance refunds the premium paid when you cancel before departure.
+- Each cast pays once. After a successful catch, allow two seconds for the next cast. If storage is full, free space and retry in the same world to collect the held catch.
 
 ## First expedition
 
@@ -55,6 +68,8 @@ See [Sprint 10 verification and tuning](docs/releases/sprint-10.tdd.md).
 - Fishing uses a deterministic catch resolver and validates its complete material/fillet bundle before awarding credits or trophies, so full storage leaves the catch unchanged.
 
 See [Sprint 10.5 verification and tuning](docs/releases/sprint-10.5.tdd.md).
+
+See [Sprint 11 trading and Early Access verification](docs/releases/sprint-11.tdd.md).
 
 ## Sprint 9 • Extraction and navigation
 
@@ -129,6 +144,6 @@ The inventory suite extends those cases with migration, grids, pointer dragging,
 
 ## Automatic releases
 
-Every push to `main` triggers **Publish Riftbound playtest**. The workflow tests the game, verifies the pinned Godot downloads, exports a clean copy, checks the packages and runs a headless Linux smoke test. Android uses the matching Gradle template. It signs both APKs separately, checks the manifest, certificate, native libraries and alignment, and runs Android 15 emulator installation tests before publication. Only the current tip of `main` can become Latest. The previous release remains available if any step fails. A manual run on `main` can retry a failed build; existing published commits are skipped.
+Every push to `main` triggers **Publish Riftbound Early Access**. The workflow tests the game, verifies the pinned Godot downloads, exports a clean copy, checks the packages and runs a headless Linux smoke test. Android uses the matching Gradle template. It signs both APKs separately, checks the manifest, certificate, native libraries and alignment, and runs Android 15 emulator installation tests before publication. Only the current tip of `main` can become Latest. The previous release remains available if any step fails. A manual run on `main` can retry a failed build; existing published commits are skipped.
 
 The Android application ID is `com.manimoh.riftbound.playtest`. Keep the same signing key for in-place upgrades. Repository Actions secrets `RIFTBOUND_ANDROID_KEYSTORE` (base64 PKCS#12, alias `riftbound`) and `RIFTBOUND_ANDROID_PASSWORD` supply it to the signing step. Back up the original key and password privately. Never put either in the project or a release. Without them publication stops before upload.
