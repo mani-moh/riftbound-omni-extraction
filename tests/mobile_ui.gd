@@ -1,0 +1,129 @@
+extends SceneTree
+
+var checks: int = 0
+var failures: int = 0
+var _main: Node
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func expect(value: bool, label: String) -> void:
+	checks += 1
+	if not value:
+		failures += 1
+		printerr("FAIL mobile UI: ", label)
+
+
+func _run() -> void:
+	DisplayServer.window_set_size(Vector2i(390, 844))
+	root.size = Vector2i(390, 844)
+	var game_state: Node = root.get_node("GameState")
+	game_state.settings["show_touch_controls"] = true
+	var packed: PackedScene = load("res://scenes/Main.tscn")
+	_main = packed.instantiate()
+	root.add_child(_main)
+	current_scene = _main
+	await _frames(8)
+	var touch: Control = _main.touch_controls
+	touch.size = Vector2(390.0, 844.0)
+	_main.hud.size = Vector2(390.0, 844.0)
+	_main.hud._apply_responsive_layout()
+	expect(_main.hud._next_goal.visible and not _main.hud._quick_bar.visible, "portrait HUD keeps the objective while moving keyboard menus to touch menu")
+	var capture_path: String = OS.get_environment("RIFTBOUND_CAPTURE")
+	if not capture_path.is_empty():
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png(capture_path)
+	touch.set_world(_main.current_world)
+	var primary: GridContainer = touch.get_node("PrimaryActions")
+	var secondary: GridContainer = touch.get_node("MoreActionsPanel/Content/SecondaryActions")
+	var secondary_panel: Control = touch.get_node("MoreActionsPanel")
+	expect(touch.visible, "touch controls can be previewed without a touch device")
+	expect(primary.get_child_count() == 6, "five primary actions and one More control")
+	expect(secondary.get_child_count() == 13 and not secondary_panel.visible, "combat and menu actions start grouped and closed")
+	var bounds: Rect2 = primary.get_global_rect()
+	expect(bounds.position.x >= 0.0 and bounds.end.x <= 390.0 and bounds.end.y <= 844.0, "primary controls remain in portrait viewport")
+	for child: Node in primary.get_children():
+		if child is Control:
+			expect(minf((child as Control).custom_minimum_size.x, (child as Control).custom_minimum_size.y) >= 54.0, "primary touch target stays fingertip sized")
+	var more: Button = touch.get_node("PrimaryActions/MoreActions")
+	more.pressed.emit()
+	expect(secondary_panel.visible and more.text.begins_with("CLOSE"), "secondary actions open from More")
+	more.pressed.emit()
+	expect(not secondary_panel.visible, "secondary actions close again")
+	var menu_tab: Button = touch.get_node("MoreActionsPanel/Content/Tabs/MenuTab")
+	menu_tab.pressed.emit()
+	expect(secondary.get_child(7).visible and not secondary.get_child(0).visible, "menu tab exposes bag, map and hub shortcuts")
+	(secondary.get_child(7) as Button).pressed.emit()
+	expect(_main.active_modal == _main.modals["InventoryModal"], "Bag shortcut opens inventory from the touch menu")
+	_main.close_active_modal()
+
+	var player: Node = _main.current_world.player
+	var down: InputEventScreenTouch = InputEventScreenTouch.new()
+	down.index = 71
+	down.position = Vector2(78.0, 520.0)
+	down.pressed = true
+	touch._input(down)
+	var move: InputEventScreenDrag = InputEventScreenDrag.new()
+	move.index = 71
+	move.position = Vector2(122.0, 520.0)
+	move.relative = Vector2(44.0, 0.0)
+	touch._input(move)
+	expect(player._touch_move.x > 0.5, "left-thumb drag drives movement")
+	var up: InputEventScreenTouch = InputEventScreenTouch.new()
+	up.index = 71
+	up.position = move.position
+	up.pressed = false
+	touch._input(up)
+	expect(player._touch_move.is_zero_approx(), "releasing the movement finger clears movement")
+	var fire_button: Button = touch.get_node("PrimaryActions/Action_fire")
+	fire_button.button_down.emit()
+	expect(Input.is_action_pressed("fire"), "fire button presses the existing fire action")
+	fire_button.button_up.emit()
+	expect(not Input.is_action_pressed("fire"), "fire button releases without sticking")
+	var look_down: InputEventScreenTouch = InputEventScreenTouch.new()
+	look_down.index = 72
+	look_down.position = Vector2(320.0, 280.0)
+	look_down.pressed = true
+	touch._input(look_down)
+	var old_yaw: float = player.rotation.y
+	var look_drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	look_drag.index = 72
+	look_drag.position = Vector2(330.0, 280.0)
+	look_drag.relative = Vector2(10.0, 0.0)
+	touch._input(look_drag)
+	expect(not is_equal_approx(player.rotation.y, old_yaw), "independent right finger adjusts camera look")
+	look_down.pressed = false
+	touch._input(look_down)
+
+	root.size = Vector2i(844, 390)
+	DisplayServer.window_set_size(Vector2i(844, 390))
+	touch.size = Vector2(844.0, 390.0)
+	_main.hud.size = Vector2(844.0, 390.0)
+	touch._layout_controls()
+	_main.hud._apply_responsive_layout()
+	await _frames(3)
+	var landscape: Rect2 = primary.get_global_rect()
+	expect(landscape.position.x >= 0.0 and landscape.end.x <= 844.0 and landscape.end.y <= 390.0, "primary controls reflow inside landscape viewport")
+	root.size = Vector2i(1280, 2800)
+	touch.size = Vector2(1280.0, 2800.0)
+	_main.hud.size = Vector2(1280.0, 2800.0)
+	touch._layout_controls()
+	_main.hud._apply_responsive_layout()
+	await _frames(2)
+	var scaled_portrait: Rect2 = primary.get_global_rect()
+	expect(_main.hud._next_goal.visible and not _main.hud._quick_bar.visible, "portrait detected on tall expanded Godot canvas coordinates")
+	expect(scaled_portrait.position.x >= 0.0 and scaled_portrait.end.x <= 1280.0 and scaled_portrait.end.y <= 2800.0, "expanded tall phone controls remain in viewport")
+	if failures == 0:
+		print("PASS mobile UI: %d/%d" % [checks, checks])
+	else:
+		print("FAIL mobile UI: %d/%d" % [checks - failures, checks])
+	_main.queue_free()
+	await process_frame
+	quit(0 if failures == 0 else 1)
+
+
+func _frames(count: int) -> void:
+	for _i: int in range(count):
+		await process_frame

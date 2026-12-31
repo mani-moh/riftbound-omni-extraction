@@ -29,12 +29,18 @@ static func resolve_best_target(player_pos: Vector3, candidates: Array, max_rang
 		if not (c is Dictionary):
 			continue
 		var pos: Vector3 = c.get("pos", Vector3.ZERO)
-		var dist: float = player_pos.distance_to(pos)
+		var dist_sq: float = player_pos.distance_squared_to(pos)
 		var req_range: float = float(c.get("range", max_range))
-		if dist > req_range:
+		if dist_sq > req_range * req_range:
 			continue
 		var kind: String = str(c.get("kind", "crate"))
 		var prio: float = float(PRIORITY_ORDER.get(kind, 40))
+		# The current winner bounds the distance at which a candidate can beat
+		# it. Reject the common low-priority/far cases before taking a square root.
+		var winning_distance: float = (prio - best_score) * 0.25
+		if winning_distance <= 0.0 or dist_sq >= winning_distance * winning_distance:
+			continue
+		var dist: float = sqrt(dist_sq)
 		var score: float = prio - dist * 4.0
 		if score > best_score:
 			best_score = score

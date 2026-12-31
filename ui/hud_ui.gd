@@ -76,6 +76,7 @@ var _hp_val_lbl: Label
 var _st_val_lbl: Label
 var _hp_fill_sb: StyleBoxFlat
 var _last_buff_sig: String = ""
+var _hud_refresh_elapsed: float = 0.0
 
 # Bottom-Center Abilities & Hotbar
 var _ability_cards: Dictionary = {} # slot -> {panel, name_lbl, cd_bar, cd_lbl, key_badge}
@@ -1518,9 +1519,11 @@ func _push_feed(text: String, color_hex: String) -> void:
 func _apply_responsive_layout() -> void:
 	if not is_inside_tree() or not is_instance_valid(_margin):
 		return
-	var sz: Vector2 = get_viewport_rect().size
-	var is_phone_portrait: bool = sz.x < 560.0
-	var is_compact: bool = sz.x < 960.0
+	var sz: Vector2 = size
+	if sz.x <= 1.0 or sz.y <= 1.0:
+		sz = get_viewport_rect().size
+	var is_phone_portrait: bool = sz.x < 560.0 or sz.y > sz.x * 1.2
+	var is_compact: bool = sz.x < 960.0 or is_phone_portrait
 	_build_slots.columns = 3 if is_compact else 6
 
 	var mx: int = 8 if is_phone_portrait else (12 if is_compact else 18)
@@ -1534,8 +1537,11 @@ func _apply_responsive_layout() -> void:
 		_compass_panel.visible = not is_phone_portrait
 		_compass_panel.custom_minimum_size = Vector2(200 if is_compact else 280, 28)
 	if is_instance_valid(_next_goal):
-		_next_goal.visible = not is_phone_portrait and sz.y >= 460.0
-		_next_goal.custom_minimum_size = Vector2(200 if is_compact else 255, 0)
+		_next_goal.visible = sz.y >= 460.0
+		_next_goal.call("set_compact_mode", is_phone_portrait)
+		_next_goal.custom_minimum_size = Vector2(160 if is_phone_portrait else (200 if is_compact else 255), 0)
+	if is_instance_valid(_quick_bar):
+		_quick_bar.visible = not is_phone_portrait
 	if is_instance_valid(_vitals_panel):
 		_vitals_panel.custom_minimum_size = Vector2(150 if is_phone_portrait else (195 if is_compact else 236), 0)
 	if is_instance_valid(_weapon_panel):
@@ -1597,6 +1603,17 @@ func _process(delta: float) -> void:
 	if is_instance_valid(_reticle) and p.has_method("get_crosshair_state"):
 		var ch_state: Dictionary = p.call("get_crosshair_state")
 		_reticle.call("update_state", ch_state, delta, hp_ratio)
+
+	# Health, inventory, status text and target cards are perceptually current at
+	# 30 Hz. Keep the reticle and timed overlays on the render cadence above.
+	var touch_hud: bool = UiTheme.is_touch() or bool(GameState.settings.get("show_touch_controls", false))
+	if touch_hud:
+		_hud_refresh_elapsed += delta
+		if _hud_refresh_elapsed < (1.0 / 30.0):
+			return
+		_hud_refresh_elapsed = fmod(_hud_refresh_elapsed, 1.0 / 30.0)
+	else:
+		_hud_refresh_elapsed = 0.0
 
 	# Update Vitals
 	_sh_bar.max_value = maxf(1.0, p.max_shield)

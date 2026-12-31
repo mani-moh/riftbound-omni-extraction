@@ -5,6 +5,7 @@ var _progress_badge: PanelContainer
 var _progress_lbl: Label
 var _title: Label
 var _detail: Label
+var _compact: bool = false
 
 
 func _ready() -> void:
@@ -77,3 +78,14 @@ func refresh_goal() -> void:
 		_title.text = str(g.get("title", "Explore Sector"))
 	if is_instance_valid(_detail):
 		_detail.text = str(g.get("detail", ""))
+
+
+func set_compact_mode(compact: bool) -> void:
+	if _compact == compact:
+		return
+	_compact = compact
+	custom_minimum_size.x = 160.0 if compact else 240.0
+	if is_instance_valid(_title):
+		_title.add_theme_font_size_override("font_size", 11 if compact else 13)
+	if is_instance_valid(_detail):
+		_detail.add_theme_font_size_override("font_size", 9 if compact else 11)

@@ -45,6 +45,10 @@ Workshop state is an additive schema v2 field. Existing profiles start with tier
 
 Press **B** or choose **Build [B]** to enter construction. Press **G** for the searchable construction catalogue, **P** for the Blueprint Library and **M** in the Citadel for the Estate Operations map. Construction uses the six saved quick slots, quarter-turn rotation, compatible sockets, structural support and a live power overlay. **U** selects repair or upgrade, **X** selects dismantling and **R** rotates. Right click or Escape cancels a preview. On touch devices, use the visible Build and catalogue controls.
 
+## Touch controls
+
+Drag with your left thumb to move; drag on the right half of the screen to look. The translucent **MOVE** pad shows the movement touch area. **FIRE**, **JUMP**, **USE**, **RELOAD** and **ADS** remain visible; tap **MORE** for combat abilities or switch to **MENU** for Bag, Map, Craft, Hub, Exfils and diagnostics. The portrait HUD keeps the next objective visible. Desktop keyboard/mouse shortcuts remain available on desktop.
+
 The estate starts as the Sanctuary core. Successful raids and the required materials unlock four outer wings: Foundry, Engineering, Habitat and Observatory. Place foundations and floors before upper walls, roofs, doors or machinery. A doorway needs a clear approach. A roof needs structural support. Workstations, defenses, storage, displays and power equipment cannot act as load-bearing supports. Invalid placement never charges materials.
 
 Power is divided into physical networks. Automatic source links require proximity; relays extend them. Use **Estate Operations → Grid** to isolate a circuit, choose a source, set device priority and inspect demand. Batteries store surplus power. Shields, beacons, turrets, tripwires, teleporters, advanced electronics and transit draw electricity. Basic emergency services remain available where the facility design permits them. A powered extraction requires a real 20 W network or its nearby breaker alternative.
@@ -64,7 +68,7 @@ Run **F9 → Run engine sanity checks** in the Citadel or a raid. For the integr
 | Harvest, salvage and drone capacity | 37/42 | 42/42 |
 | Build toolbar bounds and home prefab preview | 42/44 | 44/44 |
 
-The inventory suite extends those cases with migration, grids, pointer dragging, field exchanges, partial reloads, loss, salvage and returned equipment. F9 separately runs 38 diagnostics. The desktop visual smoke test uses 1280×720. Browser exports, touch devices and a full-length balance playthrough still need independent validation.
+The inventory suite extends those cases with migration, grids, pointer dragging, field exchanges, partial reloads, loss, salvage and returned equipment. F9 separately runs 38 diagnostics. Sprint 7.5 adds `tests/mobile_ui.sh` for portrait/landscape touch behavior and `tests/performance.sh` for repeatable home/18-enemy-raid script-loop samples; see `docs/releases/sprint-7.5.tdd.md` for measured results and renderer limits. Physical Android touch and release-build performance still need independent validation.
 
 ## Automatic releases
 

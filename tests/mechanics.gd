@@ -61,6 +61,7 @@ func _initialize() -> void:
 	var gs = root.get_node("GameState")
 	var registry = root.get_node("Registry")
 	var saves = root.get_node("SaveManager")
+	load("res://tests/interaction_checks.gd").new().run(expect)
 	var diag = main.get_node("UILayer/DiagnosticsOverlay")
 	main.current_world.player.build_mode = true
 	for i in range(5):
