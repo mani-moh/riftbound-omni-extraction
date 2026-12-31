@@ -1047,17 +1047,18 @@ func _contract_label(parent: Control, message: String, color: Color) -> void:
 	parent.add_child(label)
 
 
+var _contract_buttons := {}
+
 func _choose_job(id: String, previous: String) -> void:
 	if not visible or not GameState.session.can_edit_home() or GameState.pinned_contract != previous: return
 	var error := GameState.pin_contract("" if id == previous else id)
 	_trade_feedback(error,"Automatic guidance" if id == previous else "Tracking: "+str(ContractBoard.by_id[id].name))
-	# The old grid stays in the tree until the frame ends. Search the replacement only.
-	var grid := _tab_content.get_child(-1)
-	var next := grid.find_child("Contract_"+id,true,false) as Button
+	var next := _contract_buttons.get(id) as Button
 	if is_instance_valid(next): next.grab_focus.call_deferred()
 
 
 func _build_contracts() -> void:
+	_contract_buttons.clear()
 	ContractBoard.prepare()
 	_contract_label(_tab_content,"FACTION CONTRACTS • Pin one for guidance. All available jobs count. Extract to keep field progress. JOB marks known map targets.",UiTheme.BORDER_CYAN)
 	var grid := GridContainer.new()
@@ -1076,6 +1077,7 @@ func _build_contracts() -> void:
 		card.add_child(body)
 		var button := Button.new()
 		button.name = "Contract_"+job.id
+		_contract_buttons[job.id] = button
 		var action := "Paid" if paid else ("Locked" if not available else ("Unpin" if pinned else "Pin"))
 		button.text = "%s • %s" % [action,job.name]
 		button.disabled = not available

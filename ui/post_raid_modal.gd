@@ -236,6 +236,8 @@ func show_summary(s: Dictionary) -> void:
 			if offer.get("job") == job.id: line += " • Unlocked: "+offer.name
 		else: line += " • progress saved"
 		jobs.append(line)
+	if not s.has("contract_losses") and s.get("contracts_lost",0) > 0:
+		jobs.append("Field progress lost on %d jobs. Previously banked progress kept." % s.contracts_lost)
 	for loss: Dictionary in s.get("contract_losses",[]):
 		jobs.append("%s • lost %d • kept %d/%d" % [loss.name,loss.lost,loss.kept,loss.target])
 	if not jobs.is_empty(): sections.append("[b]CONTRACTS[/b]\n"+"\n".join(jobs))

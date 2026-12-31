@@ -120,6 +120,12 @@ static func marker_kind() -> String:
 	if job.is_empty(): return ""
 	return "extract" if progress(job) >= job.target else MAP_KIND.get(job.type,"")
 
+const NEXT_ACTION := {
+	"kills":"Hunt hostiles", "builds":"Place modules", "harvests":"Use multitool",
+	"extracts":"Reach an exit", "loot_value":"Extract new loot", "vaults":"Survey a vault",
+	"bosses":"Track apex", "lore":"Survey terminal"
+}
+
 static func ticker() -> String:
 	var job := tracked()
 	if job.is_empty(): return ""
@@ -128,7 +134,8 @@ static func ticker() -> String:
 	var prefix := "Pinned" if GameState.pinned_contract == job.id else "Auto"
 	if count >= job.target: prefix += " • Extract"
 	elif job.type == "loot_value": prefix += " • Banked"
-	return "%s • %s %d/%d" % [prefix,job.name,count,job.target]
+	var hint: String = NEXT_ACTION.get(job.type,"") if count < job.target else ""
+	return "%s • %s %d/%d%s" % [prefix,job.name,count,job.target," • "+hint if hint != "" else ""]
 
 static func sponsor_name(id: String) -> String:
 	for faction: Dictionary in Registry.FACTIONS:
