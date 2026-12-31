@@ -139,6 +139,7 @@ func run(main,gs,expect: Callable) -> void:
 	SaveManager.load_game()
 	expect.call(gs.stash.Silicon==2 and gs.stash.Copper==6,"solar materials paid once after reload")
 	await matrix(main,gs,expect)
+	await outcomes(main,gs,expect)
 
 func matrix(main,gs,expect: Callable) -> void:
 	for biome in Registry.BIOMES:
@@ -181,3 +182,64 @@ func matrix(main,gs,expect: Callable) -> void:
 			expect.call(gs.credits==cash-(150 if mode=="tactical_extraction" else 0) and gs.raid_bag.get(TOKEN,0)==(1 if mode=="tactical_extraction" else 0),label+"exact fare retained")
 			w.request_abandon_raid()
 			main._on_debrief_return_citadel()
+
+func outcomes(main,gs,expect: Callable) -> void:
+	var tree=main.get_tree()
+	for reason in ["EXTRACTED","KIA","ABANDONED","WRECK"]:
+		gs.reset_to_fresh_defaults()
+		gs.settings.show_touch_controls=true
+		EventBus.settings_changed.emit()
+		main.load_raid()
+		for i in 3: await tree.process_frame
+		var w=main.current_world
+		var vehicle=load("res://scenes/contraption_root.gd").new()
+		vehicle.specs.cargo_pod_count=1
+		w.add_child(vehicle)
+		w.contraptions.append(vehicle)
+		gs.add_item_to_active_storage(DRIVE,1,true)
+		vehicle.toggle_cargo_transfer()
+		expect.call(vehicle.cargo_storage.get(DRIVE)==1,reason+" vehicle took drive")
+		gs.raid_bag["Wood"]=PackGrid.limit("Wood")*gs.get_backpack_capacity()
+		if reason=="WRECK": w._on_contraption_destroyed(vehicle)
+		visit(w,"Skiff")
+		key(tree,KEY_E)
+		var map=main.modals.TacticalMapModal
+		for i in 3: await tree.process_frame
+		expect.call(map.visible and map._selected=="Skiff" and gs.credits==650,"Skiff menu is a preview")
+		tap(tree,map.start)
+		expect.call(not map.visible and gs.credits==500 and w.raid_loop.extracting,"touch credit choice starts once")
+		key(tree,KEY_O)
+		for i in 3: await tree.process_frame
+		tap(tree,map.cancel)
+		expect.call(map._confirm and w.raid_loop.extracting,"cancel asks first")
+		key(tree,JOY_BUTTON_B,true)
+		expect.call(map.visible and not map._confirm and w.raid_loop.extracting,"Back dismisses cancel only")
+		key(tree,JOY_BUTTON_B,true)
+		if reason=="KIA":
+			w.player.health=1
+			w.player.shield=0
+			w.player._invuln_timer=0
+			w.boss.global_position=w.player.global_position+Vector3.RIGHT*8
+			w.boss.active_hazards.append({"pos":w.player.global_position,"dmg":9999.0,"telegraph":0.01})
+			w.raid_loop.extract_progress=9.99
+			w._physics_process(0.02)
+			expect.call(gs.session.get_committed_summary().get("reason")=="KIA","lethal boss tick wins")
+		elif reason=="EXTRACTED":
+			SaveManager.simulate_local_write_failure=true
+			w._finish_raid(true)
+			var frozen: Dictionary=gs.session.get_pending_settlement_payload()
+			expect.call(gs.session.is_settling() and SaveManager.get_durable_save_payload().credits==650,"failure keeps departure durable")
+			w._finish_raid(false)
+			expect.call(gs.session.get_pending_settlement_payload()==frozen,"pending settlement immutable")
+			SaveManager.simulate_local_write_failure=false
+			main.post_raid_modal._on_retry_save()
+		elif reason=="WRECK": w._finish_raid(true)
+		else: w.request_abandon_raid()
+		var summary: Dictionary=gs.session.get_committed_summary()
+		expect.call(summary.opening_balance==650 and summary.field_expenses==150 and summary.final_balance==500+summary.credits,reason+" balance reconciles")
+		if reason=="EXTRACTED":
+			expect.call(summary.cargo_recovered.get(DRIVE)==1 and gs.stash_fir_items.get(DRIVE)==1,"full bag still recovers remote FiR")
+		else: expect.call(summary.lost_items.get(DRIVE)==1 and not gs.stash.has(DRIVE),reason+" cargo accounted once")
+		main._on_debrief_return_citadel()
+		SaveManager.load_game()
+		expect.call(gs.credits==summary.final_balance,reason+" reload keeps ledger")

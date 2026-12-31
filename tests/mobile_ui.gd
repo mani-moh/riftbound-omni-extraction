@@ -116,6 +116,23 @@ func _run() -> void:
 	var scaled_portrait: Rect2 = primary.get_global_rect()
 	expect(_main.hud._next_goal.visible and not _main.hud._quick_bar.visible, "portrait detected on tall expanded Godot canvas coordinates")
 	expect(scaled_portrait.position.x >= 0.0 and scaled_portrait.end.x <= 1280.0 and scaled_portrait.end.y <= 2800.0, "expanded tall phone controls remain in viewport")
+	_main.load_raid()
+	await _frames(3)
+	_main.open_modal("tactical_map@Powered")
+	var map = _main.active_modal
+	for dims in [Vector2i(1920,1080),Vector2i(1280,720),Vector2i(1024,768),Vector2i(844,390),Vector2i(390,844),Vector2i(360,800)]:
+		root.size = dims
+		DisplayServer.window_set_size(dims)
+		await _frames(5)
+		var bounds_map := Rect2(Vector2.ZERO,Vector2(dims)).grow(1)
+		var view := root.get_final_transform()
+		print("MAP ",dims," canvas ",map.size," track ",view*map.track.get_global_rect()," radar ",view*map._radar.get_global_rect())
+		expect(bounds_map.encloses(view*map.track.get_global_rect()) and (view*map.track.get_global_rect()).size.y>=38,"Track fits "+str(dims))
+		expect(bounds_map.encloses(view*map._radar.get_global_rect()) and map._radar.size.y>140,"visible radar "+str(dims))
+		expect(map._scroll.size.y>=44,"route list accessible "+str(dims))
+		if not capture_path.is_empty():
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png(capture_path+"-%d.png"%dims.x)
 	if failures == 0:
 		print("PASS mobile UI: %d/%d" % [checks, checks])
 	else:
