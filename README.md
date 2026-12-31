@@ -23,6 +23,14 @@ Open **K → Market & Contracts**. Selling exchanges all listed contraband and i
 - Compare selling a spare weapon with dismantling it. The buyback price accounts for wear and caps the full-condition price of craftable models at 80% of the fabrication fee. Make room for returned rounds and fittings. Insurance refunds the premium paid when you cancel before departure.
 - Each cast pays once. After a successful catch, allow two seconds for the next cast. If storage is full, free space and retry in the same world to collect the held catch.
 
+## Tactical encounters
+
+Crouch to slip behind patrols. A **?** means an enemy is checking a sound or its last sighting. **!** marks visual confirmation. Nearby allies can investigate that position. Move behind solid cover and change direction before the search reaches you. A Holo Decoy can draw attention; collector drones also make noise when gathering resources.
+
+Watch for **FLANK** on closing attackers and **PINNED** when a ranged opponent reacts to a hit. A sniper commits to its aim near the end of the laser warning. Break sight or stun it to interrupt the shot. Search fallen enemies for faction-labelled satchels with role-specific supplies.
+
+[Sprint 12 audit](docs/releases/sprint-12.plan.md) · [Verification and limits](docs/releases/sprint-12.tdd.md)
+
 ## Faction contracts
 
 Open **K → Market & Contracts** and scroll to **Faction Contracts**. Pin a job for guidance or unpin it to return to automatic guidance. Finishing a pinned stage moves the pin to its follow-up when one is available. All available jobs can progress. In a raid, look for **JOB** beside relevant surveyed points on the tactical map and use **Track** to set a waypoint. When an objective is met, head for an exit.
