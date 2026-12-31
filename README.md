@@ -19,6 +19,14 @@ Download **[Android ARM64](https://github.com/mani-moh/riftbound-omni-extraction
 - **K → Deploy:** review your exposure, choose a destination and launch. **E** interacts, **H** treats injuries, **M** opens the map and **O** shows exits. **B** toggles construction. Select a prefab to preview it, **R** rotates, left click confirms and right click cancels.
 - Field vehicles cost the parts listed on their blueprint. Cargo pods add four local cells each. Recall returns half the paid quantity of each material, rounded down. Home test drives are free. If an ore vein or salvage bundle won't fit, make space and retry.
 
+## Sprint 9.5 • Armor and protection
+
+- Shields absorb ordinary hits first. A blocked hit leaves armor intact and cannot inflict bleeding or a fracture. Projectiles wear the struck region. Attacks without a location hit the chest. The three percentages above the shield show helmet, chest and boots. At zero, a piece still supplies 35% of its physical rating and retains its carrying capacity.
+- Select armor in Inventory to compare effective and maximum kinetic protection, condition, capacity and set changes. The original copy is #0. Insurance follows the covered serial through a swap. Check the Armor Report after the raid for each piece’s outcome and estimated individual repair price.
+- Use **Hub → Repair Armor** for the equipped kit or **Loom / Anvil → Service** for one copy. A deployed field station uses two Iron and one Wood to repair up to 30 points, capped at 75%. A failed permanent repair restores the original balance and condition.
+
+See [Sprint 9.5 verification and tuning](docs/releases/sprint-9.5.tdd.md).
+
 ## Sprint 9 • Extraction and navigation
 
 Choose **Plan Exit** in the deployment brief to start with a waypoint. You can change it in the field. Open **M / Map** for the live sector or **O / Exfils** for just the routes and breaker. Drag to pan, scroll or pinch to zoom, and select a marker or list entry to track it. Tap empty ground to place a personal pin. **Fit** shows the sector; **Center** returns to your position. The world keeps moving. On a controller use View for the map, the left stick to pan, triggers to zoom, and right-stick click to recenter. East interacts in play and goes back in menus. South confirms; LB goes to the previous Hub tab.
