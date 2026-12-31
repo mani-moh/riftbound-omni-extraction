@@ -74,3 +74,78 @@ func run(main,gs,expect: Callable) -> void:
 	expect.call(p.has_method("receive_impact"),"typed regional impact entry point")
 	main.current_world.request_abandon_raid()
 	main._on_debrief_return_citadel()
+
+func matrix(gs,expect: Callable) -> void:
+	var expected := {"scavenger":0.0,"vanguard":0.12,"hazmat":0.10,"shadow":0.14,"chrono_aegis":0.25}
+	var regions := {"Helm":"head","Chest":"torso","Boots":"lower"}
+	for sid in expected:
+		gs.reset_to_fresh_defaults()
+		for slot in regions:
+			var id: String=sid+"_"+slot
+			var label: String=id+" • "
+			var def: Dictionary=Registry.ARMOR_SETS[sid]
+			expect.call(gs.workshop.recipes[id].target==id and gs.workshop.recipes[id].cost==def.piece_cost,label+"recipe identity and price")
+			var meta:=LootEngine.get_item_meta("armor:"+id)
+			expect.call(meta.armor_slot==slot and meta.armor_set==sid,label+"loot identity")
+			var uid: String=gs.kit.issue_armor(id)
+			expect.call(gs.kit.wear(uid) and gs.kit.armor_uid(slot)==uid,label+"exact craft equip")
+			for condition in [0.0,1.0,25.0,50.0,60.0,99.0,100.0]:
+				gs.kit.set_armor_condition(uid,condition)
+				var r:=DamageResolver.resolve(50,20,100,"kinetic",regions[slot],def,condition)
+				var desc: String=label+str(condition)+"% "
+				expect.call(r.slot==slot and r.shield==20,desc+"location and shield")
+				expect.call(is_equal_approx(r.health,30*(1-expected[sid]*(0.35+0.0065*condition))),desc+"protection curve")
+				expect.call(is_equal_approx(r.armor+r.health+r.shield,50),desc+"damage conserved")
+				expect.call(r.wear==minf(condition,3.0) and r.injury,desc+"wear capped and trauma allowed")
+				expect.call(gs.kit.armor_condition(uid)==condition,desc+"preview never mutates")
+				var blocked:=DamageResolver.resolve(50,50,100,"kinetic",regions[slot],def,condition)
+				expect.call(blocked.wear==0 and blocked.health==0 and not blocked.injury,desc+"exact shield block")
+				var hazard:=DamageResolver.resolve(50,20,100,"thermal",regions[slot],def,condition,0.5)
+				expect.call(hazard.health==5 and hazard.wear==0 and not hazard.injury,desc+"hazard resistance applied once")
+		var totals:=ArmorEngine.compute_armor_stats(gs.equipped_armor)
+		expect.call(totals.active_set_id==sid,sid+" active bonus")
+		var first: String=gs.kit.armor_uid("Chest")
+		gs.kit.set_armor_condition(first,0)
+		var cap: int=gs.get_backpack_capacity()
+		var snap: Dictionary=JSON.parse_string(JSON.stringify(gs.serialize()))
+		gs.hydrate(snap)
+		expect.call(gs.kit.armor_uid("Chest")==first and gs.kit.armor_condition(first)==0 and cap==gs.get_backpack_capacity(),sid+" broken copy and capacity survive JSON")
+	gs.reset_to_fresh_defaults()
+	var old_quote: Dictionary=gs.equipped_repair_quote()
+	gs.armor_durability.Helm=50
+	expect.call(gs.repair_all_armor(old_quote)==0 and gs.credits==650,"outdated repair quote rejected")
+	var detail: String=Engine.get_main_loop().current_scene.modals.InventoryModal._detail("armor:scavenger_Helm")
+	expect.call(detail.contains("Kinetic") and detail.contains("50"),"inventory effective protection")
+	expect.call(gs.kit.has_method("compare_armor"),"capacity aware armor comparison available")
+	expect.call(Registry.get("armor_catalog")!=null,"indexed armor catalog available")
+	if Registry.get("armor_catalog")!=null: stress(gs,expect)
+
+func stress(gs,expect: Callable) -> void:
+	var catalog=Registry.armor_catalog.get_script().new()
+	var start:=Time.get_ticks_msec()
+	for i in 5000:
+		var def: Dictionary=Registry.ARMOR_SETS.vanguard.duplicate(true)
+		def.id="family_%d"%i
+		if not catalog.register_family(def).is_empty():
+			expect.call(false,"synthetic family accepted")
+			return
+	for i in 50000:
+		var err: String=catalog.register_modifier("mod_%d"%i,"family_%d"%(i%5000),"kinetic_resist",0.001)
+		if err!="":
+			expect.call(false,err)
+			return
+	expect.call(catalog.modifiers.size()==50000 and catalog.families.size()==5000,"catalog stress shape")
+	expect.call(catalog.compatible("family_4999").size()==10,"indexed compatibility")
+	expect.call(catalog.register_modifier("bad","missing","kinetic_resist",0.1)!="","reject missing family")
+	expect.call(catalog.register_modifier("mod_1","family_1","kinetic_resist",0.1)!="","reject duplicate modifier")
+	expect.call(catalog.register_family(catalog.families.family_0)!="","reject duplicate model")
+	var sample: Dictionary=catalog.resolve_piece("family_4999","Chest",{"level":1000,"modifiers":["mod_4999","mod_4999","mod_2"]})
+	expect.call(is_equal_approx(sample.kinetic_resist,0.121),"ignore duplicate and incompatible modifiers")
+	var timer:=Time.get_ticks_usec()
+	for i in 10000: catalog.resolve_piece("family_4999","Chest",{"level":i%1000+1,"modifiers":["mod_4999"]})
+	print("Armor stress • 5000 families / 50000 modifiers / 1000 levels • total ms ",Time.get_ticks_msec()-start," • 10k lookups µs ",Time.get_ticks_usec()-timer)
+	var data: Dictionary=gs.serialize()
+	data.equipment_kit.armor_extensions={"future_Chest~99":{"level":1000,"extension":{"rare":true}}}
+	data.unlocked_armor["future_Chest~99"]=true
+	gs.hydrate(data)
+	expect.call(gs.serialize().equipment_kit.armor_extensions==data.equipment_kit.armor_extensions and gs.unlocked_armor.has("future_Chest~99"),"unavailable expansion copy retained")
