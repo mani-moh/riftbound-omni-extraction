@@ -37,9 +37,12 @@ func run(main, gs, expect: Callable) -> void:
 			expect.call(gs.contract_progress.get("c_kill_12",0) == 0 and gs.completed_contracts.size() == 2,"no spill into follow-up")
 		else:
 			expect.call(gs.completed_contracts.is_empty() and gs.faction_rep.vanguard == 0 and result.get("contracts_lost",0) == 1,"lost attempt disclosed "+outcome)
+		if outcome != "EXTRACTED":
+			expect.call(main.post_raid_modal._summary_label.text.contains("Eliminate 6 Hostiles") and main.post_raid_modal._summary_label.text.contains("lost 6") and main.post_raid_modal._summary_label.text.contains("kept 0/6"),"per-job failure receipt "+outcome)
 		var paid: int = gs.credits
 		main._on_debrief_return_citadel()
 		expect.call(SaveManager.load_game() and gs.credits == paid,"banked outcome persisted "+outcome)
+		if outcome == "EXTRACTED": expect.call(main.hud._get_pinned_contract_text().contains("12 Hostiles"),"automatic same-chain follow-up")
 		gs.reset_to_fresh_defaults()
 	if not gs.has_method("pin_contract"):
 		expect.call(false,"missing contract pin and eligibility")
@@ -175,12 +178,25 @@ func _branches(main,gs,expect: Callable) -> void:
 	var pin: Button = lookup.button(hub,"Pin • Decode a Rift Lore terminal")
 	expect.call(pin != null and not pin.disabled,"accessible Chrono pin")
 	if pin:
+		var locked: Button = lookup.button(hub,"Locked • Defeat Sector Apex Boss")
+		expect.call(locked != null and locked.disabled,"locked card disabled")
+		SaveManager.simulate_local_write_failure = true
+		pin.pressed.emit()
+		SaveManager.simulate_local_write_failure = false
+		expect.call(gs.pinned_contract == "","failed pin stays unselected")
+		await main.get_tree().process_frame
+		pin = lookup.button(hub,"Pin • Decode a Rift Lore terminal")
 		pin.grab_focus()
 		pin.pressed.emit()
 		await main.get_tree().process_frame
 		await main.get_tree().process_frame
 		var rebuilt: Button = lookup.button(hub,"Unpin • Decode a Rift Lore terminal")
 		expect.call(rebuilt != null and rebuilt.has_focus(),"pin action preserves keyboard focus")
+		if rebuilt:
+			rebuilt.pressed.emit()
+			expect.call(gs.pinned_contract == "","unpin restores automatic guidance")
+			await main.get_tree().process_frame
+			lookup.button(hub,"Pin • Decode a Rift Lore terminal").pressed.emit()
 	expect.call(gs.pinned_contract == "c_lore_1","home pin targets terminal")
 	main.close_active_modal()
 	main.load_raid()
@@ -197,6 +213,7 @@ func _branches(main,gs,expect: Callable) -> void:
 	map.refresh_ui()
 	expect.call(map._buttons[lore.id].text.contains("JOB") and world.waypoint_id == "Powered","mark surveyed terminal without replacing route")
 	map.select_point(lore.id)
+	expect.call(map._info.text.contains("Pinned") and map._info.text.contains("0/1"),"tracked job detail")
 	map.track.pressed.emit()
 	expect.call(world.waypoint_id == lore.id,"use existing Track for contract location")
 	main.close_active_modal()
@@ -207,4 +224,6 @@ func _branches(main,gs,expect: Callable) -> void:
 	world._finish_raid(true)
 	expect.call(main.post_raid_modal._summary_label.text.contains("Decode a Rift Lore terminal") and main.post_raid_modal._summary_label.text.contains("+50 rep"),"debrief names job and standing")
 	main._on_debrief_return_citadel()
+	gs.reset_to_fresh_defaults()
+	expect.call(SaveManager.load_game() and gs.pinned_contract == "c_boss_1","pinned job advances to same sponsor on reload")
 	gs.reset_to_fresh_defaults()
