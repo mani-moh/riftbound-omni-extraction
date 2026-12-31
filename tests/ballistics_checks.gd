@@ -37,4 +37,3 @@ func run(main, gs, expect: Callable) -> void:
 	var before_xp: int = int(gs.skill_xp.Combat)
 	target.apply_impact(body)
 	expect.call(gs.skill_xp.Combat == before_xp, "range target gives no progression")
-	main.queue_free()
