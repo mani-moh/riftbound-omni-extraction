@@ -27,6 +27,14 @@ Download **[Android ARM64](https://github.com/mani-moh/riftbound-omni-extraction
 
 See [Sprint 9.5 verification and tuning](docs/releases/sprint-9.5.tdd.md).
 
+## Sprint 9.6 • Medical, injuries, survival and movement
+
+- Medical treatment is exact-copy and run-bound. Bandages clear bleeding, medkits clear bleeding and fractures, shield cells restore shields, and Field Splints clear fractures. Cancelling, dying or invalidating a treatment preserves the item. Treatment feedback reports actual restoration after health and shield caps.
+- Carrying is divided into Light, Loaded, Heavy and Overweight. Sprint has an explicit exhaustion recovery threshold, sliding and double jumping use stamina, and fractures affect movement and extraction estimates. The survival HUD shows bleeding rate, fracture state and exhaustion.
+- Touch controls include Sprint. **Hub → Settings** includes Touch Auto Sprint and Toggle Sprint. **Hub → Deployment** reports whether medical care is packed.
+
+See [Sprint 9.6 verification and tuning](docs/releases/sprint-9.6.tdd.md).
+
 ## Sprint 9 • Extraction and navigation
 
 Choose **Plan Exit** in the deployment brief to start with a waypoint. You can change it in the field. Open **M / Map** for the live sector or **O / Exfils** for just the routes and breaker. Drag to pan, scroll or pinch to zoom, and select a marker or list entry to track it. Tap empty ground to place a personal pin. **Fit** shows the sector; **Center** returns to your position. The world keeps moving. On a controller use View for the map, the left stick to pan, triggers to zoom, and right-stick click to recenter. East interacts in play and goes back in menus. South confirms; LB goes to the previous Hub tab.
