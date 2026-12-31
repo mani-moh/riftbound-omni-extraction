@@ -2,6 +2,7 @@ extends RefCounted
 
 
 func run(main: Node, game_state: Node, expect: Callable) -> void:
+	_assert_controller_actions(expect)
 	expect.call(not bool(game_state.settings.get("disable_storm_damage", false)), "storm damage remains enabled by default")
 	var player: Node = main.current_world.player
 	game_state.settings["disable_storm_damage"] = true
@@ -33,3 +34,22 @@ func run(main: Node, game_state: Node, expect: Callable) -> void:
 		var persisted: Dictionary = JSON.parse_string(SaveManager.export_save_json())
 		expect.call(bool(persisted.get("settings", {}).get("disable_storm_damage", false)), "storm toggle saves through existing profile settings")
 	main.close_active_modal()
+
+
+func _assert_controller_actions(expect: Callable) -> void:
+	for action: String in [
+		"move_left", "move_right", "move_forward", "move_back", "fire", "ads", "jump", "interact",
+		"reload", "sprint", "crouch", "quick_heal", "ability_move", "ability_tactical",
+		"ability_utility", "ability_ultimate", "weapon_next", "weapon_prev", "inventory", "citadel_hub",
+	]:
+		var has_controller_event: bool = false
+		for event: InputEvent in InputMap.action_get_events(action):
+			if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+				has_controller_event = true
+				break
+		expect.call(has_controller_event, "controller mapping exists • " + action)
+	var back_mapped: bool = false
+	for event: InputEvent in InputMap.action_get_events("ui_cancel"):
+		if event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == JOY_BUTTON_BACK:
+			back_mapped = true
+	expect.call(back_mapped, "controller Back maps to the shared UI cancel action")
