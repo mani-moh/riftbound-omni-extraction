@@ -31,6 +31,12 @@ Gunfire adds heat once per second: one point for ordinary firearms and two for s
 
 [Event timing and rewards](docs/releases/sprint-13.5.plan.md) · [Verification and limits](docs/releases/sprint-13.5.tdd.md)
 
+## Vehicles and contraptions
+
+Use Tark's Contraption Garage to test the seven starter rigs, inspect their material bills and save custom copies. In a raid, deploy only a valid design with one chassis and seat plus wheels or lift. A mounted rig reports hull, speed, altitude and battery. Cargo pods provide four physical cells each; recall checks room before returning cargo and half of the paid materials. Repair costs two Iron in a raid and cannot be charged twice for the same service.
+
+[Sprint 14 vehicle rules](docs/releases/sprint-14.plan.md) · [Verification and limits](docs/releases/sprint-14.tdd.md)
+
 ## Exploring a sector
 
 Check **Deploy** for the selected sector’s landmark, local guards, cache type and weather. Each of the 12 sectors has a supply crate about 19 metres from arrival in the green zone. Open the tactical map and use **Track** on the named landmark to approach a guarded cache. Survey nearby crates to reveal their type and threat tier. Search them to see the contents.
