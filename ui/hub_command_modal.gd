@@ -1051,7 +1051,9 @@ func _choose_job(id: String, previous: String) -> void:
 	if not visible or not GameState.session.can_edit_home() or GameState.pinned_contract != previous: return
 	var error := GameState.pin_contract("" if id == previous else id)
 	_trade_feedback(error,"Automatic guidance" if id == previous else "Tracking: "+str(ContractBoard.by_id[id].name))
-	var next := _tab_content.find_child("Contract_"+id,true,false)
+	# The old grid stays in the tree until the frame ends. Search the replacement only.
+	var grid := _tab_content.get_child(-1)
+	var next := grid.find_child("Contract_"+id,true,false) as Button
 	if is_instance_valid(next): next.grab_focus.call_deferred()
 
 
