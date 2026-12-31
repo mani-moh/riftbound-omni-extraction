@@ -39,6 +39,10 @@ func run(main, gs, expect: Callable) -> void:
 			expect.call(gs.completed_contracts.is_empty() and gs.faction_rep.vanguard == 0 and result.get("contracts_lost",0) == 1,"lost attempt disclosed "+outcome)
 		if outcome != "EXTRACTED":
 			expect.call(main.post_raid_modal._summary_label.text.contains("Eliminate 6 Hostiles") and main.post_raid_modal._summary_label.text.contains("lost 6") and main.post_raid_modal._summary_label.text.contains("kept 0/6"),"per-job failure receipt "+outcome)
+			var count_only := result.duplicate(true)
+			count_only.erase("contract_losses")
+			main.post_raid_modal.show_summary(count_only)
+			expect.call(main.post_raid_modal._summary_label.text.contains("Field progress lost"),"count-only summary discloses losses")
 		var paid: int = gs.credits
 		main._on_debrief_return_citadel()
 		expect.call(SaveManager.load_game() and gs.credits == paid,"banked outcome persisted "+outcome)
@@ -202,6 +206,7 @@ func _branches(main,gs,expect: Callable) -> void:
 	main.load_raid()
 	await main.get_tree().process_frame
 	var world = main.current_world
+	expect.call(main.hud._get_pinned_contract_text().contains("Survey"),"partial terminal objective suggests a survey")
 	var lore: Dictionary = load("res://tests/extraction_checks.gd").new().site(world,"lore")
 	world.track_target("Powered")
 	lore.surveyed = false
