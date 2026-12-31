@@ -25,6 +25,7 @@ var _filter_button: Button
 var _touch := {}
 var _dragged := false
 var _mouse := false
+var _scale_factor := 1.0
 
 class Radar extends Control:
 	var player_pos := Vector3.ZERO
@@ -167,14 +168,18 @@ func _ready() -> void:
 	token = _button(actions,"Use 1 token",_start.bind(true),UiTheme.ACCENT_GREEN)
 	cancel = _button(actions,"Cancel extraction",_cancel,UiTheme.ACCENT_RED)
 	resized.connect(_layout)
+	get_viewport().size_changed.connect(_layout)
 	_layout()
 
 func _layout() -> void:
 	var safe := UiTheme.get_display_safe_rect(self,size).grow(-10)
+	_scale_factor = maxf(1,1.0/get_viewport().get_final_transform().get_scale().x)
+	_frame.scale = Vector2.ONE*_scale_factor
 	_frame.position = safe.position
-	_split.vertical = safe.size.x < 690 or safe.size.y>safe.size.x
-	_rail.custom_minimum_size.x = 0 if _split.vertical else clampf(safe.size.x*0.36,308,470)
-	_frame.size = safe.size
+	var extent := safe.size/_scale_factor
+	_split.vertical = extent.x < 690 or extent.y>extent.x
+	_rail.custom_minimum_size.x = 0 if _split.vertical else clampf(extent.x*0.36,308,470)
+	_frame.size = extent
 
 func open_with_context(ctx: String, world: Node3D) -> void:
 	if not is_instance_valid(_world) or _world != world:
@@ -191,6 +196,7 @@ func open_with_context(ctx: String, world: Node3D) -> void:
 		_filter = "Exits"
 	refresh_ui()
 	_layout()
+	_layout.call_deferred()
 
 func _fit() -> void:
 	_radar.half = Registry.MAP_HALF
@@ -306,6 +312,7 @@ func refresh_ui() -> void:
 
 func _process(delta: float) -> void:
 	if not visible or not is_instance_valid(_world): return
+	if _frame.size.y*_scale_factor>size.y: _layout()
 	_elapsed -= delta
 	if _elapsed <= 0:
 		_elapsed = 0.2
@@ -333,12 +340,12 @@ func _input(e: InputEvent) -> void:
 		if e.button_index==MOUSE_BUTTON_LEFT:
 			_mouse = e.pressed
 			if e.pressed: _dragged=false
-			elif not _dragged: _pick(e.position-_radar.global_position)
+			elif not _dragged: _pick((e.position-_radar.global_position)/_scale_factor)
 		elif e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]: _radar.zoom(0.8 if e.button_index==MOUSE_BUTTON_WHEEL_UP else 1.25)
 		get_viewport().set_input_as_handled()
 	elif e is InputEventMouseMotion and _mouse:
 		_dragged = true
-		_radar.pan(-e.relative/_radar.ratio())
+		_radar.pan(-e.relative/_radar.ratio()/_scale_factor)
 	elif e is InputEventScreenTouch:
 		if e.pressed:
 			_touch[e.index]=e.position
@@ -347,7 +354,7 @@ func _input(e: InputEvent) -> void:
 			var from: Vector2 = _touch[e.index]
 			_touch.erase(e.index)
 			if not _dragged and not e.canceled:
-				if _radar.get_global_rect().has_point(from): _pick(from-_radar.global_position)
+				if _radar.get_global_rect().has_point(from): _pick((from-_radar.global_position)/_scale_factor)
 				else:
 					for b in _frame.find_children("*","Button",true,false):
 						if b.is_visible_in_tree() and not b.disabled and b.get_global_rect().has_point(from):
@@ -365,6 +372,6 @@ func _input(e: InputEvent) -> void:
 			ids.erase(e.index)
 			var other: Vector2 = _touch[ids[0]]
 			_radar.zoom(old.distance_to(other)/maxf(1,e.position.distance_to(other)))
-		elif _radar.get_global_rect().has_point(old): _radar.pan(-e.relative/_radar.ratio())
-		elif _scroll.get_global_rect().has_point(old): _scroll.scroll_vertical-=roundi(e.relative.y)
+		elif _radar.get_global_rect().has_point(old): _radar.pan(-e.relative/_radar.ratio()/_scale_factor)
+		elif _scroll.get_global_rect().has_point(old): _scroll.scroll_vertical-=roundi(e.relative.y/_scale_factor)
 		get_viewport().set_input_as_handled()
