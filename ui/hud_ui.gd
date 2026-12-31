@@ -515,7 +515,8 @@ func _build_hud() -> void:
 
 	_boss_name_lbl = _hud_label("APEX BOSS", 13, UiTheme.ACCENT_AMBER, true)
 	_boss_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bh.add_child(_boss_name_lbl)
+	_boss_name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bv.add_child(_boss_name_lbl)
 
 	var ph_badge: PanelContainer = UiTheme.make_badge("PHASE 1", UiTheme.ACCENT_RED, 10)
 	_boss_phase_lbl = ph_badge.get_child(0) as Label
@@ -1507,6 +1508,11 @@ func _apply_responsive_layout() -> void:
 	_margin.offset_right = safe_rect.end.x - viewport_size.x
 	_margin.offset_bottom = safe_rect.end.y - viewport_size.y
 
+	if is_instance_valid(_boss_panel):
+		var label_px := clampi(ceili(11.0/get_viewport().get_final_transform().get_scale().x),13,42)
+		for label in [_boss_name_lbl,_boss_phase_lbl,_boss_hp_lbl]:
+			label.add_theme_font_size_override("font_size",label_px)
+		_boss_panel.custom_minimum_size.x = 320 if not is_phone_portrait else 425
 	if is_instance_valid(_compass_panel):
 		_compass_panel.visible = not is_phone_portrait
 		_compass_panel.custom_minimum_size = Vector2(200 if is_compact else 280, 28)
@@ -1824,10 +1830,15 @@ func _process(delta: float) -> void:
 	var boss_var: Variant = _world.get("boss")
 	if is_instance_valid(boss_var) and boss_var.alive:
 		var boss: Node3D = boss_var
-		_boss_panel.visible = true
-		_boss_name_lbl.text = "%s — %s" % [str(boss.boss_spec.get("name", "BOSS")).to_upper(), str(boss.boss_spec.get("title", ""))]
-		_boss_phase_lbl.text = "PHASE %d" % boss.phase
-		_boss_hp_lbl.text = "%.0f / %.0f" % [maxf(0.0, boss.hp), boss.max_hp]
+		_boss_panel.visible = boss.global_position.distance_to(p.global_position) <= 85.0 or not boss.active_hazards.is_empty()
+		var cue: String = str(boss.boss_spec.get("name","APEX")).to_upper()
+		for hazard: Dictionary in boss.active_hazards:
+			if hazard.telegraph > 0.0:
+				cue = "%s %.1fs" % [str(hazard.get("attack","DANGER")).replace("_"," ").to_upper(),hazard.telegraph]
+				break
+		_boss_name_lbl.text = cue
+		_boss_phase_lbl.text = "P%d" % boss.phase
+		_boss_hp_lbl.text = "SH %d • HP %d" % [ceili(boss.shield),ceili(boss.hp)]
 		_boss_bar.max_value = maxf(1.0, boss.max_hp)
 		_boss_bar.value = boss.hp
 	else:

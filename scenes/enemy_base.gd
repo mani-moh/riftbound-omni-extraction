@@ -35,6 +35,7 @@ var cover_goal := Vector3.ZERO
 var has_cover := false
 var cover_cd := 0.0
 var skipped_time := 0.0
+var elite := false
 var target_id := 0
 var search_time := 0.0
 var ai_state: int = AIState.PATROL
@@ -414,6 +415,9 @@ func _update_alert_indicator() -> void:
 		_alert_label.modulate = Color("#fb7185")
 	else:
 		_alert_label.visible = false
+	if elite:
+		_alert_label.text = "ELITE" + (" • "+_alert_label.text if visual_state != 0 else "")
+		_alert_label.visible = true
 
 
 func _update_sniper_laser(active: bool, from_world: Vector3, to_world: Vector3) -> void:

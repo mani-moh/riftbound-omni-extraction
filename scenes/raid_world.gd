@@ -1452,6 +1452,7 @@ func _spawn_syndicate_hunter_squad(ev: Dictionary, spawn_pos: Vector3) -> void:
 		var hpos: Vector3 = Vector3(hx, BiomeKits.get_terrain_height(hx, hz) + 0.5, hz)
 		var e: CharacterBody3D = _spawn_enemy(hpos, hunter_archs[hi], "Syndicate", float(diff["hp_mult"]) * 1.2, float(diff["dmg_mult"]) * 1.1, true)
 		if is_instance_valid(e):
+			e.elite = true
 			e.hear_noise(ppos, 320.0)
 			e.investigate_pos = ppos
 			e.investigate_timer = 22.0
@@ -2910,6 +2911,8 @@ func _detonate_barrel(b: Dictionary) -> void:
 
 func _on_enemy_killed(_eid: int, _arch: String, _fac: String, world_pos: Vector3, is_boss: bool) -> void:
 	if _raid_ended or (not _is_direct_preview and not GameState.session.is_run_current(_run_id)): return
+	var defeated: CharacterBody3D = _enemy_index.get(_eid)
+	var elite: bool = is_instance_valid(defeated) and defeated.elite
 	spatial_grid.remove(_eid)
 	_enemy_index.erase(_eid)
 	GameState.raid_kills += 1
@@ -2922,7 +2925,7 @@ func _on_enemy_killed(_eid: int, _arch: String, _fac: String, world_pos: Vector3
 		EncounterRules.favor_supply(items,_arch,tier)
 		var drop := _spawn_loot_satchel(world_pos,"enemy_satchel",tier,items)
 		drop.source_role = _arch
-		drop.title = "%s %s • %s" % [_fac,_arch.capitalize(),drop.title]
+		drop.title = "%s%s %s • %s" % ["Elite " if elite else "",_fac,_arch.capitalize(),drop.title]
 		drop.label = "[E] Search "+drop.title+" ("+LootEngine.get_highest_rarity(drop.loot_items)+")"
 		vfx_pool.spawn_burst(world_pos + Vector3(0, 1.0, 0), Color("#fbbf24"), 10, 6.0)
 

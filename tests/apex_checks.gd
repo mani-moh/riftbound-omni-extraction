@@ -63,7 +63,7 @@ func run(main,gs,expect: Callable) -> void:
 		expect.call(b.tick_boss(.25,pl) == 0 and b.active_hazards.is_empty(),"boss bolt blocked by wall")
 		var lure := Node3D.new()
 		w.add_child(lure)
-		lure.global_position = p+Vector3.RIGHT*10
+		lure.global_position = b.global_position+Vector3.RIGHT*10
 		b.attack_timer = 0
 		b.tick_boss(.1,pl,lure)
 		expect.call(b.active_hazards[0].pos == lure.global_position and is_equal_approx(b.active_hazards[0].dmg,34.0*0.52),"decoy and standard damage")

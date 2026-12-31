@@ -164,11 +164,13 @@ func _run() -> void:
 	_main.current_world.player.is_fractured = false
 	var apex = _main.current_world.boss
 	apex.global_position = _main.current_world.player.global_position+Vector3.BACK*12
+	apex.arena_origin = apex.global_position
 	apex.attack_timer = 0
 	await _frames(5)
 	_main.hud._process(0.2)
 	var apex_panel: Rect2 = root.get_final_transform()*_main.hud._boss_panel.get_global_rect()
 	expect(_main.hud._boss_panel.visible and Rect2(Vector2.ZERO,Vector2(360,800)).grow(2).encloses(apex_panel),"portrait boss panel "+str(apex_panel))
+	print("Apex cue ",_main.hud._boss_name_lbl.text," display px ",_main.hud._boss_name_lbl.get_theme_font_size("font_size")*root.get_final_transform().get_scale().x," panel ",apex_panel)
 	expect(_main.hud._boss_name_lbl.text.contains("MORTAR") and _main.hud._boss_name_lbl.get_theme_font_size("font_size")*root.get_final_transform().get_scale().x >= 10,"readable boss attack cue")
 	_main.open_modal("tactical_map@Powered")
 	var map = _main.active_modal
