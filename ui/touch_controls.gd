@@ -36,7 +36,7 @@ var _stick_base: Vector2 = Vector2.ZERO
 var _stick_vector: Vector2 = Vector2.ZERO
 var _stick_visible: bool = false
 var _secondary_open: bool = false
-var _bound_actions: Array[String] = []
+var _held_actions := {}
 var _primary_grid: GridContainer
 var _secondary_grid: GridContainer
 var _secondary_panel: PanelContainer
@@ -71,6 +71,7 @@ func _is_touch_gameplay_blocked() -> bool:
 		return true
 	var main_node: Node = get_tree().current_scene
 	if is_instance_valid(main_node):
+		if main_node.has_method("gameplay_blocked"): return main_node.gameplay_blocked()
 		for property: String in ["active_modal", "post_raid_modal", "loot_container_modal", "diagnostics_overlay"]:
 			var item: Variant = main_node.get(property)
 			if is_instance_valid(item) and item is Control and (item as Control).visible:
@@ -80,9 +81,10 @@ func _is_touch_gameplay_blocked() -> bool:
 
 func release_all_actions() -> void:
 	_pressed_buttons.clear()
-	for action: String in _bound_actions:
+	for action: String in _held_actions:
 		if Input.is_action_pressed(action):
 			Input.action_release(action)
+	_held_actions.clear()
 	_move_touch_id = -1
 	_look_touch_id = -1
 	_stick_visible = false
@@ -184,8 +186,6 @@ func _add_action_button(parent: GridContainer, definition: Array, primary: bool)
 	button.add_theme_font_size_override("font_size", 12 if primary else 11)
 	UiTheme.style_button_accent(button, definition[2], false)
 	var action: String = str(definition[1])
-	if not action.begins_with("@"):
-		_bound_actions.append(action)
 	if action.begins_with("@"):
 		button.pressed.connect(func() -> void:
 			if action == "@diagnostics":
@@ -228,9 +228,12 @@ func _add_action_button(parent: GridContainer, definition: Array, primary: bool)
 			press.pressed = true
 			_world.player._unhandled_input(press)
 		else:
+			_held_actions[action] = true
 			Input.action_press(action)
 	)
-	button.button_up.connect(func() -> void: Input.action_release(action))
+	button.button_up.connect(func() -> void:
+		if _held_actions.erase(action): Input.action_release(action)
+	)
 	parent.add_child(button)
 
 

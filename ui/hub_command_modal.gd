@@ -148,7 +148,8 @@ func _build_field_command_view() -> void:
 	bv.add_child(title_l)
 
 	var warn_l: Label = Label.new()
-	warn_l.text = "WORLD REMAINS LIVE — Storm Collapse in %.0fs | Objective: Secure loot & reach an Extraction Zone.\nCitadel Market, Armory, Insurance, Import & Gameplay Sliders are locked until extraction." % rem_storm
+	warn_l.text = "LIVE • Ring reaches 36 m in %.0fs and stays there.\nCitadel Market, Armory, Insurance, Import & Gameplay Sliders are locked until extraction." % rem_storm
+	if GameState.settings.get("disable_storm_damage",false): warn_l.text += " Ring damage disabled."
 	warn_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	warn_l.add_theme_font_size_override("font_size", 12)
 	warn_l.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)

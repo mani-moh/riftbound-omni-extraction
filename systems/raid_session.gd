@@ -298,6 +298,7 @@ func return_home() -> bool:
 
 
 func reset_to_home(run_num: int = 1) -> void:
+	planned_route = ""
 	phase = Phase.HOME
 	active_run_id = 0
 	next_run_number = maxi(1, run_num)

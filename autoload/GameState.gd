@@ -1469,7 +1469,7 @@ func quote_stash_sale(item_subset: Dictionary = {}, include_intel: bool = true) 
 		var base_val: int = int(meta.get("base_value", 100))
 		var stash_fir: int = clampi(int(stash_fir_items.get(item_name, 0)), 0, have)
 		var fir_qty: int = mini(qty, stash_fir)
-		if session.is_debrief() and not include_intel:
+		if session.is_debrief():
 			var awarded: Dictionary = session.get_committed_summary().get("fir_awarded",{})
 			fir_qty = mini(fir_qty,int(awarded.get(item_name,0)))
 			qty = mini(qty,have-stash_fir+fir_qty)
@@ -1519,6 +1519,11 @@ func get_stash_contraband_and_intel() -> Array[Dictionary]:
 func commit_stash_sale(item_subset: Dictionary = {}, expected_total: int = -1, include_intel: bool = true) -> Dictionary:
 	if not (session.is_home() or session.is_debrief()):
 		return {"ok": false, "stale": false, "items_sold": 0, "credits_earned": 0, "fir_bonus": 0, "error": "Sales unavailable during an active raid."}
+	if session.is_debrief():
+		var extracted: Dictionary = session.get_committed_summary().get("contraband_items",{})
+		if session.sale_complete or item_subset.is_empty() or item_subset != extracted:
+			return {"ok":false,"credits_earned":0,"error":"Only this run’s unsold contraband can be sold here."}
+		include_intel = false
 	var quote: Dictionary = quote_stash_sale(item_subset, include_intel)
 	var total_cr: int = int(quote["total_credits"])
 	var total_items: int = int(quote["items_count"])
@@ -1527,7 +1532,6 @@ func commit_stash_sale(item_subset: Dictionary = {}, expected_total: int = -1, i
 	if expected_total >= 0 and total_cr != expected_total:
 		return {"ok": false, "stale": true, "items_sold": 0, "credits_earned": 0, "fir_bonus": 0, "new_quote": quote}
 	var durable_sale := session.is_debrief()
-	if durable_sale and session.sale_complete: return {"ok":false}
 	var old_stash := stash.duplicate() if durable_sale else {}
 	var old_tags := stash_fir_items.duplicate() if durable_sale else {}
 	var sold_items: int = 0

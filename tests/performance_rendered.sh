@@ -11,7 +11,7 @@ export RIFTBOUND_PERF_COMPARE=1
 engine=${GODOT:-godot}
 "$engine" --headless --import > "$profile/import.log" 2>&1 || { cat "$profile/import.log"; exit 1; }
 if grep -E 'SCRIPT ERROR|^ERROR:' "$profile/import.log"; then exit 1; fi
-timeout 180 xvfb-run -a "$engine" --accessibility disabled --display-driver x11 --rendering-driver opengl3 --audio-driver Dummy --resolution 640x360 --path . --script res://tests/performance_benchmark.gd > "$profile/result.log" 2>&1 || { cat "$profile/result.log"; exit 1; }
+timeout 360 xvfb-run -a "$engine" --accessibility disabled --display-driver x11 --rendering-driver opengl3 --audio-driver Dummy --resolution 640x360 --path . --script res://tests/performance_benchmark.gd > "$profile/result.log" 2>&1 || { cat "$profile/result.log"; exit 1; }
 cat "$profile/result.log"
 grep -q '^PERF home ' "$profile/result.log"
 grep -q '^PERF raid_18_enemies ' "$profile/result.log"

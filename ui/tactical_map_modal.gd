@@ -319,8 +319,10 @@ func _process(delta: float) -> void:
 		refresh_ui()
 	var stick := Input.get_vector("move_left","move_right","move_forward","move_back")
 	if not stick.is_zero_approx(): _radar.pan(stick*delta*_radar.half)
-	var axis := Input.get_action_strength("ads")-Input.get_action_strength("fire")
-	if not is_zero_approx(axis) and not _mouse: _radar.zoom(exp(axis*delta*1.6))
+	var axis := 0.0
+	for device in Input.get_connected_joypads():
+		axis += Input.get_joy_axis(device,JOY_AXIS_TRIGGER_LEFT)-Input.get_joy_axis(device,JOY_AXIS_TRIGGER_RIGHT)
+	if absf(axis)>0.1 and not _mouse: _radar.zoom(exp(axis*delta*1.6))
 
 func _pick(at: Vector2) -> void:
 	var nearest := 19.0

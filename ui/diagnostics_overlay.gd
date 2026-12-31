@@ -94,10 +94,14 @@ func run_all_sanity_checks() -> Dictionary:
 	# keeping the live arrays, dictionaries and RaidSession by reference. No awaits.
 	var live: Dictionary = {}
 	var fixture: Node = GameState.get_script().new()
+	# Detach before assigning credits: the live setter records every field transaction.
+	var live_session := GameState.session
+	GameState.session = fixture.session
 	for prop: Dictionary in GameState.get_property_list():
 		if int(prop.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE:
 			live[prop.name] = GameState.get(prop.name)
 			GameState.set(prop.name, fixture.get(prop.name))
+	live.session = live_session
 	fixture.free()
 	var blocked := EventBus.is_blocking_signals()
 	var last_ok := SaveManager.last_save_ok
@@ -801,7 +805,7 @@ func _run_check_29_outcome_and_recovery() -> Dictionary:
 		var run_hd: int = GameState.session.active_run_id
 		GameState.session.request_outcome(run_hd, "EXTRACTED")
 		var out_hd: Dictionary = GameState.resolve_raid_outcome("EXTRACTED", {"run_id": run_hd, "extraction_type": "Perimeter", "kills": 0, "boss_killed": false, "vehicle_cargo": {}})
-		GameState.session.confirm_saved()
+		GameState.session.confirm_saved(out_hd)
 		var cr_after_ex: int = GameState.credits
 		var expected_ex_cr: int = int(out_hd.get("success_fee", 0)) + int(out_hd.get("contract_credits", 0)) + int(out_hd.get("level_up_credits", 0))
 		# Neutral trade modifiers (1.0x) for exact 140 * 1.35 = 189 cr FiR sale check

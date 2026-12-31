@@ -118,7 +118,7 @@ func _on_retry_save() -> void:
 
 
 func _on_sell_all_contraband() -> void:
-	if not GameState.session.is_debrief():
+	if not GameState.session.is_debrief() or _last_summary.get("run_id") != GameState.session.active_run_id:
 		return
 	if _pending_contraband.is_empty():
 		_sell_contraband_btn.disabled = true
@@ -195,7 +195,7 @@ func show_summary(s: Dictionary) -> void:
 	_pending_contraband = (s.get("contraband_items", {}) as Dictionary).duplicate(true) if s.get("contraband_items") is Dictionary else {}
 	var live_quote: Dictionary = GameState.quote_stash_sale(_pending_contraband, false) if (extracted and not _pending_contraband.is_empty()) else {"total_credits": 0, "total_fir_bonus": 0, "entries": []}
 	_pending_contraband_val = int(live_quote.get("total_credits", 0))
-	if extracted and _pending_contraband_val > 0 and GameState.session.is_debrief():
+	if extracted and _pending_contraband_val > 0 and GameState.session.is_debrief() and not GameState.session.sale_complete:
 		_sell_contraband_btn.visible = true
 		_sell_contraband_btn.disabled = false
 		_sell_contraband_btn.text = "SELL EXTRACTED CONTRABAND (+%d cr)" % _pending_contraband_val
