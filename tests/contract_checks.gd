@@ -95,3 +95,26 @@ func _branches(main,gs,expect: Callable) -> void:
 	gs.hydrate(old)
 	expect.call(gs.pin_contract("c_deploy_4") == "" and gs.contract_progress.c_deploy_4 == 2 and gs.contract_progress.get("c_kill_6",0) == 0 and gs.contract_progress.future == 9 and gs.completed_contracts.count("c_extract_1") == 1 and gs.completed_contracts.has("future_done"),"schema v2 grandfathering and future IDs")
 	gs.reset_to_fresh_defaults()
+	# Use the actual deployment and settlement path with deterministic event inputs.
+	gs.workshop.craft("workbench","field_splint")
+	for stage in 3:
+		main.load_raid()
+		await main.get_tree().process_frame
+		var current: int = gs.session.active_run_id
+		for event in ["kills","harvests","builds","bosses","vaults","lore"]:
+			gs.record_contract_event(event,99,current)
+		if stage == 0: gs.add_item_to_active_storage("Gold Bullion Bar",2,true,true)
+		main.current_world._finish_raid(true)
+		var receipt: Dictionary = gs.session.get_committed_summary()
+		var credit_sum := 0
+		for entry in receipt.contracts: credit_sum += entry.credits
+		expect.call(receipt.contract_credits == credit_sum and receipt.final_balance == receipt.opening_balance + receipt.field_earnings - receipt.field_expenses + receipt.credits,"stage %d balances" % stage)
+		expect.call(gs.completed_contracts.size() == [7,12,12][stage],"linked stage count %d: %s" % [stage,gs.completed_contracts])
+		main._on_debrief_return_citadel()
+		SaveManager.load_game()
+	for job: Dictionary in Registry.CONTRACTS:
+		expect.call(gs.completed_contracts.count(job.id) == 1 and gs.contract_progress.get(job.id) == job.target,"paid exactly once: "+job.id)
+	for pair in [[0,0],[49,0],[50,1],[149,1],[150,2],[299,2],[300,3],[499,3],[500,4]]:
+		gs.faction_rep.vanguard = pair[0]
+		expect.call(gs.get_faction_rank_index("vanguard") == pair[1],"reputation threshold %d" % pair[0])
+	gs.reset_to_fresh_defaults()
