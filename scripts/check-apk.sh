@@ -17,7 +17,10 @@ grep -Fx 'Signer #1 certificate SHA-256 digest: a63a185f38c983797631f07a5a53c53b
 "$tools/zipalign" -c -P 16 4 "$apk"
 "$tools/aapt" dump badging "$apk" > "$work/badging"
 grep -F "package: name='com.manimoh.riftbound.playtest' versionCode='${GITHUB_RUN_NUMBER:-1}'" "$work/badging"
-grep '^launchable-activity:' "$work/badging"
+if [[ -n ${RIFTBOUND_VERSION:-} ]]; then
+  grep -F "versionName='$RIFTBOUND_VERSION'" "$work/badging"
+fi
+grep '^launchable-activity:'  "$work/badging"
 "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$work/manifest"
 awk -F'"' '/A: android:authorities\(/ {print $2}' "$work/manifest" > "$work/providers"
 if [[ -n $(sort "$work/providers" | uniq -d) ]]; then

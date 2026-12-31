@@ -2,7 +2,8 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)/build/release"
 sha=$(git rev-parse HEAD)
-tag="playtest-${sha:0:12}"
+tag="v${RIFTBOUND_VERSION:?}"
+title="Riftbound · Early Access $tag"
 repo=${GITHUB_REPOSITORY:-mani-moh/riftbound-omni-extraction}
 export GH_REPO="$repo"
 current_main() {
@@ -22,7 +23,7 @@ for file in "${assets[@]}"; do test -s "$file" || { echo "Missing $file"; exit 1
 sha256sum "${assets[@]}" > SHA256SUMS.txt
 assets+=(SHA256SUMS.txt)
 cat > notes.md <<EOF
-**Riftbound: Omni-Extraction** · Godot 4.5 · [${sha:0:8}](https://github.com/$repo/commit/$sha)
+**Riftbound: Omni-Extraction · Early Access $tag** · Godot 4.5 · [${sha:0:8}](https://github.com/$repo/commit/$sha)
 
 $(git log -1 --format=%s)
 
@@ -39,11 +40,13 @@ The mechanics and F9 suites passed before publication. Exports are not all devic
 EOF
 if gh release view "$tag" --json isDraft --jq .isDraft > draft-state 2>/dev/null; then
   if [[ $(cat draft-state) == false ]]; then
+    [[ $(gh api "repos/$repo/commits/$tag" --jq .sha) == "$sha" ]] || { echo "Version collision: $tag"; exit 1; }
     echo "Already published $tag"
     exit 0
   fi
+  gh release edit "$tag" --target "$sha" --title "$title" --notes-file notes.md
 else
-  gh release create "$tag" --target "$sha" --draft --title "Riftbound · Playtest ${sha:0:8}" --notes-file notes.md
+  gh release create "$tag" --target "$sha" --draft --title "$title" --notes-file notes.md
 fi
 gh release upload "$tag" --clobber "${assets[@]}"
 gh release view "$tag" --json assets --jq '.assets[] | [.name, .size] | @tsv' | sort > uploaded.tsv

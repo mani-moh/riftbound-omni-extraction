@@ -9,6 +9,9 @@ project="$work/project"
 out="$PWD/build/release"
 mkdir -p "$project" "$work/downloads" "$work/notices"
 git archive HEAD | tar -xf - -C "$project"
+version=${RIFTBOUND_VERSION:-$(sed -n 's/^config\/version="\([^"]*\)"$/\1/p' "$project/project.godot")}
+[[ $version =~ ^0\.[0-9]+\.[0-9]+$ ]]
+sed -i "s/^config\/version=.*/config\/version=\"$version\"/" "$project/project.godot"
 cp LICENSES.txt assets/fonts/OFL.txt "$work/notices/"
 for notice in LICENSE COPYRIGHT; do
   curl -fsSL --retry 3 "https://raw.githubusercontent.com/godotengine/godot/4.5-stable/$notice.txt" -o "$work/notices/Godot-$notice.txt"
@@ -73,7 +76,7 @@ package/unique_name=\"com.manimoh.riftbound.playtest\"
 package/name=\"Riftbound\"
 package/signed=false
 version/code=${GITHUB_RUN_NUMBER:-1}
-version/name=\"$(git rev-parse --short HEAD)\"
+version/name=\"$version\"
 architectures/armeabi-v7a=$other_abis
 architectures/arm64-v8a=true
 architectures/x86=$other_abis

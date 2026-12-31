@@ -1,4 +1,4 @@
-name: Publish Riftbound playtest
+name: Publish Riftbound Early Access
 
 on:
   push:
@@ -21,6 +21,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check release numbering
+        run: bash tests/release-version.sh
+      - name: Select Early Access version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/prepare-release.sh
       - name: Install verified Godot 4.5 editor
         working-directory: ${{ runner.temp }}
         run: |
