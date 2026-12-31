@@ -154,10 +154,38 @@ func _encounters(main,gs,expect: Callable) -> void:
 		var chosen: Vector3 = w._reinforcement_position(pl.global_position)
 		expect.call(chosen.is_finite() and chosen.distance_to(pl.global_position) >= 18,"reinforcements outside immediate contact")
 	else: expect.call(false,"missing reinforcement admission")
+	var samples: Array[Dictionary] = [LootEngine._make_rolled_entry(LootEngine.get_item_meta("cons_medkit"),1)]
+	EncounterRules.favor_supply(samples,"grunt",1)
+	expect.call(samples.size() == 1 and samples[0].definition_id == "cons_ammo_crate" and samples[0].source_tier == 1,"rifle supplies replace one slot")
+	for role: String in EncounterRules.SUPPLIES:
+		for tier in [1,2,3]:
+			var rolled := LootEngine.roll_container_loot("enemy_satchel",tier,1.0,41+tier)
+			var count := rolled.size()
+			EncounterRules.favor_supply(rolled,role,tier)
+			var used := {}
+			for row in rolled:
+				if not used.has(row.name) and row.source_tier == tier and LootEngine._tier_legal(row,tier): used[row.name] = true
+			expect.call(used.size() == count and rolled.size() == count,"legal satchel %s T%d" % [role,tier])
+	var observer = w._spawn_enemy(pl.global_position+Vector3.RIGHT*4,"grunt","Raiders",1,1)
+	w.drone.deploy("mk1_quarry",pl.global_position)
+	var ore := {"alive":true,"id":1012,"pos":pl.global_position,"mat":"Iron","node":null}
+	w.drone.tick_drone(1.81,pl,[ore],[])
+	expect.call(not ore.alive and observer.ai_state == 1,"successful drone harvest heard")
+	observer.ai_state = 0
+	w.drone.tick_drone(1.81,pl,[ore],[])
+	expect.call(observer.ai_state == 0,"idle drone silent")
+	w._on_ability_world("holo_decoy",pl.global_position,Vector3.BACK,pl.global_position)
+	expect.call(observer.ai_state == 1 and observer.investigate_pos == w._holo_decoys.back().node.global_position,"decoy broadcasts its actual location")
 	var reserve = w.enemies.duplicate()
 	while w.enemies.size() < 40: w.enemies.append(other)
 	var rejected = w._spawn_enemy(origin,"grunt","Raiders",1,1)
 	expect.call(rejected == null,"bound enemy roster at 40")
+	var reported := []
+	var watch := func(id,title,subtitle,color,pos): reported.append(id)
+	EventBus.raid_event_triggered.connect(watch)
+	w._handle_director_event({"event_id":"syndicate_hunter_squad","pos":origin,"uid":"over-limit"})
+	EventBus.raid_event_triggered.disconnect(watch)
+	expect.call(reported.is_empty() and w._director_hunter_squads.is_empty(),"no announcement for rejected squad")
 	w.enemies.assign(reserve)
 	w._finish_raid(false)
 	main._on_debrief_return_citadel()

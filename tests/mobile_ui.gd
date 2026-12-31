@@ -147,6 +147,14 @@ func _run() -> void:
 	_main.close_active_modal()
 	_main.load_raid()
 	await _frames(3)
+	var enemy = _main.current_world.enemies.front()
+	enemy.hear_noise(enemy.global_position,5)
+	expect(enemy._alert_label.visible and enemy._alert_label.text.contains("?"),"investigation has a shape cue")
+	enemy.ai_state = 4
+	enemy._update_alert_indicator()
+	expect(enemy._alert_label.text == "FLANK","flank label independent of color")
+	enemy.ai_state = 0
+	enemy._update_alert_indicator()
 	_main.current_world.player.is_bleeding = true
 	_main.current_world.player.is_fractured = true
 	await _frames(3)
