@@ -275,8 +275,7 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(storm_wall):
 		var sr: float = float(step["storm_radius"])
 		storm_wall.scale = Vector3(sr, 1.0, sr)
-	if bool(step["in_storm"]):
-		player.take_damage(float(step["storm_dps"]) * delta, Vector3.ZERO, true)
+	_apply_storm_damage(float(step["storm_dps"]), delta, bool(step["in_storm"]))
 
 	# Live weather hazards & VFX across all 7 weather states (mitigated by Thermal Tonic & Cryo-Thermal Hazmat)
 	_tick_weather_hazards(delta)
@@ -416,6 +415,13 @@ func _physics_process(delta: float) -> void:
 	if _machine_noise_timer <= 0.0:
 		_machine_noise_timer = 0.9
 		_emit_machine_noise()
+
+
+func _apply_storm_damage(dps: float, delta: float, in_storm: bool = true) -> void:
+	if not in_storm or dps <= 0.0 or delta <= 0.0 or bool(GameState.settings.get("disable_storm_damage", false)):
+		return
+	if is_instance_valid(player):
+		player.take_damage(dps * delta, Vector3.ZERO, true)
 
 
 func _is_player_sheltered() -> bool:

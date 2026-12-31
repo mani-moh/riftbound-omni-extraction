@@ -1090,6 +1090,21 @@ func _build_settings_tab() -> void:
 	)
 	toggles.add_child(dj)
 
+	var storm_damage_toggle: CheckButton = CheckButton.new()
+	storm_damage_toggle.name = "DisableStormDamage"
+	storm_damage_toggle.text = "Disable Rift Storm Zone Damage"
+	storm_damage_toggle.tooltip_text = "The collapsing Rift Storm no longer drains health or shields. Weather hazards and enemy damage still apply."
+	storm_damage_toggle.button_pressed = bool(GameState.settings.get("disable_storm_damage", false))
+	storm_damage_toggle.disabled = not GameState.session.can_edit_home()
+	storm_damage_toggle.toggled.connect(func(disabled: bool) -> void:
+		if not GameState.session.can_edit_home():
+			return
+		GameState.settings["disable_storm_damage"] = disabled
+		EventBus.settings_changed.emit()
+		SaveManager.save_game()
+	)
+	toggles.add_child(storm_damage_toggle)
+
 	for tier_name: String in ["mobile", "max_fps", "balanced", "ultra"]:
 		var pb: Button = Button.new()
 		var is_on: bool = str(GameState.settings.get("perf_tier", "balanced")) == tier_name

@@ -231,6 +231,10 @@ func _initialize() -> void:
 		load("res://tests/workshop_gear_checks.gd").new().run(gs,expect)
 		await _physical_benches(main,gs)
 		await load("res://tests/estate_checks.gd").new().run(main,gs,expect)
+	gs.reset_to_fresh_defaults()
+	main.load_raid()
+	await process_frame
+	load("res://tests/sprint85_checks.gd").new().run(main,gs,expect)
 	main.queue_free()
 	await process_frame
 	print("PASS mechanics: " if failures == 0 else "FAILED mechanics: ", checks - failures, "/", checks)
@@ -419,7 +423,6 @@ func _inventory(main: Node, gs: Node, saves: Node) -> void:
 	main.load_raid()
 	await process_frame
 	var player = main.current_world.player
-	load("res://tests/sprint85_checks.gd").new().run(main,gs,expect)
 	load("res://tests/weapons_ammo_checks.gd").new().run(gs,player,main.hud,expect)
 	expect(gs.kit.spare("Shells") == 2 and gs.kit.spare("Energy") == 0, "no automatic reserves")
 	player.select_hotbar_slot(1)
