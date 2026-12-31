@@ -148,3 +148,23 @@ func _branches(main,gs,expect: Callable) -> void:
 	EventBus.contract_updated.disconnect(listener)
 	expect.call(gs.contract_progress.c_loot_400 == 280,"two new drives bank 280 reference value")
 	gs.reset_to_fresh_defaults()
+	# Drive the actual construction and vault adapters with their prerequisites paid.
+	gs.completed_contracts.assign(["c_splint_1","c_loot_400"])
+	for mat in ["Copper","Silicon"]: gs.pack_item_from_home("stash",mat,2)
+	main.load_raid()
+	await main.get_tree().process_frame
+	var field = main.current_world
+	var helpers = load("res://tests/extraction_checks.gd").new()
+	helpers.visit(field,"Powered")
+	var at: Vector3 = field.player.global_position-Vector3.RIGHT*9
+	at.y = BiomeKits.get_terrain_height(at.x,at.z)
+	var placement: String = field.construction.place([{"type":"solar_panel","pos":at,"rot":0,"theme":"Timber"}])
+	expect.call(placement.is_empty() and gs.session.contract_deltas.get("c_build_3") == 1,"paid placement advances Synth contract")
+	var vault: Dictionary = helpers.site(field,"vault")
+	field.complete_vault_hack(vault)
+	field.complete_vault_hack(vault)
+	expect.call(gs.raid_vaults_hacked == 1 and gs.session.contract_deltas.get("c_vault_1") == 1,"a reopened vault advances once")
+	field._finish_raid(true)
+	main._on_debrief_return_citadel()
+	expect.call(SaveManager.load_game() and gs.completed_contracts.has("c_vault_1") and gs.contract_progress.get("c_build_3") == 1,"world actions survive reload")
+	gs.reset_to_fresh_defaults()
