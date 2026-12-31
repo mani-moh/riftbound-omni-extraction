@@ -1715,7 +1715,7 @@ func _process(delta: float) -> void:
 			var rd_var: Variant = _world.get("raid_director")
 			var prim_ev: Dictionary = {}
 			if rd_var != null and rd_var.has_method("get_primary_active_event"):
-				prim_ev = rd_var.call("get_primary_active_event")
+				prim_ev = rd_var.call("get_primary_active_event",_world.waypoint_id.trim_prefix("event:"))
 			var active_contract_txt: String = _get_pinned_contract_text()
 			var has_ev: bool = not prim_ev.is_empty()
 			_event_ticker_pill.visible = has_ev or not active_contract_txt.is_empty()
@@ -1724,7 +1724,7 @@ func _process(delta: float) -> void:
 				var ev_dist: float = p.global_position.distance_to(ev_pos)
 				var ev_col: Color = Color.html(str(prim_ev.get("color", "#fbbf24")))
 				_event_ticker_lbl.visible = true
-				_event_ticker_lbl.text = "⚡ %s · %s (%.0fm)" % [str(prim_ev.get("title", "EVENT")), str(prim_ev.get("status", "ACTIVE")), ev_dist]
+				_event_ticker_lbl.text = "⚡ %s · %s (%.0fm • %ds)" % [str(prim_ev.get("title", "EVENT")), str(prim_ev.get("status", "ACTIVE")), ev_dist,ceili(prim_ev.get("ttl",120.0))]
 				_event_ticker_lbl.add_theme_color_override("font_color", ev_col)
 				_event_ticker_pill.add_theme_stylebox_override("panel", UiTheme.make_hud_pill(ev_col, 10, 5, 3))
 			else:

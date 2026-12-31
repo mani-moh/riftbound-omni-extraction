@@ -578,3 +578,17 @@ static func process_extracted_item(item_name: String, qty: int) -> Dictionary:
 	GameState.stash[item_name] = int(GameState.stash.get(item_name, 0)) + qty
 	result["banked_to_stash"] = true
 	return result
+
+
+static func add_convoy_guarantees(items: Array[Dictionary]) -> void:
+	var guarantees := {"contraband_bullion":1,"cons_ammo_crate":2}
+	for id: String in guarantees:
+		var quantity: int = guarantees[id]
+		for i in range(items.size()-1,-1,-1):
+			if items[i].id == id:
+				quantity += items[i].qty
+				items.remove_at(i)
+		var row := _make_rolled_entry(get_item_meta(id),quantity)
+		row.source_container = "airdrop_pod"
+		row.source_tier = 3
+		items.append(row)

@@ -14,6 +14,11 @@ var active_events: Array[Dictionary] = []
 var _triggered_counts: Dictionary = {}
 var _event_cooldowns: Dictionary = {}
 var _event_schedule: Dictionary = {}
+var _ordered_ids := []
+var _seen := {}
+var results: Array[String] = []
+var _next_start := 0.0
+var _proposal := {}
 var _next_event_uid: int = 1
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
@@ -172,6 +177,12 @@ func reset(mode_id: String = "tactical_extraction", seed_val: int = 0) -> void:
 	_ensure_defaults()
 	active_mode_id = mode_id if _raid_modes.has(mode_id) else "tactical_extraction"
 	active_events.clear()
+	_seen.clear()
+	results.clear()
+	_next_start = 0.0
+	_proposal.clear()
+	_ordered_ids = _event_types.keys()
+	_ordered_ids.sort()
 	_triggered_counts.clear()
 	_event_cooldowns.clear()
 	_event_schedule.clear()
@@ -192,7 +203,13 @@ func reset(mode_id: String = "tactical_extraction", seed_val: int = 0) -> void:
 		_event_cooldowns[str(eid)] = 0.0
 
 
-func step(delta: float, elapsed: float, heat: float, player_pos: Vector3) -> Dictionary:
+func step_live(delta: float, elapsed: float, heat: float, player_pos: Vector3, holding: bool) -> Dictionary:
+	_proposal = {}
+	var response := step(delta,elapsed,heat,player_pos,true,holding)
+	return {} if response.triggered.is_empty() else response.triggered[0]
+
+
+func step(delta: float, elapsed: float, heat: float, player_pos: Vector3, live := false, holding := false) -> Dictionary:
 	_ensure_defaults()
 	var mode_spec: Dictionary = get_raid_mode(active_mode_id)
 	var triggered: Array[Dictionary] = []
@@ -211,12 +228,15 @@ func step(delta: float, elapsed: float, heat: float, player_pos: Vector3) -> Dic
 		ev["ttl"] = ttl
 		if ttl > 0.0:
 			keep_active.append(ev)
+		else:
+			complete_active_event(ev.uid,"EXPIRED")
 	active_events = keep_active
+	if live and (holding or elapsed < _next_start or active_events.size() >= 2):
+		return {"triggered":triggered}
 
 	# Evaluate all registered event types in deterministic order
-	var ekeys: Array = _event_types.keys()
-	ekeys.sort()
-	for ek: Variant in ekeys:
+	for ek: Variant in _ordered_ids:
+		if not _event_types.has(ek): continue
 		var eid: String = str(ek)
 		var spec: Dictionary = _event_types[eid]
 		var count: int = int(_triggered_counts.get(eid, 0))
@@ -237,11 +257,11 @@ func step(delta: float, elapsed: float, heat: float, player_pos: Vector3) -> Dic
 			continue
 
 		# Trigger event!
-		_triggered_counts[eid] = count + 1
+		if not live: _triggered_counts[eid] = count + 1
 		var cd_val: float = float(spec.get("cooldown", 90.0))
 		if eid == "syndicate_hunter_squad":
 			cd_val = float(mode_spec.get("hunter_cooldown", cd_val))
-		_event_cooldowns[eid] = cd_val
+		if not live: _event_cooldowns[eid] = cd_val
 
 		var uid: String = "%s_%d" % [eid, _next_event_uid]
 		_next_event_uid += 1
@@ -260,6 +280,9 @@ func step(delta: float, elapsed: float, heat: float, player_pos: Vector3) -> Dic
 			"completed": false,
 		}
 		triggered.append(payload)
+		if live:
+			_proposal = {"uid":uid,"id":eid,"cd":cd_val,"time":elapsed}
+			break
 
 	return {
 		"triggered": triggered,
@@ -297,7 +320,25 @@ func _pick_event_position(eid: String, player_pos: Vector3) -> Vector3:
 		)
 
 
+func known(uid: String) -> bool:
+	return uid.is_empty() or _seen.has(uid)
+
+
+func active(uid: String) -> bool:
+	for ev in active_events:
+		if ev.uid == uid and not ev.get("completed",false): return true
+	return false
+
+
 func register_active_event(ev: Dictionary) -> void:
+	if known(ev.get("uid","")): return
+	_seen[ev.uid] = true
+	if _proposal.get("uid") == ev.uid:
+		var id: String = _proposal.id
+		_triggered_counts[id] += 1
+		_event_cooldowns[id] = _proposal.cd
+		_next_start = _proposal.time+12.0
+		_proposal = {}
 	active_events.append(ev)
 
 
@@ -310,14 +351,26 @@ func update_active_event_pos(uid: String, pos: Vector3, status_text: String = ""
 			return
 
 
-func complete_active_event(uid: String) -> void:
+func complete_active_event(uid: String, outcome := "COMPLETED") -> void:
 	for ev: Dictionary in active_events:
 		if str(ev.get("uid", "")) == uid:
+			if ev.get("completed",false): return
 			ev["completed"] = true
+			results.append("%s • %s" % [ev.get("title",uid),outcome])
 			return
 
 
-func get_primary_active_event() -> Dictionary:
+func summary() -> Array[String]:
+	var rows := results.duplicate()
+	for ev in active_events:
+		if not ev.get("completed",false): rows.append("%s • LEFT ACTIVE" % ev.get("title",ev.uid))
+	return rows
+
+
+func get_primary_active_event(preferred := "") -> Dictionary:
+	if not preferred.is_empty():
+		for ev in active_events:
+			if ev.uid == preferred and not ev.get("completed",false): return ev
 	for ev: Dictionary in active_events:
 		if not bool(ev.get("completed", false)):
 			return ev

@@ -378,11 +378,8 @@ func _physics_process(delta: float) -> void:
 			if enemies.size() > before_swarm: EventBus.notification_pushed.emit("Infinite Swarm: Reinforcement squad inbound!", "#fb7185")
 
 	# Step Pluggable RaidDirector Dynamic Mid-Raid Events
-	var dir_step: Dictionary = raid_director.step(delta, raid_loop.elapsed, raid_loop.heat, player.global_position)
-	var trig_list: Array = dir_step.get("triggered", [])
-	for ev: Variant in trig_list:
-		if ev is Dictionary:
-			_handle_director_event(ev as Dictionary)
+	var proposal := raid_director.step_live(delta,raid_loop.elapsed,raid_loop.heat,player.global_position,raid_loop.extracting or step.extracted_now)
+	if not proposal.is_empty(): _handle_director_event(proposal)
 	_tick_director_events(delta)
 
 	# Tick powered structures, turrets, beacons, blast doors, tripwires
@@ -1372,6 +1369,7 @@ func _spawn_golden_airdrop(drop_pos: Vector3) -> void:
 func _handle_director_event(ev: Dictionary) -> void:
 	var eid: String = str(ev.get("event_id", ""))
 	var uid: String = str(ev.get("uid", ""))
+	if _raid_ended or raid_director.known(uid): return
 	var title: String = str(ev.get("title", eid.to_upper()))
 	var radio: String = str(ev.get("radio", ""))
 	var col_hex: String = str(ev.get("color", "#fbbf24"))
@@ -1533,7 +1531,7 @@ func _spawn_scavenger_supply_convoy(ev: Dictionary, start_pos: Vector3) -> void:
 	})
 
 
-func _spawn_convoy_lockbox(drop_pos: Vector3) -> void:
+func _spawn_convoy_lockbox(drop_pos: Vector3) -> Dictionary:
 	var snapped: Vector3 = Vector3(drop_pos.x, BiomeKits.get_terrain_height(drop_pos.x, drop_pos.z), drop_pos.z)
 	var box_root: Node3D = Node3D.new()
 	box_root.position = snapped
@@ -1552,10 +1550,8 @@ func _spawn_convoy_lockbox(drop_pos: Vector3) -> void:
 	box_root.add_child(beam)
 	fx_container.add_child(box_root)
 
-	# Guaranteed high-value Convoy Lockbox: Contraband + Ammo Crate + Rare Gear
-	var items: Array[Dictionary] = LootEngine.roll_container_loot("airdrop_pod", 3, _get_player_luck_mult() * 1.15)
-	items.insert(0, {"id": "contraband_bullion", "name": "Gold Bullion Bar", "category": "contraband", "rarity": "Rare", "qty": 1, "base_value": 380, "color": "#38bdf8"})
-	items.append({"id": "cons_ammo_crate", "name": "Ammo Crate", "category": "consumable", "rarity": "Uncommon", "qty": 2, "base_value": 95, "color": "#4ade80"})
+	var items := LootEngine.roll_container_loot("airdrop_pod",3,_get_player_luck_mult()*1.15)
+	LootEngine.add_convoy_guarantees(items)
 	interactables.append({
 		"kind": "drop_pod",
 		"container_kind": "airdrop_pod",
@@ -1574,15 +1570,17 @@ func _spawn_convoy_lockbox(drop_pos: Vector3) -> void:
 	vfx_pool.spawn_burst(snapped + Vector3(0.0, 1.0, 0.0), Color("#38bdf8"), 22, 12.0)
 	AudioManager.play_sfx_3d("arcane_chime", snapped)
 	EventBus.notification_pushed.emit("CONVOY ESCORT ELIMINATED! High-Value Convoy Lockbox dropped!", "#38bdf8")
+	return interactables.back()
 
 
 func _tick_director_events(delta: float) -> void:
 	# 1. Track Contested Supply Drop crates
 	var keep_crates: Array[Dictionary] = []
 	for ec: Dictionary in _director_event_crates:
+		if not raid_director.active(ec.uid): continue
 		var entry: Dictionary = ec.get("entry", {})
 		if bool(entry.get("used", false)):
-			raid_director.complete_active_event(str(ec["uid"]))
+			raid_director.complete_active_event(str(ec["uid"]),"COLLECTED")
 		else:
 			keep_crates.append(ec)
 	_director_event_crates = keep_crates
@@ -1590,6 +1588,7 @@ func _tick_director_events(delta: float) -> void:
 	# 2. Track Syndicate Hunter Squads
 	var keep_squads: Array[Dictionary] = []
 	for sq: Dictionary in _director_hunter_squads:
+		if not raid_director.active(sq.uid): continue
 		var alive_m: Array[CharacterBody3D] = []
 		var avg_pos: Vector3 = Vector3.ZERO
 		for m: Variant in sq.get("members", []):
@@ -1610,6 +1609,9 @@ func _tick_director_events(delta: float) -> void:
 	# 3. Track Scavenger Supply Convoys
 	var keep_convoys: Array[Dictionary] = []
 	for cv: Dictionary in _director_convoys:
+		if not raid_director.active(cv.uid):
+			if is_instance_valid(cv.rover): cv.rover.queue_free()
+			continue
 		var alive_esc: Array[CharacterBody3D] = []
 		for m: Variant in cv.get("escorts", []):
 			var me: CharacterBody3D = m as CharacterBody3D
@@ -1620,10 +1622,11 @@ func _tick_director_events(delta: float) -> void:
 		if alive_esc.is_empty():
 			if not bool(cv.get("lockbox_dropped", false)):
 				cv["lockbox_dropped"] = true
-				_spawn_convoy_lockbox(cpos)
+				var reward := _spawn_convoy_lockbox(cpos)
+				_director_event_crates.append({"uid":cv.uid,"entry":reward})
+				raid_director.update_active_event_pos(cv.uid,cpos,"LOCKBOX • SEARCH")
 			if is_instance_valid(rover):
 				rover.queue_free()
-			raid_director.complete_active_event(str(cv["uid"]))
 			continue
 		cv["escorts"] = alive_esc
 		var dest: Vector3 = cv.get("dest", Vector3.ZERO)
@@ -1633,7 +1636,7 @@ func _tick_director_events(delta: float) -> void:
 			# Convoy reached destination and departed
 			if is_instance_valid(rover):
 				rover.queue_free()
-			raid_director.complete_active_event(str(cv["uid"]))
+			raid_director.complete_active_event(str(cv["uid"]),"DEPARTED")
 			EventBus.notification_pushed.emit("Scavenger Supply Convoy departed the sector.", "#94a3b8")
 			continue
 		var dir: Vector3 = to_dest.normalized()
@@ -1653,6 +1656,8 @@ func _tick_director_events(delta: float) -> void:
 		raid_director.update_active_event_pos(str(cv["uid"]), cpos, "TRANSITING (%d ESCORTS)" % alive_esc.size())
 		keep_convoys.append(cv)
 	_director_convoys = keep_convoys
+	if waypoint_id.begins_with("event:") and not raid_director.active(waypoint_id.trim_prefix("event:")):
+		track_target("")
 
 
 func deploy_emp_mine() -> bool:
@@ -1981,7 +1986,7 @@ func navigation_points() -> Array[Dictionary]:
 		if rn.alive and rn.get("surveyed",false): points.append({"id":"res:%s"%rn.id,"kind":"resource","name":rn.mat,"pos":rn.pos})
 	if is_instance_valid(boss) and boss.alive: points.append({"id":"boss","kind":"boss","name":boss.boss_spec.get("name","Boss"),"pos":boss.global_position})
 	for ev in raid_director.active_events:
-		if not ev.get("completed",false): points.append({"id":"event:%s"%ev.uid,"kind":"event","name":ev.title,"pos":ev.pos})
+		if not ev.get("completed",false): points.append({"id":"event:%s"%ev.uid,"kind":"event","name":ev.title,"pos":ev.pos,"status":"%s • %ds" % [ev.get("status","ACTIVE"),ceili(ev.get("ttl",120.0))]})
 	for v in contraptions:
 		if is_instance_valid(v): points.append({"id":"vehicle:%s"%v.contraption_id,"kind":"vehicle","name":v.blueprint_name,"pos":v.global_position})
 	if not personal_pin.is_empty(): points.append(personal_pin)
@@ -3275,6 +3280,7 @@ func finish_raid_with_reason(reason: String) -> void:
 		"exit_type": raid_loop.extract_type if reason == "EXTRACTED" else "Perimeter",
 	})
 
+	summary["events"] = raid_director.summary()
 	if _is_direct_preview:
 		if reason == "EXTRACTED":
 			EventBus.raid_extracted.emit(summary)
