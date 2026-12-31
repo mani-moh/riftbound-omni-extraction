@@ -49,7 +49,7 @@ func restore(data: Dictionary) -> void:
 func _new_id(model: String) -> String:
 	var uid := model + "~" + str(next_serial)
 	next_serial += 1
-	while GameState.unlocked_weapons.has(uid) or GameState.unlocked_armor.has(uid) or origins.has(uid):
+	while GameState.unlocked_weapons.has(uid) or GameState.unlocked_armor.has(uid) or origins.has(uid) or field_armor.has(uid) or GameState.discovered_armor.has(uid):
 		uid = model + "~" + str(next_serial)
 		next_serial += 1
 	return uid
@@ -103,7 +103,7 @@ func armor_piece(uid: String) -> Dictionary:
 
 func issue_armor(base: String) -> String:
 	if not Registry.armor_catalog.models.has(base): return ""
-	var uid := _new_id(base) if GameState.unlocked_armor.has(base) else base
+	var uid := _new_id(base) if GameState.unlocked_armor.has(base) or GameState.discovered_armor.has(base) else base
 	GameState.unlocked_armor[uid] = true
 	GameState.discovered_armor[base] = true
 	stored_condition[uid] = 100.0

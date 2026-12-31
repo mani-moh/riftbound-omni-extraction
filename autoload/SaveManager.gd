@@ -260,6 +260,9 @@ func validate_import_candidate(parsed: Variant) -> Dictionary:
 		for key: String in ["magazines","origins","worn","stored_condition","armor_extensions","layouts","shortcuts"]:
 			if not d.equipment_kit.get(key,{}) is Dictionary:
 				return {"ok":false,"error":"Malformed equipment: " + key}
+		for uid in d.equipment_kit.get("armor_extensions",{}):
+			if Registry.armor_catalog.models.has(uid.get_slice("~",0)) and not ArmorCatalog.valid_extension(d.equipment_kit.armor_extensions[uid]):
+				return {"ok":false,"error":"Malformed armor progression"}
 	return {"ok": true, "data": migrate_save(d)}
 
 
