@@ -40,7 +40,7 @@ func _process(delta: float) -> void:
 		close_drawer()
 		return
 	_grace -= delta
-	_reveal -= delta
+	_reveal -= delta*(1.0+ArmorEngine.compute_armor_stats(GameState.equipped_armor).harvest_speed_bonus)
 	if _reveal > 0 or get_viewport().gui_is_dragging(): return
 	_reveal = 0.35
 	for d: Dictionary in _container.get("loot_items",[]):

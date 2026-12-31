@@ -257,7 +257,7 @@ func validate_import_candidate(parsed: Variant) -> Dictionary:
 	if d.has("equipment_kit"):
 		if not d.equipment_kit is Dictionary or d.equipment_kit.get("version") != 1:
 			return {"ok":false,"error":"Unsupported equipment data"}
-		for key: String in ["magazines","origins","worn","stored_condition","layouts","shortcuts"]:
+		for key: String in ["magazines","origins","worn","stored_condition","armor_extensions","layouts","shortcuts"]:
 			if not d.equipment_kit.get(key,{}) is Dictionary:
 				return {"ok":false,"error":"Malformed equipment: " + key}
 	return {"ok": true, "data": migrate_save(d)}

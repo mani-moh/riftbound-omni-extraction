@@ -23,8 +23,8 @@ static func label(key: String) -> String:
 		var uid := key.trim_prefix("armor:")
 		var base := uid.get_slice("~", 0)
 		var fields := base.rsplit("_",true,1)
-		if fields.size() != 2 or not Registry.ARMOR_SETS.has(fields[0]): return key
-		return str(Registry.ARMOR_SETS[fields[0]].name) + " " + fields[1] + (serial(uid) if uid.contains("~") else " #0")
+		if fields.size() != 2 or not Registry.armor_catalog.families.has(fields[0]): return key
+		return str(Registry.armor_catalog.families[fields[0]].name) + " " + fields[1] + (serial(uid) if uid.contains("~") else " #0")
 	if key.begins_with("part:"):
 		return Registry.ATTACHMENTS.get(key.trim_prefix("part:"), {}).get("name",key)
 	return key

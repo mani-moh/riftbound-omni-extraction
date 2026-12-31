@@ -361,11 +361,10 @@ func _detail(key: String) -> String:
 			first += "\n%s   ·   %d / %d loaded   ·   72%% condition" % [GameState.get_ammo_class_for_weapon(uid),ceili(stats.mag*0.5),stats.mag]
 		return first
 	if meta.has("armor_slot"):
-		var set_spec: Dictionary = Registry.ARMOR_SETS[meta.armor_set]
-		var uid := key.trim_prefix("armor:")
-		var condition := float(GameState.kit.stored_condition.get(uid,72.0))
-		if GameState.kit.armor_uid(meta.armor_slot) == uid: condition = float(GameState.armor_durability[meta.armor_slot])
-		return "Condition: %d%%   ·   %s\n3-piece bonus: %s" % [roundi(condition),set_spec.set_name,set_spec.set_desc]
+		if key.begins_with("armor:"):
+			var info := GameState.kit.compare_armor(key.trim_prefix("armor:"))
+			return info.get("summary","Unknown armor")
+		return "Recovered at 72%% • %s" % Registry.armor_catalog.families[meta.armor_set].set_desc
 	if key.ends_with(" rounds"): return "Compatible with %s weapons. Pack in your rig or backpack to reload." % key.trim_suffix(" rounds")
 	if RaidSession.AMMO_CRATE_GRANTS.has(key): return "Sealed ammunition. Open in a raid to replenish all four reserves."
 	if GameState.is_potion_item(key): return GameState.workshop.recipes[GameState.workshop.producer(key)].desc
@@ -446,7 +445,9 @@ func _draw_actions() -> void:
 				_action("Confirm scrap" if _confirm == uid else "Dismantle",_scrap.bind(uid),RED)
 				_action("Confirm sale" if _confirm == key else "Sell %d cr" % _price(uid),_scrap.bind(uid,true),AMBER)
 	elif key.begins_with("armor:"):
-		if src in ["stash","raid_bag"]: _action("Equip",_equip.bind(-1),GREEN)
+		var info := GameState.kit.compare_armor(key.trim_prefix("armor:"))
+		_feedback.text = info.bonus+" • "+("Specialist %d cr" % info.price if home else "Field patch: 2 Iron + 1 Wood, cap 75%")
+		if src in ["stash","raid_bag"] and info.error=="": _action("Equip",_equip.bind(-1),GREEN)
 		if home and src == "equipment":
 			var slot: String = LootEngine.get_item_meta(key).armor_slot
 			if GameState.equipped_armor[slot] != "scavenger": _action("Store · wear starter",_wear_starter.bind(slot))

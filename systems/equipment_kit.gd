@@ -8,6 +8,7 @@ var magazines := {"ar_vanguard":36}
 var origins := {"ar_vanguard":"Issued", "tool_chrono":"Issued"}
 var worn := {}
 var stored_condition := {}
+var armor_extensions := {}
 var layouts := {}
 var shortcuts := {"4":"Field Medkit", "5":"Nano-Shield Cell", "6":"Bandage Roll"}
 var field_weapons := {}
@@ -15,15 +16,18 @@ var field_armor := {}
 var emergency := 0
 
 func serialize() -> Dictionary:
-	return {"version":1, "serial":next_serial, "magazines":magazines, "origins":origins,
+	return {"version":1, "armor_extensions":armor_extensions, "serial":next_serial, "magazines":magazines, "origins":origins,
 		"worn":worn, "stored_condition":stored_condition, "layouts":layouts,
 		"shortcuts":shortcuts}.duplicate(true)
 
 func restore(data: Dictionary) -> void:
 	next_serial = maxi(1, int(data.get("serial", 1)))
-	for key: String in ["magazines", "origins", "worn", "stored_condition", "shortcuts", "layouts"]:
+	for key: String in ["magazines", "origins", "worn", "stored_condition", "armor_extensions", "shortcuts", "layouts"]:
 		if data.get(key) is Dictionary:
 			set(key, data[key].duplicate(true))
+	for uid in stored_condition.keys():
+		var v: Variant=stored_condition[uid]
+		stored_condition[uid]=clampf(float(v),0,100) if typeof(v) in [TYPE_INT,TYPE_FLOAT] and is_finite(v) else 0.0
 	for name: String in layouts.keys():
 		if not layouts[name] is Array: layouts.erase(name)
 	for uid: String in GameState.unlocked_weapons:
@@ -91,7 +95,14 @@ func armor_snapshot() -> Dictionary:
 		out[uid] = armor_condition(uid)
 	return out
 
+func armor_piece(uid: String) -> Dictionary:
+	var model: Dictionary=Registry.armor_catalog.models.get(uid.get_slice("~",0),{})
+	if model.is_empty(): return {}
+	var ext: Variant=armor_extensions.get(uid,{})
+	return Registry.armor_catalog.resolve_piece(model.family,model.slot,ext if ext is Dictionary else {})
+
 func issue_armor(base: String) -> String:
+	if not Registry.armor_catalog.models.has(base): return ""
 	var uid := _new_id(base) if GameState.unlocked_armor.has(base) else base
 	GameState.unlocked_armor[uid] = true
 	GameState.discovered_armor[base] = true
@@ -109,21 +120,57 @@ func bank_armor(uid: String) -> void:
 	GameState.discovered_armor[uid.get_slice("~",0)] = true
 	field_armor.erase(uid)
 
+func compare_armor(uid: String, craft := false) -> Dictionary:
+	var model: Dictionary=Registry.armor_catalog.models.get(uid.get_slice("~",0),{})
+	if model.is_empty(): return {}
+	var slot: String=model.slot
+	var old := armor_uid(slot)
+	var worn_now := old==uid and not craft
+	var sets := GameState.equipped_armor.duplicate()
+	var a := ArmorEngine.compute_armor_stats(sets)
+	sets[slot]=model.family
+	var b := ArmorEngine.compute_armor_stats(sets)
+	var cap := GameState.get_backpack_capacity()+int(b.bag_slots)-int(a.bag_slots)
+	var rig := GameState.get_tactical_rig_capacity(sets)
+	var next := GameState.raid_bag.duplicate()
+	var error := ""
+	var field := GameState.session.can_use_field_items()
+	if not worn_now:
+		if field and not craft:
+			next.erase("armor:"+uid)
+			next["armor:"+old]=1
+		if PackGrid.overflow(PackGrid.arrange(next,"raid_bag",cap,layouts.get("raid_bag",[]))): error="Free backpack space."
+		elif PackGrid.overflow(PackGrid.arrange(GameState.tactical_rig,"tactical_rig",rig,layouts.get("tactical_rig",[]))): error="Free tactical rig space."
+		elif not field and GameState.is_gear_insured(): error="Cancel insurance before changing gear."
+		elif GameState.session.can_edit_home() and not craft:
+			var stash := stock("stash")
+			stash.erase("armor:"+uid)
+			stash["armor:"+old]=1
+			if not can_fit("stash",stash): error="Free stash space for previous armor."
+	var piece: Dictionary=Registry.armor_catalog.families[model.family] if craft else armor_piece(uid)
+	var condition := 100.0 if craft else armor_condition(uid)
+	var resistance := ArmorEngine.effective_resistance(piece.kinetic_resist,condition)
+	var old_resist := ArmorEngine.effective_resistance(armor_piece(old).kinetic_resist,armor_condition(old))
+	var state := "Worn" if worn_now else ("Fits" if error=="" else error)
+	var policy := "Protected" if model.family=="scavenger" else ("Insured" if not craft and GameState.insurance_record.get("armor_keys",[]).has(uid) else ("At risk" if field else "Insurable"))
+	var weight := InventoryEngine.get_item_weight("armor:"+uid)-InventoryEngine.get_item_weight("armor:"+old)
+	var summary := "Kinetic %.2f / %.1f%% (%+.2f)  •  %.1f%%  •  %s\nHP %+.1f   Shield %+.1f   Hazard %+.1f   Speed %+.1f%%\nBag %d   Rig %d   %+.1f kg   Set %d/%d   %s" % [resistance*100,piece.kinetic_resist*100,(resistance-old_resist)*100,condition,policy,b.hp-a.hp,b.shield-a.shield,(b.hazard_resist-a.hazard_resist)*100,(b.speed_bonus-a.speed_bonus)*100,cap,rig,weight,sets.values().count(model.family),piece.required,state]
+	var bonus := "%s: %s" % [piece.set_name,piece.set_desc]
+	if a.active_set_id!="" and a.active_set_id!=b.active_set_id: bonus="Lose "+a.active_set_name+" • "+bonus
+	elif b.active_set_id!="": bonus=("Gain " if a.active_set_id=="" else "Active ")+bonus
+	return {"summary":summary,"bonus":bonus,"error":error,"next":next,"resistance":resistance,"condition":condition,"price":GameState.specialist_price(100-condition),"bag":cap,"rig":rig,"old":old,"slot":slot}
+
 func swap_armor(key: String) -> String:
-	if not GameState.session.can_use_field_items() or not GameState.raid_bag.has(key): return "Select carried armor."
+	if not GameState.session.can_use_field_items() or GameState.raid_bag.get(key,0)!=1: return "Select carried armor."
 	var meta := LootEngine.get_item_meta(key)
 	if not meta.has("armor_slot"): return "Not an armor piece."
 	var slot: String = meta.armor_slot
 	var old := armor_uid(slot)
-	var next := GameState.raid_bag.duplicate()
+	var preview := compare_armor(key.trim_prefix("armor:") if key.begins_with("armor:") else meta.armor_set+"_"+slot+"~preview")
+	if preview.is_empty() or old==key.trim_prefix("armor:"): return "Invalid armor."
+	if preview.error!="": return preview.error
+	var next: Dictionary=preview.next
 	next.erase(key)
-	next["armor:"+old] = 1
-	var sets := GameState.equipped_armor.duplicate()
-	sets[slot] = meta.armor_set
-	var cap := GameState.get_backpack_capacity() - GameState.get_armor_bag_bonus() + int(ArmorEngine.compute_armor_stats(sets).bag_slots)
-	var rig_cap := GameState.get_tactical_rig_capacity(sets)
-	if PackGrid.overflow(PackGrid.arrange(next,"raid_bag",cap,layouts.get("raid_bag",[]))) or PackGrid.overflow(PackGrid.arrange(GameState.tactical_rig,"tactical_rig",rig_cap,layouts.get("tactical_rig",[]))):
-		return "Free space for your previous armor before swapping."
 	var uid := key.trim_prefix("armor:") if key.begins_with("armor:") else found_armor(meta).trim_prefix("armor:")
 	GameState.raid_bag = next
 	field_armor[old] = true
@@ -139,6 +186,7 @@ func wear(uid: String) -> bool:
 	var slot: String = meta.armor_slot
 	var old := armor_uid(slot)
 	if old == uid: return true
+	if compare_armor(uid).error!="": return false
 	_set_worn(uid,old,meta,slot)
 	return true
 
@@ -242,7 +290,9 @@ func finish_run(success: bool, lost: Dictionary, returned: Dictionary) -> void:
 		if not GameState.unlocked_weapons.has(uid): GameState.clear_lost_weapon_state(uid)
 	field_weapons.clear()
 	for uid: String in field_armor:
-		if not GameState.unlocked_armor.has(uid): stored_condition.erase(uid)
+		if not GameState.unlocked_armor.has(uid):
+			stored_condition.erase(uid)
+			armor_extensions.erase(uid)
 	field_armor.clear()
 
 func can_exchange(old: String, remove: String = "") -> bool:

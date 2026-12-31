@@ -23,9 +23,9 @@ static func compute_armor_stats(equipped: Dictionary) -> Dictionary:
 
 	for slot: String in SLOTS:
 		var set_id: String = str(equipped.get(slot, ""))
-		if not Registry.ARMOR_SETS.has(set_id):
+		if not Registry.armor_catalog.families.has(set_id):
 			continue
-		var s: Dictionary = Registry.ARMOR_SETS[set_id]
+		var s: Dictionary = Registry.armor_catalog.families[set_id]
 		hp += float(s["hp"]) / 3.0
 		shield += float(s["shield"]) / 3.0
 		bag_slots += int(s["bag_slots"])
@@ -39,7 +39,7 @@ static func compute_armor_stats(equipped: Dictionary) -> Dictionary:
 	var active_set_name: String = ""
 	var result := DEFAULT_EFFECTS.duplicate()
 	for sid: String in set_counts:
-		var definition: Dictionary = Registry.ARMOR_SETS[sid]
+		var definition: Dictionary = Registry.armor_catalog.families[sid]
 		if set_counts[sid] >= int(definition.get("required",SLOTS.size())):
 			active_set_id = sid
 			active_set_name = definition.set_name

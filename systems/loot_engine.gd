@@ -156,12 +156,12 @@ static func _ensure_meta_cache() -> void:
 		})
 
 	# Register armor pieces
-	for set_id: String in Registry.ARMOR_SETS.keys():
-		var aset: Dictionary = Registry.ARMOR_SETS[set_id]
+	for set_id: String in Registry.armor_catalog.families.keys():
+		var aset: Dictionary = Registry.armor_catalog.families[set_id]
 		var sname: String = str(aset.get("name", set_id))
 		var srar: String = str(aset.get("rarity", "Uncommon"))
 		var sval: int = maxi(120, int(round(float(aset.get("piece_cost", 200)) * 0.75)))
-		for slot: String in ["Helm", "Chest", "Boots"]:
+		for slot: String in aset.slots:
 			var full_name: String = "%s %s" % [sname, slot]
 			_register_meta_entry({
 				"id": "armor_%s_%s" % [set_id, slot.to_lower()],
@@ -420,15 +420,10 @@ static func _roll_item_for_category(cat: String, tier: int, luck_mult: float, rn
 				var aid: String = str(aids[rng.randi() % aids.size()])
 				return _make_rolled_entry(get_item_meta("att_%s" % aid), 1)
 			elif sub_roll < 0.75:
-				var set_ids: Array[String] = []
-				for sid: String in Registry.ARMOR_SETS.keys():
-					var srk: int = get_rarity_rank(str(Registry.ARMOR_SETS[sid].get("rarity", "Common")))
-					if srk <= tier + 2:
-						set_ids.append(sid)
-				if set_ids.is_empty():
-					set_ids = ["vanguard", "hazmat"]
+				var set_ids: Array = Registry.armor_catalog.pools[tier]
+				if set_ids.is_empty(): return {}
 				var sid_pick: String = set_ids[rng.randi() % set_ids.size()]
-				var slots: Array[String] = ["Helm", "Chest", "Boots"]
+				var slots: Array = Registry.armor_catalog.families[sid_pick].slots
 				var slot_pick: String = slots[rng.randi() % slots.size()]
 				return _make_rolled_entry(get_item_meta("armor_%s_%s" % [sid_pick, slot_pick.to_lower()]), 1)
 			elif sub_roll < 0.90:

@@ -495,12 +495,8 @@ func _compare(body: VBoxContainer,r: Dictionary) -> void:
 		var gun := CombatPipeline.compute_weapon_stats(r.target)
 		line(body,"Versus held at full condition • %+.1f damage per shot, %+.1f m range" % [gun.dmg*gun.pellets-held.dmg*held.pellets,gun.range-held.range],DIM)
 	if r.kind == "armor":
-		var set_slot: PackedStringArray = r.target.rsplit("_",true,1)
-		var current := GameState.equipped_armor.duplicate()
-		var a := ArmorEngine.compute_armor_stats(current)
-		current[set_slot[1]] = set_slot[0]
-		var b := ArmorEngine.compute_armor_stats(current)
-		line(body,"If equipped • set %d/3\nHealth %+.1f   Shield %+.1f   Cells %+d\nKinetic %+.1f%%   Hazard %+.1f%%   Speed %+.1f%%" % [current.values().count(set_slot[0]),b.hp-a.hp,b.shield-a.shield,b.bag_slots-a.bag_slots,(b.kinetic_resist-a.kinetic_resist)*100,(b.hazard_resist-a.hazard_resist)*100,(b.speed_bonus-a.speed_bonus)*100],DIM)
+		var info := GameState.kit.compare_armor(r.target,true)
+		line(body,"If equipped • "+info.summary+"\n"+info.bonus,DIM)
 
 func _reference(body: VBoxContainer) -> void:
 	if _lookup != "":

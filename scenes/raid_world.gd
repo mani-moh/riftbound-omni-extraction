@@ -378,7 +378,7 @@ func _physics_process(delta: float) -> void:
 				if is_instance_valid(player.mounted_contraption) and player.mounted_contraption.has_method("take_damage"):
 					player.mounted_contraption.call("take_damage", edmg)
 				else:
-					player.take_damage(edmg, (e.global_position - player.global_position).normalized(), false)
+					player.receive_impact(edmg, (e.global_position - player.global_position).normalized(),"melee")
 			# Allow nearby melee enemies to damage unmounted deployed vehicles
 			if not contraptions.is_empty() and e.alive and e.friendly_timer <= 0.0 and bool(res.get("melee_hit", false)):
 				for cv: Node3D in contraptions:
@@ -395,7 +395,7 @@ func _physics_process(delta: float) -> void:
 			if is_instance_valid(player.mounted_contraption) and player.mounted_contraption.has_method("take_damage"):
 				player.mounted_contraption.call("take_damage", bdmg)
 			else:
-				player.take_damage(bdmg, (boss.global_position - player.global_position).normalized(), false)
+				player.receive_impact(bdmg, (boss.global_position - player.global_position).normalized(),"melee")
 
 	# Tick Companion & Collector Drone
 	if is_instance_valid(companion):
@@ -428,7 +428,7 @@ func _apply_storm_damage(dps: float, delta: float, in_storm: bool = true) -> voi
 	if not in_storm or dps <= 0.0 or delta <= 0.0 or bool(GameState.settings.get("disable_storm_damage", false)):
 		return
 	if is_instance_valid(player):
-		player.take_damage(dps * delta, Vector3.ZERO, true)
+		player.receive_impact(dps * delta, Vector3.ZERO,"rift")
 
 
 func _is_player_sheltered() -> bool:
@@ -514,7 +514,7 @@ func _tick_weather_hazards(delta: float) -> void:
 			if not sheltered:
 				var mit_b: float = _get_weather_mitigation_mult()
 				player.weather_speed_mult = lerpf(1.0, 0.84, mit_b)
-				player.take_damage(wdps * delta, Vector3.ZERO, true)
+				player.receive_impact(wdps * delta, Vector3.ZERO,"thermal")
 		"Magnetic Surge":
 			if _weather_vfx_timer <= 0.0:
 				_weather_vfx_timer = 1.35
@@ -550,7 +550,7 @@ func _tick_weather_hazards(delta: float) -> void:
 				var bz: float = ppos.z + randf_range(-15.0, 15.0)
 				vfx_pool.spawn_particle(Vector3(bx, ppos.y + randf_range(0.5, 4.0), bz), Vector3(0.0, 2.2, 0.0), Color("#fb7185"), 0.85)
 			if not sheltered and wdps > 0.0:
-				player.take_damage(wdps * delta, Vector3.ZERO, true)
+				player.receive_impact(wdps * delta, Vector3.ZERO,"thermal")
 
 	# Step active telegraphed meteor impacts
 	if not _active_meteors.is_empty():
@@ -1151,7 +1151,7 @@ func _tick_enemy_projectiles(delta: float) -> void:
 				if is_instance_valid(player.mounted_contraption) and player.mounted_contraption.has_method("take_damage"):
 					player.mounted_contraption.call("take_damage", dmg)
 				else:
-					player.take_damage(dmg, -pdir, false)
+					player.receive_impact(dmg,-pdir,"kinetic",DamageResolver.region_at_height(player.to_local(hpos).y))
 			elif col is Node and (col as Node).has_meta("piece_id"):
 				var pid: int = int((col as Node).get_meta("piece_id", -1))
 				if build_engine.pieces.has(pid):
@@ -2047,7 +2047,7 @@ func _on_player_fire(origin: Vector3, dir: Vector3, stats: Dictionary) -> void:
 	var noise_rad: float = 12.0 if (bool(stats.get("is_melee", false)) or wcls == "Bow") else (56.0 if wcls in ["Sniper", "Launcher", "Shotgun"] else 40.0)
 	emit_noise(player.global_position, noise_rad)
 	if bool(stats.get("stealth_crit", false)):
-		dmg *= 1.85
+		dmg *= 1.85*ArmorEngine.compute_armor_stats(GameState.equipped_armor).backstab_mult
 		AudioManager.play_sfx("stealth_backstab")
 	var special: String = str(stats.get("special", ""))
 	var innate: String = str(stats.get("innate", ""))

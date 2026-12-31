@@ -71,7 +71,7 @@ static func _armor(out: Array, uid: String, field: bool) -> void:
 	var worn := GameState.kit.armor_uid(meta.armor_slot)==uid
 	var current := float(GameState.armor_durability[meta.armor_slot] if worn else GameState.kit.stored_condition.get(uid,100.0))
 	var title := PackGrid.label("armor:"+uid)
-	out.append(_quote("inspect:armor:"+uid,"inspection",title,"%s • %.1f / 100 durability\nFull set: %s" % ["Worn" if worn else "Stored",current,Registry.ARMOR_SETS[meta.armor_set].set_desc]))
+	out.append(_quote("inspect:armor:"+uid,"inspection",title,"%s • %.1f / 100 durability\nFull set: %s" % ["Worn" if worn else "Stored",current,Registry.armor_catalog.families[meta.armor_set].set_desc]))
 	_repairs(out,"armor:"+uid,title,current,100.0,GameState.armor_repair_price(100.0-current),field)
 
 static func _repairs(out: Array, target: String,title: String,current: float,maximum: float,price: int,field: bool) -> void:

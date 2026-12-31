@@ -480,38 +480,45 @@ const ARMOR_SETS: Dictionary = {
 		"id": "scavenger", "name": "Scavenger Weave", "rarity": "Common", "color": "#a8a29e",
 		"hp": 15.0, "shield": 10.0, "bag_slots": 2, "kinetic_resist": 0.0, "hazard_resist": 0.0, "speed_bonus": 0.0, "detect_mult": 1.0,
 		"effects":{"harvest_speed_bonus":0.10},
-		"set_name": "Scavenger Instinct", "set_desc": "+10% Harvest & Loot Speed",
+		"set_name": "Scavenger Instinct",
 		"piece_cost": 120, "piece_mats": {"Wood": 3, "Iron": 2},
 	},
 	"vanguard": {
 		"id": "vanguard", "name": "Vanguard Composite", "rarity": "Uncommon", "color": "#38bdf8",
 		"hp": 35.0, "shield": 30.0, "bag_slots": 2, "kinetic_resist": 0.12, "hazard_resist": 0.05, "speed_bonus": 0.0, "detect_mult": 1.0,
 		"effects":{"reload_mult":0.85,"regen_mult":1.15},
-		"set_name": "Vanguard Cadence", "set_desc": "+15% Reload Speed & Shield Regen",
-		"piece_cost": 280, "piece_mats": {"Iron": 4, "Copper": 3},
+		"set_name": "Vanguard Cadence",
+		"piece_cost": 280, "piece_mats": {"Steel Alloy Plate":1,"Copper Ingot":1},
 	},
 	"hazmat": {
 		"id": "hazmat", "name": "Cryo-Thermal Hazmat", "rarity": "Rare", "color": "#facc15",
 		"hp": 45.0, "shield": 40.0, "bag_slots": 3, "kinetic_resist": 0.10, "hazard_resist": 0.35, "speed_bonus": 0.0, "detect_mult": 1.0,
 		"effects":{"storm_mult":0.60},
-		"set_name": "Sealed Containment", "set_desc": "+40% Storm & Env DMG Reduction (0.60x)",
+		"set_name": "Sealed Containment",
 		"piece_cost": 520, "piece_mats": {"Silicon": 3, "Quartz": 3, "Cobalt": 2},
 	},
 	"shadow": {
 		"id": "shadow", "name": "Shadow-Weave Recon", "rarity": "Epic", "color": "#a855f7",
 		"hp": 40.0, "shield": 55.0, "bag_slots": 3, "kinetic_resist": 0.14, "hazard_resist": 0.15, "speed_bonus": 0.12, "detect_mult": 0.80,
 		"effects":{"crit_bonus":0.25,"backstab_mult":1.25},
-		"set_name": "Phantom Execution", "set_desc": "+25% Crit & Stealth Backstab DMG",
-		"piece_cost": 840, "piece_mats": {"Obsidian": 3, "Titanium": 3, "Cobalt": 2},
+		"set_name": "Phantom Execution",
+		"piece_cost": 840, "loom_tier":2, "piece_mats":{"Volcanic Obsidian Glass":1,"Cobalt-Titanium Plate":1},
 	},
 	"chrono_aegis": {
 		"id": "chrono_aegis", "name": "Chrono-Aegis Mythic", "rarity": "Rift-Mythic", "color": "#fb7185",
 		"hp": 75.0, "shield": 85.0, "bag_slots": 6, "kinetic_resist": 0.25, "hazard_resist": 0.30, "speed_bonus": 0.10, "detect_mult": 0.90,
 		"effects":{"cd_mult":0.82,"extract_bonus":0.15},
-		"set_name": "Chrono Sovereignty", "set_desc": "-18% Ability Cooldowns & +15% Extract Multiplier",
-		"piece_cost": 1500, "piece_mats": {"Mithril": 3, "Aether Shard": 2, "Rift Core": 1},
+		"set_name": "Chrono Sovereignty",
+		"piece_cost": 1500, "loom_tier":3, "piece_mats":{"Mithril-Aether Bar":1,"Heavy Shield Battery":1},
 	},
 }
+
+var armor_catalog := ArmorCatalog.new()
+
+func _init() -> void:
+	for id in ARMOR_SETS:
+		var error := armor_catalog.register_family(ARMOR_SETS[id])
+		if error != "": push_error(error)
 
 const PROVISIONS := ["Rift Greens", "Sun Cap", "River Fillet", "Wild Meat", "Lotus Leaf", "Spring Water", "Aether Berry"]
 const MEALS: Array[Dictionary] = [

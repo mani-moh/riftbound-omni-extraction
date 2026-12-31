@@ -1248,7 +1248,7 @@ func receive_impact(amount: float, source_dir: Vector3, channel: String, region 
 	var slot: String = ArmorEngine.REGIONS.get(region,"Chest")
 	var uid := GameState.kit.armor_uid(slot)
 	var condition := GameState.kit.armor_condition(uid)
-	var piece: Dictionary = Registry.ARMOR_SETS.get(GameState.equipped_armor.get(slot,""),{})
+	var piece := GameState.kit.armor_piece(uid)
 	var mult := 1.0
 	if DamageResolver.CHANNELS[channel] == "environment":
 		var stats := ArmorEngine.compute_armor_stats(GameState.equipped_armor)
@@ -1623,6 +1623,7 @@ func _try_fire_weapon() -> void:
 		else: mag_ammo[wid] = cur_m - 1
 
 	var eff_rof: float = float(stats["rof"]) * (1.45 if berserk else 1.0)
+	if wid=="tool_chrono": eff_rof *= 1.0+ArmorEngine.compute_armor_stats(GameState.equipped_armor).harvest_speed_bonus
 	fire_cooldown = 1.0 / maxf(0.3, eff_rof)
 	var cls_raw: String = str(stats["class"])
 	if is_melee:

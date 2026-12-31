@@ -16,7 +16,7 @@ const TIERS := {
 	"heavy_shield_battery":2,"titanium_chassis":2,"plasma_capacitor":2,"emp_core":2,
 	"mythic_relic_case":3,"void_stabilizer":3,"cobalt_titanium_plate":2,"enriched_uranium_rod":2,
 	"mithril_aether_bar":2,"stabilized_rift_ingot":3,"dmr_glacier":2,"sniper_void":3,"energy_rift":3,
-	"shadow":2,"chrono_aegis":3,"mk3_chrono":3,"thermal_3x":2,"chrono_mag":2,"void_ap":3,
+	"mk3_chrono":3,"thermal_3x":2,"chrono_mag":2,"void_ap":3,
 	"stealth_lotus_tea":2,"magma_chili":2,"mythic_chrono_feast":3
 }
 var recipes := {}
@@ -58,13 +58,13 @@ func _init() -> void:
 	for r: Dictionary in Registry.STATION_WEAPON_RECIPES:
 		var gun: Dictionary = Registry.WEAPONS[r.weapon_id]
 		_add(gun.id,gun.name,r.station,"Weapons",r.mats,"%s • %s • %.1f damage × %d • %d m • delivered unloaded" % [gun["class"],gun.element,gun.dmg,gun.pellets,gun.range],"weapon",gun.id,r.cost,false)
-	for sid: String in Registry.ARMOR_SETS:
-		var spec: Dictionary = Registry.ARMOR_SETS[sid]
-		var cost: Dictionary = {"vanguard":{"Steel Alloy Plate":1,"Copper Ingot":1},"shadow":{"Volcanic Obsidian Glass":1,"Cobalt-Titanium Plate":1},"chrono_aegis":{"Mithril-Aether Bar":1,"Heavy Shield Battery":1}}.get(sid,spec.piece_mats)
-		for slot: String in ["Helm","Chest","Boots"]:
+	for sid: String in Registry.armor_catalog.families:
+		var spec: Dictionary = Registry.armor_catalog.families[sid]
+		var cost: Dictionary = spec.piece_mats
+		for slot: String in spec.slots:
 			var uid := sid+"_"+slot
 			_add(uid,spec.name+" "+slot,"loom_tailor","Armor",cost,"Full set • "+spec.set_desc,"armor",uid,spec.piece_cost,false)
-			recipes[uid].tier = TIERS.get(sid,1)
+			recipes[uid].tier = spec.get("loom_tier",1)
 	_add("field_patch","Bandage Roll","loom_tailor","Supplies",{"Wood":2,"Rift Greens":1},"Weave four dressings with a herbal lining.","item","",0,true,4)
 	_add("rig_webbing","Quick-access webbing","loom_tailor","Rig",{"Reinforced Timber Plank":1,"Copper Ingot":1},"Sew two permanent quick-use cells into your tactical rig.","upgrade","rig",180,false)
 	for i in range(1,Registry.BACKPACK_TIERS.size()):

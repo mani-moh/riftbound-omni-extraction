@@ -7,6 +7,11 @@ const CHANNELS := {
 	"rift":"environment", "weather":"environment", "trauma":"direct"
 }
 
+# Player.tscn uses an upright 1.8 metre collision capsule, origin at the feet.
+static func region_at_height(y: float) -> String:
+	if y<0 or y>1.8 or not is_finite(y): return "torso"
+	return "head" if y>=1.45 else ("lower" if y<0.65 else "torso")
+
 static func resolve(amount: float, shield: float, health: float, channel: String, region: String,
 		piece: Dictionary, condition: float, multiplier := 1.0) -> Dictionary:
 	if not is_finite(amount) or amount <= 0 or health <= 0 or not CHANNELS.has(channel): return {}

@@ -641,7 +641,7 @@ func compute_risked_loadout() -> Dictionary:
 	for slot: String in ["Helm", "Chest", "Boots"]:
 		var sid: String = str(equipped_armor.get(slot, "scavenger"))
 		if sid != "scavenger" and Registry.ARMOR_SETS.has(sid):
-			risked_armor.append("%s %s" % [str(Registry.ARMOR_SETS[sid]["name"]), slot])
+			risked_armor.append(PackGrid.label("armor:"+kit.armor_uid(slot)))
 			risked_armor_keys.append(kit.armor_uid(slot))
 			risked_val += int(Registry.ARMOR_SETS[sid].get("piece_cost", 200))
 	var rig_val: int = InventoryEngine.compute_bag_value(tactical_rig)
@@ -841,9 +841,13 @@ func repair_loadout_invariants() -> void:
 		var skey: String = "scavenger_%s" % aslot
 		unlocked_armor[skey] = true
 		discovered_armor[skey] = true
-		var cur_set: String = str(equipped_armor.get(aslot, "scavenger"))
-		if not Registry.ARMOR_SETS.has(cur_set) or not bool(unlocked_armor.get(kit.armor_uid(aslot), false)):
+		var current_uid := kit.armor_uid(aslot)
+		if not Registry.armor_catalog.models.has(current_uid.get_slice("~",0)) or not bool(unlocked_armor.get(current_uid, false)):
+			if unlocked_armor.get(current_uid,false): kit.stored_condition[current_uid]=armor_durability[aslot]
 			equipped_armor[aslot] = "scavenger"
+			kit.worn[aslot]=skey
+			armor_durability[aslot]=kit.stored_condition.get(skey,100.0)
+			kit.stored_condition.erase(skey)
 	for ak: Variant in unlocked_armor.keys():
 		if bool(unlocked_armor[ak]):
 			discovered_armor[str(ak)] = true
@@ -2108,6 +2112,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 				armor_durability[aslot] = float(kit.stored_condition.get("scavenger_" + aslot, 100.0))
 				kit.stored_condition.erase("scavenger_" + aslot)
 				unlocked_armor.erase(akey)
+				kit.armor_extensions.erase(akey)
 				clear_display("armor:"+akey)
 				discovered_armor[akey] = true
 
