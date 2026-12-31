@@ -69,6 +69,7 @@ var _feed_entries: Array[Dictionary] = []
 var _vitals_panel: PanelContainer
 var _buff_flow: HFlowContainer
 var _armor_status: Control
+var _armor_scale := 1.0
 var _armor_flash := 0.0
 var _hit_slot := ""
 var _sh_bar: ProgressBar
@@ -1515,6 +1516,10 @@ func _apply_responsive_layout() -> void:
 		_next_goal.custom_minimum_size = Vector2(160 if is_phone_portrait else (200 if is_compact else 255), 0)
 	if is_instance_valid(_quick_bar):
 		_quick_bar.visible = not is_phone_portrait
+	if is_instance_valid(_armor_status):
+		_armor_scale=clampf(1.0/get_viewport().get_final_transform().get_scale().x,1.0,4.0)
+		_armor_status.custom_minimum_size=Vector2(124,29)*_armor_scale
+		_armor_status.queue_redraw()
 	if is_instance_valid(_vitals_panel):
 		_vitals_panel.custom_minimum_size = Vector2(150 if is_phone_portrait else (195 if is_compact else 236), 0)
 	if is_instance_valid(_weapon_panel):
@@ -1535,7 +1540,8 @@ func _on_armor_hit(slot: String, _condition: float, _absorbed: float) -> void:
 
 func _draw_protection() -> void:
 	var c := _armor_status
-	var width := (c.size.x-22.0)/3.0
+	c.draw_set_transform(Vector2.ZERO,0,Vector2.ONE*_armor_scale)
+	var width := (c.size.x/_armor_scale-22.0)/3.0
 	for i in ArmorEngine.SLOTS.size():
 		var slot: String = ArmorEngine.SLOTS[i]
 		var value := float(GameState.armor_durability.get(slot,100))
