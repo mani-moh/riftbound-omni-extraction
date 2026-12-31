@@ -55,6 +55,7 @@ const OUTPOST_PREFAB_ID_MAP: Dictionary = {
 	"prefab_sky_pad": "extractor_pad",
 }
 
+var _enemy_index := {}
 var _next_eid: int = 1
 var _raid_ended: bool = false
 var _run_id: int = 0
@@ -206,18 +207,51 @@ func _spawn_initial_enemies() -> void:
 	var count: int = 18
 	if GameState.has_mutator("Blood Moon"):
 		count = int(round(float(count) * 1.4))
-	var archetypes: Array[String] = ["grunt", "rusher", "sniper", "drone", "hound", "cultist", "assassin"]
+	var roster := EncounterRules.ROSTER
 	for i: int in range(count):
 		var ang: float = float(i) * (TAU / float(count))
 		var dist: float = randf_range(34.0, 130.0)
-		var arch: String = archetypes[i % archetypes.size()]
-		var fac: String = Registry.ENEMY_FACTIONS[i % (Registry.ENEMY_FACTIONS.size() - 1)]
+		var role: Array = roster[i % roster.size()]
+		var arch: String = role[0]
+		var fac: String = role[1]
 		var ex: float = cos(ang) * dist
 		var ez: float = sin(ang) * dist
 		_spawn_enemy(Vector3(ex, BiomeKits.get_terrain_height(ex, ez) + 0.6, ez), arch, fac, float(diff["hp_mult"]), float(diff["dmg_mult"]))
 
 
-func _spawn_enemy(pos: Vector3, arch: String, fac: String, hp_mult: float, dmg_mult: float) -> CharacterBody3D:
+func _share_contact(source: CharacterBody3D, seen: Vector3) -> void:
+	if _raid_ended or not source.alive or source.friendly_timer > 0: return
+	for id in spatial_grid.query_radius(source.global_position,EncounterRules.REPORT_RANGE,"enemy"):
+		var ally: CharacterBody3D = _enemy_index.get(id)
+		if not is_instance_valid(ally) or ally == source or ally.faction != source.faction: continue
+		if ally.global_position.distance_to(source.global_position) > EncounterRules.REPORT_RANGE: continue
+		ally.hear_noise(seen,100.0)
+
+
+func _reinforcement_position(requested: Vector3) -> Vector3:
+	var camera := get_viewport().get_camera_3d()
+	var limit := Registry.MAP_HALF-8.0
+	for i in 9:
+		var candidate := requested
+		if i > 0:
+			var angle := float(_next_eid)*2.4 + (i-1)*TAU/8.0
+			candidate = player.global_position + Vector3(cos(angle),0,sin(angle))*30.0
+		candidate.x = clampf(candidate.x,-limit,limit)
+		candidate.z = clampf(candidate.z,-limit,limit)
+		candidate.y = BiomeKits.get_terrain_height(candidate.x,candidate.z)+0.6
+		var offset := candidate-player.global_position
+		offset.y = 0
+		if offset.length_squared() < 324.0: continue
+		if is_instance_valid(camera) and camera.is_position_in_frustum(candidate+Vector3.UP): continue
+		if spatial_grid.query_radius(candidate,2.0,"enemy").is_empty(): return candidate
+	return Vector3.INF
+
+
+func _spawn_enemy(pos: Vector3, arch: String, fac: String, hp_mult: float, dmg_mult: float, reinforcement := false) -> CharacterBody3D:
+	if _raid_ended or enemies.size() >= EncounterRules.LIMIT: return null
+	if reinforcement:
+		pos = _reinforcement_position(pos)
+		if not pos.is_finite(): return null
 	var e: CharacterBody3D = ENEMY_SCENE.instantiate()
 	var snapped_pos: Vector3 = Vector3(pos.x, maxf(pos.y, BiomeKits.get_terrain_height(pos.x, pos.z) + 0.35), pos.z)
 	e.position = snapped_pos
@@ -225,6 +259,8 @@ func _spawn_enemy(pos: Vector3, arch: String, fac: String, hp_mult: float, dmg_m
 	var eid: int = _next_eid
 	_next_eid += 1
 	e.setup(eid, arch, fac, hp_mult, dmg_mult)
+	e.contact_confirmed.connect(_share_contact)
+	_enemy_index[eid] = e
 	enemies.append(e)
 	spatial_grid.insert_or_update(eid, snapped_pos, "enemy")
 	return e
@@ -301,7 +337,7 @@ func _physics_process(delta: float) -> void:
 			var wx: float = clampf(raid_loop.extract_pos.x + cos(wang) * wdist, -Registry.MAP_HALF + 8.0, Registry.MAP_HALF - 8.0)
 			var wz: float = clampf(raid_loop.extract_pos.z + sin(wang) * wdist, -Registry.MAP_HALF + 8.0, Registry.MAP_HALF - 8.0)
 			var warch: String = wave_archs[(wi + randi()) % wave_archs.size()]
-			_spawn_enemy(Vector3(wx, BiomeKits.get_terrain_height(wx, wz) + 0.6, wz), warch, "Syndicate", float(diff["hp_mult"]), float(diff["dmg_mult"]))
+			_spawn_enemy(Vector3(wx, BiomeKits.get_terrain_height(wx, wz) + 0.6, wz), warch, "Syndicate", float(diff["hp_mult"]), float(diff["dmg_mult"]), true)
 		emit_noise(raid_loop.extract_pos, 150.0)
 		EventBus.notification_pushed.emit("Hunter Squad converging on Extraction Beacon!", "#fb7185")
 
@@ -317,7 +353,7 @@ func _physics_process(delta: float) -> void:
 				var dist: float = randf_range(26.0, 34.0)
 				var sx: float = clampf(player.global_position.x + cos(ang) * dist, -Registry.MAP_HALF + 8.0, Registry.MAP_HALF - 8.0)
 				var sz: float = clampf(player.global_position.z + sin(ang) * dist, -Registry.MAP_HALF + 8.0, Registry.MAP_HALF - 8.0)
-				_spawn_enemy(Vector3(sx, BiomeKits.get_terrain_height(sx, sz) + 0.6, sz), squad_archs[si], "Syndicate", float(diff2["hp_mult"]), float(diff2["dmg_mult"]))
+				_spawn_enemy(Vector3(sx, BiomeKits.get_terrain_height(sx, sz) + 0.6, sz), squad_archs[si], "Syndicate", float(diff2["hp_mult"]), float(diff2["dmg_mult"]), true)
 			EventBus.notification_pushed.emit("Infinite Swarm: Reinforcement squad inbound!", "#fb7185")
 
 	# Step Pluggable RaidDirector Dynamic Mid-Raid Events
@@ -347,6 +383,10 @@ func _physics_process(delta: float) -> void:
 		alive_enemies.append(e)
 		if e.friendly_timer > 0.0:
 			e.friendly_timer = maxf(0.0, e.friendly_timer - delta)
+			e.skipped_time = 0.0
+			if e.friendly_timer <= 0.0:
+				e.cancel_aim()
+				continue
 			var foe: CharacterBody3D = _find_nearest_enemy(e.global_position, 26.0, e)
 			if is_instance_valid(foe):
 				var fres: Dictionary = e.tick_ai(enemy_dt, foe)
@@ -361,7 +401,8 @@ func _physics_process(delta: float) -> void:
 			var ai_target: Node3D = player
 			if is_instance_valid(decoy_target) and e.global_position.distance_to(decoy_target.global_position) <= 24.0:
 				ai_target = decoy_target
-			var res: Dictionary = e.tick_ai(enemy_dt, ai_target)
+			var res: Dictionary = e.tick_ai(enemy_dt+e.skipped_time, ai_target)
+			e.skipped_time = 0.0
 			spatial_grid.insert_or_update(e.entity_id, e.global_position, "enemy")
 			if bool(res.get("fired_projectile", false)):
 				_spawn_enemy_projectile(
@@ -379,13 +420,8 @@ func _physics_process(delta: float) -> void:
 					player.mounted_contraption.call("take_damage", edmg)
 				else:
 					player.receive_impact(edmg, (e.global_position - player.global_position).normalized(),"melee")
-			# Allow nearby melee enemies to damage unmounted deployed vehicles
-			if not contraptions.is_empty() and e.alive and e.friendly_timer <= 0.0 and bool(res.get("melee_hit", false)):
-				for cv: Node3D in contraptions:
-					if is_instance_valid(cv) and cv != player.mounted_contraption and cv.has_method("take_damage"):
-						if e.global_position.distance_to(cv.global_position) <= 4.8:
-							cv.call("take_damage", float(res["dmg"]) * 0.6)
-							break
+		else:
+			e.skipped_time = minf(0.1,e.skipped_time+enemy_dt)
 	enemies = alive_enemies
 
 	# Tick Boss (also slowed by Bullet-Time)
@@ -614,6 +650,13 @@ func _spawn_meteor_ring(mpos: Vector3) -> void:
 	_active_meteors.append({"node": root, "orb": orb, "pos": mpos, "radius": rad, "timer": 1.8})
 
 
+func _can_fire_at(origin: Vector3, target: Node3D, source: Node = null) -> bool:
+	var ray := PhysicsRayQueryParameters3D.create(origin,target.global_position+Vector3.UP*1.2)
+	if source is CollisionObject3D: ray.exclude = [source.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	return hit.is_empty() or hit.collider == target
+
+
 func _tick_powered_structures(delta: float) -> void:
 	var supported := {}
 	var eng_turret_mult: float = float(GameState.compute_skill_bonuses()["turret_dmg_mult"])
@@ -634,7 +677,7 @@ func _tick_powered_structures(delta: float) -> void:
 				turret_cds[pid] = cd
 				if cd <= 0.0:
 					var tgt: Node3D = _find_nearest_hostile(ppos, 28.0)
-					if is_instance_valid(tgt):
+					if is_instance_valid(tgt) and _can_fire_at(ppos+Vector3.UP*1.5,tgt,build_nodes.get(pid)):
 						var base_cd: float = 0.85
 						turret_cds[pid] = base_cd / (Registry.OVERCLOCK_BONUS_MULT if is_pow else 1.0)
 						var elem: String = "Ice" if ptype == "cryo_turret" else "Shock"
@@ -677,7 +720,7 @@ func _tick_powered_structures(delta: float) -> void:
 				tripwire_cds[pid] = tcd
 				if tcd <= 0.0:
 					for e: CharacterBody3D in enemies:
-						if is_instance_valid(e) and e.alive and e.global_position.distance_to(ppos) <= 3.4:
+						if is_instance_valid(e) and e.alive and e.friendly_timer <= 0.0 and e.global_position.distance_to(ppos) <= 3.4:
 							tripwire_cds[pid] = 1.15
 							e.apply_hit(35.0 * (1.40 if is_pow else 1.0), "Shock", false, {})
 							vfx_pool.spawn_burst(ppos + Vector3(0, 0.5, 0), Color("#facc15"), 8, 6.0)
@@ -824,7 +867,7 @@ func _tick_world_abilities(delta: float) -> void:
 					var flat_t: Vector3 = Vector3(tpos.x, head_n.global_position.y, tpos.z)
 					if flat_t.distance_squared_to(head_n.global_position) > 0.01:
 						head_n.look_at(flat_t, Vector3.UP)
-				if float(pt["cd"]) <= 0.0:
+				if float(pt["cd"]) <= 0.0 and _can_fire_at(ptnode.global_position+Vector3.UP*1.15,tgt):
 					pt["cd"] = 0.45
 					vfx_pool.spawn_tracer(ptnode.global_position + Vector3(0, 1.15, 0), tpos, Color("#38bdf8"), 0.08)
 					vfx_pool.spawn_burst(tpos, Color("#38bdf8"), 4, 4.5)
@@ -1379,7 +1422,7 @@ func _spawn_contested_supply_drop(ev: Dictionary, drop_pos: Vector3) -> void:
 		var gdist: float = randf_range(5.5, 9.5)
 		var gx: float = clampf(drop_pos.x + cos(ang) * gdist, -Registry.MAP_HALF + 10.0, Registry.MAP_HALF - 10.0)
 		var gz: float = clampf(drop_pos.z + sin(ang) * gdist, -Registry.MAP_HALF + 10.0, Registry.MAP_HALF - 10.0)
-		_spawn_enemy(Vector3(gx, BiomeKits.get_terrain_height(gx, gz) + 0.5, gz), guard_archs[gi % guard_archs.size()], "Raiders", float(diff["hp_mult"]), float(diff["dmg_mult"]))
+		_spawn_enemy(Vector3(gx, BiomeKits.get_terrain_height(gx, gz) + 0.5, gz), guard_archs[gi % guard_archs.size()], "Raiders", float(diff["hp_mult"]), float(diff["dmg_mult"]), true)
 	vfx_pool.spawn_burst(drop_pos + Vector3(0.0, 1.5, 0.0), Color("#fbbf24"), 26, 14.0)
 	AudioManager.play_sfx_3d("barrel_explosion", drop_pos)
 
@@ -1394,17 +1437,19 @@ func _spawn_syndicate_hunter_squad(ev: Dictionary, spawn_pos: Vector3) -> void:
 		var hx: float = clampf(spawn_pos.x + cos(off_ang) * 4.5, -Registry.MAP_HALF + 10.0, Registry.MAP_HALF - 10.0)
 		var hz: float = clampf(spawn_pos.z + sin(off_ang) * 4.5, -Registry.MAP_HALF + 10.0, Registry.MAP_HALF - 10.0)
 		var hpos: Vector3 = Vector3(hx, BiomeKits.get_terrain_height(hx, hz) + 0.5, hz)
-		var e: CharacterBody3D = _spawn_enemy(hpos, hunter_archs[hi], "Syndicate", float(diff["hp_mult"]) * 1.2, float(diff["dmg_mult"]) * 1.1)
+		var e: CharacterBody3D = _spawn_enemy(hpos, hunter_archs[hi], "Syndicate", float(diff["hp_mult"]) * 1.2, float(diff["dmg_mult"]) * 1.1, true)
 		if is_instance_valid(e):
 			e.hear_noise(ppos, 320.0)
 			e.investigate_pos = ppos
 			e.investigate_timer = 22.0
 			members.append(e)
-	ev["status"] = "HUNTING (3/3)"
+	if members.is_empty(): return
+	ev["status"] = "HUNTING (%d/%d)" % [members.size(),members.size()]
 	raid_director.register_active_event(ev)
 	_director_hunter_squads.append({
 		"uid": str(ev["uid"]),
 		"members": members,
+		"initial":members.size(),
 	})
 
 
@@ -1444,11 +1489,14 @@ func _spawn_scavenger_supply_convoy(ev: Dictionary, start_pos: Vector3) -> void:
 		var ang: float = float(ci) * (TAU / 3.0)
 		var ex: float = clampf(start_pos.x + cos(ang) * 5.0, -limit, limit)
 		var ez: float = clampf(start_pos.z + sin(ang) * 5.0, -limit, limit)
-		var e: CharacterBody3D = _spawn_enemy(Vector3(ex, BiomeKits.get_terrain_height(ex, ez) + 0.5, ez), escort_archs[ci], "Raiders", float(diff["hp_mult"]) * 1.15, float(diff["dmg_mult"]))
+		var e: CharacterBody3D = _spawn_enemy(Vector3(ex, BiomeKits.get_terrain_height(ex, ez) + 0.5, ez), escort_archs[ci], "Raiders", float(diff["hp_mult"]) * 1.15, float(diff["dmg_mult"]), true)
 		if is_instance_valid(e):
 			escorts.append(e)
 
-	ev["status"] = "TRANSITING (3 ESCORTS)"
+	if escorts.is_empty():
+		rover.queue_free()
+		return
+	ev["status"] = "TRANSITING (%d ESCORTS)" % escorts.size()
 	raid_director.register_active_event(ev)
 	_director_convoys.append({
 		"uid": str(ev["uid"]),
@@ -1531,7 +1579,7 @@ func _tick_director_events(delta: float) -> void:
 			continue
 		sq["members"] = alive_m
 		avg_pos /= float(alive_m.size())
-		raid_director.update_active_event_pos(str(sq["uid"]), avg_pos, "HUNTING (%d/3)" % alive_m.size())
+		raid_director.update_active_event_pos(str(sq["uid"]), avg_pos, "HUNTING (%d/%d)" % [alive_m.size(),sq.get("initial",3)])
 		keep_squads.append(sq)
 	_director_hunter_squads = keep_squads
 
@@ -2850,12 +2898,19 @@ func _detonate_barrel(b: Dictionary) -> void:
 func _on_enemy_killed(_eid: int, _arch: String, _fac: String, world_pos: Vector3, is_boss: bool) -> void:
 	if _raid_ended or (not _is_direct_preview and not GameState.session.is_run_current(_run_id)): return
 	spatial_grid.remove(_eid)
+	_enemy_index.erase(_eid)
 	GameState.raid_kills += 1
 	raid_loop.add_heat(6.0)
 	GameState.add_xp(350 if is_boss else 35, "Combat")
 	GameState.record_contract_event("kills", 1, _run_id)
 	if not is_boss:
-		_spawn_loot_satchel(world_pos, "enemy_satchel")
+		var tier := WorldDetails.get_threat_tier(world_pos)
+		var items := LootEngine.roll_container_loot("enemy_satchel",tier,_get_player_luck_mult())
+		EncounterRules.favor_supply(items,_arch,tier)
+		var drop := _spawn_loot_satchel(world_pos,"enemy_satchel",tier,items)
+		drop.source_role = _arch
+		drop.title = "%s %s • %s" % [_fac,_arch.capitalize(),drop.title]
+		drop.label = "[E] Search "+drop.title+" ("+LootEngine.get_highest_rarity(drop.loot_items)+")"
 		vfx_pool.spawn_burst(world_pos + Vector3(0, 1.0, 0), Color("#fbbf24"), 10, 6.0)
 
 

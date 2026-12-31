@@ -28,6 +28,13 @@ var friendly_timer: float = 0.0
 
 enum AIState { PATROL, INVESTIGATE, ALERT, COMBAT, FLANK }
 
+signal contact_confirmed(source: CharacterBody3D, position_seen: Vector3)
+var senses := Vector3(0.5,0.35,1.0)
+var suppression := 0.0
+var cover_goal := Vector3.ZERO
+var has_cover := false
+var cover_cd := 0.0
+var skipped_time := 0.0
 var target_id := 0
 var search_time := 0.0
 var ai_state: int = AIState.PATROL
@@ -72,6 +79,7 @@ func setup(eid: int, arch: String, fac: String, diff_hp_mult: float, diff_dmg_mu
 	entity_id = eid
 	archetype = arch
 	faction = fac
+	senses = EncounterRules.SENSES.get(fac,EncounterRules.SENSES.Raiders)
 	var spec: Dictionary = Registry.ENEMY_ARCHETYPES.get(arch, Registry.ENEMY_ARCHETYPES["grunt"])
 	max_hp = float(spec["hp"]) * diff_hp_mult
 	hp = max_hp
@@ -387,10 +395,16 @@ func _update_alert_indicator() -> void:
 	if not is_instance_valid(_alert_label):
 		return
 	var visual_state: int = 1 if ai_state == AIState.INVESTIGATE else (2 if ai_state == AIState.ALERT or alert_timer > 0.0 else 0)
+	if ai_state == AIState.FLANK: visual_state = 3
+	if suppression > 0: visual_state = 4
 	if visual_state == _alert_visual_state:
 		return
 	_alert_visual_state = visual_state
-	if visual_state == 1:
+	if visual_state >= 3:
+		_alert_label.visible = true
+		_alert_label.text = "FLANK" if visual_state == 3 else "PINNED"
+		_alert_label.modulate = Color("#facc15")
+	elif visual_state == 1:
 		_alert_label.visible = true
 		_alert_label.text = "?"
 		_alert_label.modulate = Color("#facc15")
@@ -425,7 +439,7 @@ func _update_sniper_laser(active: bool, from_world: Vector3, to_world: Vector3) 
 func hear_noise(noise_pos: Vector3, radius: float) -> void:
 	if not alive or friendly_timer > 0.0:
 		return
-	if global_position.distance_to(noise_pos) > radius:
+	if global_position.distance_to(noise_pos) > radius*senses.z:
 		return
 	if ai_state == AIState.PATROL or ai_state == AIState.INVESTIGATE:
 		ai_state = AIState.INVESTIGATE
@@ -500,6 +514,7 @@ func apply_weapon_hit(stats: Dictionary, distance: float, is_weakpoint := false,
 
 	EventBus.damage_dealt.emit(entity_id, float(res.get("actual_damage", 0.0)), str(stats.get("element", "Kinetic")), bool(res["is_crit"]), global_position + Vector3(0, 1.6, 0), false)
 
+	if hp > 0.0 and health_loss+shield_loss > 0.0: _under_fire()
 	if hp <= 0.0 and alive:
 		alive = false
 		_dying = true
@@ -513,6 +528,30 @@ func apply_weapon_hit(stats: Dictionary, distance: float, is_weakpoint := false,
 		AudioManager.play_sfx_3d("kill_confirm", global_position)
 		EventBus.enemy_killed.emit(entity_id, archetype, faction, global_position, false)
 	return res
+
+
+func _under_fire() -> void:
+	if ai_state != AIState.COMBAT or archetype == "drone" or cover_cd > 0.0: return
+	cover_cd = 2.5
+	suppression = 0.55
+	cancel_aim()
+	has_cover = false
+	var lateral := (investigate_pos-global_position).cross(Vector3.UP).normalized()
+	var space := get_world_3d().direct_space_state
+	var chest := Vector3.UP*1.15
+	for sign_dir in [strafe_dir,-strafe_dir]:
+		var goal: Vector3 = global_position+lateral*sign_dir*2.4
+		var path := PhysicsRayQueryParameters3D.create(global_position+chest,goal+chest)
+		path.exclude = [get_rid()]
+		if not space.intersect_ray(path).is_empty(): continue
+		path.from = goal+chest
+		path.to = investigate_pos+chest
+		var obstruction := space.intersect_ray(path)
+		if obstruction.get("collider") is StaticBody3D:
+			has_cover = true
+			cover_goal = goal
+			break
+	_update_alert_indicator()
 
 
 func cancel_aim() -> void:
@@ -534,6 +573,8 @@ func tick_ai(delta: float, player: Node3D) -> Dictionary:
 	}
 	if not alive or not is_instance_valid(player):
 		return out
+	cover_cd = maxf(0.0,cover_cd-delta)
+	suppression = maxf(0.0,suppression-delta)
 	if prime_timer > 0.0:
 		prime_timer -= delta
 		if prime_timer <= 0.0:
@@ -571,7 +612,7 @@ func tick_ai(delta: float, player: Node3D) -> Dictionary:
 	var eff_detect := detect_range * (0.45 if stealth else 1.0)
 	var tracking := ai_state in [AIState.COMBAT,AIState.FLANK]
 	var facing := global_basis.z.dot(to_p_flat.normalized())
-	var aware := tracking or dist <= 3.0 or facing >= 0.5
+	var aware := tracking or dist <= 3.0 or facing >= senses.x
 	var has_los := aware and dist <= eff_detect * (1.15 if tracking else 1.0) and _has_line_of_sight(player)
 	var spd: float = move_speed * (clampf(1.0 - slow_amount, 0.25, 1.0) if slow_timer > 0.0 else 1.0)
 	var is_melee_arch: bool = archetype in ["rusher", "hound", "assassin"]
@@ -581,9 +622,10 @@ func tick_ai(delta: float, player: Node3D) -> Dictionary:
 		investigate_pos = player.global_position
 		if ai_state in [AIState.PATROL, AIState.INVESTIGATE]:
 			ai_state = AIState.ALERT
-			alert_timer = 0.55 if is_operator and player.get("is_crouching") else 0.35
+			alert_timer = senses.y + (0.2 if is_operator and player.get("is_crouching") else 0.0)
 		elif ai_state == AIState.ALERT and alert_timer <= 0.0:
 			ai_state = AIState.FLANK if is_melee_arch else AIState.COMBAT
+			if friendly_timer <= 0.0: contact_confirmed.emit(self,investigate_pos)
 	elif tracking or ai_state == AIState.ALERT:
 		ai_state = AIState.INVESTIGATE
 		investigate_timer = 6.0
@@ -685,7 +727,9 @@ func tick_ai(delta: float, player: Node3D) -> Dictionary:
 			# Combat attack resolution (strictly requires LOS!)
 			var muzzle: Vector3 = global_position + Vector3(0.0, 1.85 if archetype == "drone" else 1.42, 0.0)
 			var target_chest: Vector3 = player.global_position + Vector3(0.0, 1.15, 0.0)
-			if archetype == "sniper":
+			if suppression > 0.0:
+				cancel_aim()
+			elif archetype == "sniper":
 				if sniper_telegraph_t > 0.0:
 					if not has_los or dist > attack_range:
 						sniper_telegraph_t = 0.0
@@ -728,6 +772,10 @@ func tick_ai(delta: float, player: Node3D) -> Dictionary:
 					out["dmg"] = dmg
 					out["color"] = _archetype_color.lightened(0.25)
 
+	if suppression > 0.0 and has_cover:
+		var offset := cover_goal-global_position
+		offset.y = 0.0
+		move_vec = offset.normalized()*spd if offset.length() > 0.3 else Vector3.ZERO
 	if face_dir.length_squared() > 0.01:
 		var target_yaw: float = atan2(face_dir.x, face_dir.z)
 		rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, delta * 9.0))
