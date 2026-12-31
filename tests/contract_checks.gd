@@ -168,3 +168,37 @@ func _branches(main,gs,expect: Callable) -> void:
 	main._on_debrief_return_citadel()
 	expect.call(SaveManager.load_game() and gs.completed_contracts.has("c_vault_1") and gs.contract_progress.get("c_build_3") == 1,"world actions survive reload")
 	gs.reset_to_fresh_defaults()
+	var lookup = load("res://tests/economy_checks.gd").new()
+	main.open_modal("hub_command")
+	var hub = main.active_modal
+	hub.select_tab("Market & Contracts")
+	var pin: Button = lookup.button(hub,"Pin • Decode a Rift Lore terminal")
+	expect.call(pin != null and not pin.disabled,"accessible Chrono pin")
+	if pin: pin.pressed.emit()
+	expect.call(gs.pinned_contract == "c_lore_1","home pin targets terminal")
+	main.close_active_modal()
+	main.load_raid()
+	await main.get_tree().process_frame
+	var world = main.current_world
+	var lore: Dictionary = load("res://tests/extraction_checks.gd").new().site(world,"lore")
+	world.track_target("Powered")
+	lore.surveyed = false
+	main.open_modal("tactical_map")
+	var map = main.active_modal
+	map.refresh_ui()
+	expect.call(not map._buttons.has(lore.id),"pin cannot disclose unknown terminals")
+	lore.surveyed = true
+	map.refresh_ui()
+	expect.call(map._buttons[lore.id].text.contains("JOB") and world.waypoint_id == "Powered","mark surveyed terminal without replacing route")
+	map.select_point(lore.id)
+	map.track.pressed.emit()
+	expect.call(world.waypoint_id == lore.id,"use existing Track for contract location")
+	main.close_active_modal()
+	world.player.global_position = lore.pos
+	world._update_best_interactable()
+	world._on_player_interact()
+	expect.call(main.hud._get_pinned_contract_text().contains("Extract") and main.hud._get_pinned_contract_text().contains("1/1"),"HUD calls out required extraction")
+	world._finish_raid(true)
+	expect.call(main.post_raid_modal._summary_label.text.contains("Decode a Rift Lore terminal") and main.post_raid_modal._summary_label.text.contains("+50 rep"),"debrief names job and standing")
+	main._on_debrief_return_citadel()
+	gs.reset_to_fresh_defaults()

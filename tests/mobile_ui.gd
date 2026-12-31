@@ -135,8 +135,11 @@ func _run() -> void:
 		hub.refresh_ui()
 		await _frames(4)
 		var scroll: ScrollContainer = hub._body.get_parent()
-		for prefix in ["Titanium Bundle","Field clinic","SELL ALL","DONATE TO"]:
+		for prefix in ["Titanium Bundle","Field clinic","SELL ALL","DONATE TO","Pin • Decode a Rift Lore terminal"]:
 			var offer: Button = lookup.button(hub,prefix)
+			if not offer:
+				expect(false,"Missing button: "+prefix)
+				continue
 			scroll.ensure_control_visible(offer)
 			await _frames(2)
 			var box: Rect2 = root.get_final_transform()*offer.get_global_rect()
