@@ -23,6 +23,14 @@ Open **K → Market & Contracts**. Selling exchanges all listed contraband and i
 - Compare selling a spare weapon with dismantling it. The buyback price accounts for wear and caps the full-condition price of craftable models at 80% of the fabrication fee. Make room for returned rounds and fittings. Insurance refunds the premium paid when you cancel before departure.
 - Each cast pays once. After a successful catch, allow two seconds for the next cast. If storage is full, free space and retry in the same world to collect the held catch.
 
+## Sector events
+
+Choose **Intel** or **All** on the tactical map and track a signal to see its countdown on the HUD. Clear a convoy’s escorts before departure to reveal its lockbox. When a signal expires, any landed loot stays in the world. The debrief lists event outcomes separately from extracted cargo.
+
+Gunfire adds heat once per second: one point for ordinary firearms and two for shotguns, launchers and sniper rifles. Bows and melee stay quiet enough to avoid adding heat. Acid Rain shortens the distance enemies hear shots by 10%; Sandstorm and Blizzard shorten it by 20%. Hunters become eligible at 55 heat in Tactical Extraction and 35 in High-Value Blitz.
+
+[Event timing and rewards](docs/releases/sprint-13.5.plan.md) · [Verification and limits](docs/releases/sprint-13.5.tdd.md)
+
 ## Exploring a sector
 
 Check **Deploy** for the selected sector’s landmark, local guards, cache type and weather. Each of the 12 sectors has a supply crate about 19 metres from arrival in the green zone. Open the tactical map and use **Track** on the named landmark to approach a guarded cache. Survey nearby crates to reveal their type and threat tier. Search them to see the contents.
