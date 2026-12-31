@@ -1405,7 +1405,6 @@ func _spawn_syndicate_hunter_squad(ev: Dictionary, spawn_pos: Vector3) -> void:
 	_director_hunter_squads.append({
 		"uid": str(ev["uid"]),
 		"members": members,
-		"retarget_cd": 6.0,
 	})
 
 
@@ -1518,7 +1517,6 @@ func _tick_director_events(delta: float) -> void:
 
 	# 2. Track Syndicate Hunter Squads
 	var keep_squads: Array[Dictionary] = []
-	var ppos: Vector3 = player.global_position if is_instance_valid(player) else Vector3.ZERO
 	for sq: Dictionary in _director_hunter_squads:
 		var alive_m: Array[CharacterBody3D] = []
 		var avg_pos: Vector3 = Vector3.ZERO
@@ -1533,12 +1531,6 @@ func _tick_director_events(delta: float) -> void:
 			continue
 		sq["members"] = alive_m
 		avg_pos /= float(alive_m.size())
-		var rcd: float = float(sq.get("retarget_cd", 6.0)) - delta
-		if rcd <= 0.0:
-			rcd = 7.0
-			for me: CharacterBody3D in alive_m:
-				me.hear_noise(ppos, 320.0)
-		sq["retarget_cd"] = rcd
 		raid_director.update_active_event_pos(str(sq["uid"]), avg_pos, "HUNTING (%d/3)" % alive_m.size())
 		keep_squads.append(sq)
 	_director_hunter_squads = keep_squads
@@ -2857,6 +2849,7 @@ func _detonate_barrel(b: Dictionary) -> void:
 
 func _on_enemy_killed(_eid: int, _arch: String, _fac: String, world_pos: Vector3, is_boss: bool) -> void:
 	if _raid_ended or (not _is_direct_preview and not GameState.session.is_run_current(_run_id)): return
+	spatial_grid.remove(_eid)
 	GameState.raid_kills += 1
 	raid_loop.add_heat(6.0)
 	GameState.add_xp(350 if is_boss else 35, "Combat")

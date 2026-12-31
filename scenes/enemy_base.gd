@@ -28,6 +28,8 @@ var friendly_timer: float = 0.0
 
 enum AIState { PATROL, INVESTIGATE, ALERT, COMBAT, FLANK }
 
+var target_id := 0
+var search_time := 0.0
 var ai_state: int = AIState.PATROL
 var spawn_anchor: Vector3 = Vector3.ZERO
 var patrol_target: Vector3 = Vector3.ZERO
@@ -429,6 +431,7 @@ func hear_noise(noise_pos: Vector3, radius: float) -> void:
 		ai_state = AIState.INVESTIGATE
 		investigate_pos = noise_pos
 		investigate_timer = 7.5
+		search_time = 0.0
 		_update_alert_indicator()
 
 
@@ -468,6 +471,7 @@ func apply_weapon_hit(stats: Dictionary, distance: float, is_weakpoint := false,
 	if ai_state == AIState.PATROL or ai_state == AIState.INVESTIGATE:
 		ai_state = AIState.ALERT
 		alert_timer = 0.9
+		investigate_pos = global_position
 		_update_alert_indicator()
 	var trophy_perks: Dictionary = GameState.compute_trophy_perks()
 	var res: Dictionary = WeaponImpactResolver.resolve(stats, distance, armor, shield, hp, is_weakpoint, str(stats.get("element", "Kinetic")), primed_element, infusion, float(trophy_perks["crit_bonus"]))
@@ -511,6 +515,11 @@ func apply_weapon_hit(stats: Dictionary, distance: float, is_weakpoint := false,
 	return res
 
 
+func cancel_aim() -> void:
+	sniper_telegraph_t = 0.0
+	_update_sniper_laser(false, Vector3.ZERO, Vector3.ZERO)
+
+
 func tick_ai(delta: float, player: Node3D) -> Dictionary:
 	var out: Dictionary = {
 		"attacked_player": false,
@@ -537,7 +546,7 @@ func tick_ai(delta: float, player: Node3D) -> Dictionary:
 		alert_timer = maxf(0.0, alert_timer - delta)
 	if stun_timer > 0.0:
 		stun_timer -= delta
-		_update_sniper_laser(false, Vector3.ZERO, Vector3.ZERO)
+		cancel_aim()
 		velocity.x = 0.0
 		velocity.z = 0.0
 		return out
@@ -550,31 +559,37 @@ func tick_ai(delta: float, player: Node3D) -> Dictionary:
 
 	var to_p: Vector3 = player.global_position - global_position
 	var to_p_flat: Vector3 = Vector3(to_p.x, 0.0, to_p.z)
-	var dist: float = to_p_flat.length()
-	var eff_detect: float = detect_range * (0.45 if GameState.active_buffs.has("stealth") else 1.0)
-	var has_los: bool = dist <= eff_detect * 1.15 and _has_line_of_sight(player)
+	if target_id != player.get_instance_id():
+		if target_id != 0:
+			cancel_aim()
+			ai_state = AIState.PATROL
+			alert_timer = 0.0
+		target_id = player.get_instance_id()
+	var dist := to_p.length()
+	var is_operator := player.has_method("receive_impact")
+	var stealth: bool = is_operator and GameState.active_buffs.has("stealth")
+	var eff_detect := detect_range * (0.45 if stealth else 1.0)
+	var tracking := ai_state in [AIState.COMBAT,AIState.FLANK]
+	var facing := global_basis.z.dot(to_p_flat.normalized())
+	var aware := tracking or dist <= 3.0 or facing >= 0.5
+	var has_los := aware and dist <= eff_detect * (1.15 if tracking else 1.0) and _has_line_of_sight(player)
 	var spd: float = move_speed * (clampf(1.0 - slow_amount, 0.25, 1.0) if slow_timer > 0.0 else 1.0)
 	var is_melee_arch: bool = archetype in ["rusher", "hound", "assassin"]
 
 	# State transitions
-	if dist <= eff_detect and has_los:
-		if ai_state == AIState.PATROL or ai_state == AIState.INVESTIGATE:
+	if has_los:
+		investigate_pos = player.global_position
+		if ai_state in [AIState.PATROL, AIState.INVESTIGATE]:
 			ai_state = AIState.ALERT
-			alert_timer = 0.35
-			investigate_pos = player.global_position
+			alert_timer = 0.55 if is_operator and player.get("is_crouching") else 0.35
 		elif ai_state == AIState.ALERT and alert_timer <= 0.0:
 			ai_state = AIState.FLANK if is_melee_arch else AIState.COMBAT
-		elif ai_state == AIState.COMBAT or ai_state == AIState.FLANK:
-			investigate_pos = player.global_position
-	elif ai_state == AIState.COMBAT or ai_state == AIState.FLANK or ai_state == AIState.ALERT:
-		if dist > eff_detect * 1.65:
-			ai_state = AIState.PATROL
-			sniper_telegraph_t = 0.0
-		elif not has_los:
-			# Lost LOS -> investigate last known position
-			ai_state = AIState.INVESTIGATE
-			investigate_timer = 6.0
-			sniper_telegraph_t = 0.0
+	elif tracking or ai_state == AIState.ALERT:
+		ai_state = AIState.INVESTIGATE
+		investigate_timer = 6.0
+		search_time = 0.0
+		alert_timer = 0.0
+		cancel_aim()
 
 	_update_alert_indicator()
 
@@ -606,10 +621,14 @@ func tick_ai(delta: float, player: Node3D) -> Dictionary:
 			investigate_timer -= delta
 			var to_inv: Vector3 = investigate_pos - global_position
 			to_inv.y = 0.0
-			if to_inv.length() <= 2.2 or investigate_timer <= 0.0:
+			if to_inv.length() <= 2.2:
+				search_time += delta
+				face_dir = global_basis.z.rotated(Vector3.UP,0.26 if search_time < 0.55 else -0.26)
+			if search_time >= 1.65 or investigate_timer <= 0.0:
 				ai_state = AIState.PATROL
 				patrol_wait = 1.5
-			else:
+				_update_alert_indicator()
+			elif search_time == 0.0:
 				var idir: Vector3 = to_inv.normalized()
 				move_vec = idir * (spd * 0.72)
 				face_dir = idir
@@ -622,7 +641,7 @@ func tick_ai(delta: float, player: Node3D) -> Dictionary:
 				ai_state = AIState.FLANK if is_melee_arch else AIState.COMBAT
 
 		AIState.FLANK, AIState.COMBAT:
-			var dir_to_p: Vector3 = to_p_flat / maxf(0.01, dist)
+			var dir_to_p := to_p_flat.normalized()
 			var side_v: Vector3 = Vector3(-dir_to_p.z, 0.0, dir_to_p.x) * strafe_dir
 			face_dir = dir_to_p
 
@@ -668,12 +687,12 @@ func tick_ai(delta: float, player: Node3D) -> Dictionary:
 			var target_chest: Vector3 = player.global_position + Vector3(0.0, 1.15, 0.0)
 			if archetype == "sniper":
 				if sniper_telegraph_t > 0.0:
-					if not has_los:
+					if not has_los or dist > attack_range:
 						sniper_telegraph_t = 0.0
 						_update_sniper_laser(false, Vector3.ZERO, Vector3.ZERO)
 					else:
+						if sniper_telegraph_t > 0.15: sniper_aim_pos = target_chest
 						sniper_telegraph_t -= delta
-						sniper_aim_pos = target_chest
 						_update_sniper_laser(true, muzzle, sniper_aim_pos)
 						if sniper_telegraph_t <= 0.0:
 							_update_sniper_laser(false, Vector3.ZERO, Vector3.ZERO)
