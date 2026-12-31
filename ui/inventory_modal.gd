@@ -366,6 +366,7 @@ func _detail(key: String) -> String:
 			return info.get("summary","Unknown armor")
 		return "Recovered at 72%% • %s" % Registry.armor_catalog.families[meta.armor_set].set_desc
 	if key.ends_with(" rounds"): return "Compatible with %s weapons. Pack in your rig or backpack to reload." % key.trim_suffix(" rounds")
+	if key == "Field Splint": return "Field treatment • 1.8s application • clears Fracture • no health restoration"
 	if RaidSession.AMMO_CRATE_GRANTS.has(key): return "Sealed ammunition. Open in a raid to replenish all four reserves."
 	if GameState.is_potion_item(key): return GameState.workshop.recipes[GameState.workshop.producer(key)].desc
 	if Registry.MATERIALS.has(key): return "Tier %d   ·   Raw material   ·   %d per stack" % [Registry.MATERIALS[key].tier,PackGrid.limit(key)]

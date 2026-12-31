@@ -153,6 +153,8 @@ var settings: Dictionary = {
 	"music_vol": 0.55,
 	"muted": false,
 	"show_touch_controls": false,
+	"touch_auto_sprint": true,
+	"toggle_sprint": false,
 }
 
 
@@ -2308,6 +2310,8 @@ func reset_to_fresh_defaults() -> void:
 		"music_vol": 0.55,
 		"muted": false,
 		"show_touch_controls": false,
+		"touch_auto_sprint": true,
+		"toggle_sprint": false,
 	}
 	reset_raid_transient_state()
 	session.reset_to_home(1)

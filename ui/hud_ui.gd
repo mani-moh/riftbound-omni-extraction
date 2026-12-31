@@ -718,11 +718,11 @@ func _build_hud() -> void:
 	_trauma_flow.add_theme_constant_override("v_separation", 4)
 	left_bot.add_child(_trauma_flow)
 
-	_bleed_pill = UiTheme.make_badge("🩸 BLEEDING (-2.5/s) [H]", UiTheme.ACCENT_RED, 10)
+	_bleed_pill = UiTheme.make_badge("BLEEDING -2.5 HP/s", UiTheme.ACCENT_RED, 10)
 	_bleed_pill.visible = false
 	_trauma_flow.add_child(_bleed_pill)
 
-	_fracture_pill = UiTheme.make_badge("🦴 FRACTURE (-22% SPD) [H]", UiTheme.ACCENT_AMBER, 10)
+	_fracture_pill = UiTheme.make_badge("FRACTURE -22% MOVE", UiTheme.ACCENT_AMBER, 10)
 	_fracture_pill.visible = false
 	_trauma_flow.add_child(_fracture_pill)
 
@@ -1636,7 +1636,8 @@ func _process(delta: float) -> void:
 	_st_bar.value = p.stamina
 	_sh_val_lbl.text = "%.0f / %.0f" % [p.shield, p.max_shield]
 	_hp_val_lbl.text = "%.0f / %.0f" % [p.health, p.max_health]
-	_st_val_lbl.text = "%.0f%%" % (100.0 * p.stamina / maxf(1.0, p.max_stamina))
+	_st_val_lbl.text = "EXHAUSTED" if bool(p.get("exhausted")) else "%.0f%%" % (100.0 * p.stamina / maxf(1.0, p.max_stamina))
+	_st_val_lbl.add_theme_color_override("font_color", UiTheme.ACCENT_RED if bool(p.get("exhausted")) else UiTheme.TEXT_PRIMARY)
 	if is_instance_valid(_hp_fill_sb):
 		_hp_fill_sb.bg_color = UiTheme.ACCENT_RED if hp_ratio < 0.28 else (UiTheme.ACCENT_AMBER if hp_ratio < 0.55 else UiTheme.ACCENT_GREEN)
 
@@ -1770,8 +1771,10 @@ func _process(delta: float) -> void:
 	var p_frac: bool = bool(p.get("is_fractured"))
 	if is_instance_valid(_bleed_pill):
 		_bleed_pill.visible = p_bleed
+		_bleed_pill.get_child(0).text = "BLEEDING -%.1f HP/s" % Survival.BLEED_RATE
 	if is_instance_valid(_fracture_pill):
 		_fracture_pill.visible = p_frac
+		_fracture_pill.get_child(0).text = "FRACTURE -22% MOVE"
 	if is_instance_valid(_bleed_vignette):
 		_bleed_vignette.visible = p_bleed
 		if p_bleed:

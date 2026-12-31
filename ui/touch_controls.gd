@@ -10,6 +10,7 @@ const PRIMARY_ACTIONS: Array[Array] = [
 	["ADS", "ads", UiTheme.BORDER_CYAN, 1.0],
 ]
 const SECONDARY_ACTIONS: Array[Array] = [
+	["SPRINT", "sprint", UiTheme.ACCENT_AMBER],
 	["SLIDE", "crouch", UiTheme.TEXT_SECONDARY],
 	["HEAL", "quick_heal", UiTheme.ACCENT_GREEN],
 	["BUILD", "build_mode", UiTheme.ACCENT_TEAL],

@@ -284,8 +284,12 @@ func _build_deploy_tab() -> void:
 	var has_meds: bool = (
 		int(GameState.tactical_rig.get("Field Medkit", 0)) > 0
 		or int(GameState.tactical_rig.get("Bandage Roll", 0)) > 0
+		or int(GameState.tactical_rig.get("Field Splint", 0)) > 0
+		or int(GameState.tactical_rig.get("Nano-Shield Cell", 0)) > 0
 		or int(GameState.raid_bag.get("Field Medkit", 0)) > 0
 		or int(GameState.raid_bag.get("Bandage Roll", 0)) > 0
+		or int(GameState.raid_bag.get("Field Splint", 0)) > 0
+		or int(GameState.raid_bag.get("Nano-Shield Cell", 0)) > 0
 	)
 
 	# Primary Expedition Decision Card (visible first — not buried under shop cards!)
@@ -333,9 +337,11 @@ func _build_deploy_tab() -> void:
 	det_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	det_lbl.add_theme_font_size_override("font_size", 11)
 	det_lbl.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-	det_lbl.text = "Mutators: %s  |  Weight: %.1f/%.1f kg (%s)\nPacked Supplies: %s\nGear At Risk: Weapons [%s] · Armor [%s]\nInsurance: %s\nProtected Always: %s & Safe Pocket (%d slots)\nExtraction Payout: Success fee = round((80 + 15×min(kills,10) + 100 boss) × route × mode); extracted goods keep reference value until sold." % [
+	var readiness := "READY" if has_meds else "NO MEDICAL CARE PACKED"
+	det_lbl.text = "Mutators: %s  |  Weight: %.1f/%.1f kg (%s)\nPacked Supplies: %s\nSurvival Care: %s\nGear At Risk: Weapons [%s] · Armor [%s]\nInsurance: %s\nProtected Always: %s & Safe Pocket (%d slots)\nExtraction Payout: Success fee = round((80 + 15×min(kills,10) + 100 boss) × route × mode); extracted goods keep reference value until sold." % [
 		mut_s, float(cw["weight_kg"]), float(cw["max_kg"]), str(cw["state"]),
 		packed_summary,
+		readiness,
 		", ".join(rw_names) if not rw_names.is_empty() else "None",
 		", ".join(ra_names) if not ra_names.is_empty() else "None",
 		ins_status_s,
@@ -1141,6 +1147,34 @@ func _build_settings_tab() -> void:
 		SaveManager.save_game()
 	)
 	toggles.add_child(dj)
+
+	var touch_sprint: CheckButton = CheckButton.new()
+	touch_sprint.text = "Touch Auto Sprint"
+	touch_sprint.tooltip_text = "A full movement stick automatically sprints. Hold the touch Sprint action for manual control."
+	touch_sprint.focus_mode = Control.FOCUS_NONE
+	touch_sprint.button_pressed = bool(GameState.settings.get("touch_auto_sprint", true))
+	touch_sprint.disabled = not GameState.session.can_edit_home()
+	touch_sprint.toggled.connect(func(v: bool) -> void:
+		if not GameState.session.can_edit_home(): return
+		GameState.settings["touch_auto_sprint"] = v
+		EventBus.settings_changed.emit()
+		SaveManager.save_game()
+	)
+	toggles.add_child(touch_sprint)
+
+	var toggle_sprint: CheckButton = CheckButton.new()
+	toggle_sprint.text = "Toggle Sprint"
+	toggle_sprint.tooltip_text = "Press Sprint once to start and once to stop. Hold mode remains the default."
+	toggle_sprint.focus_mode = Control.FOCUS_NONE
+	toggle_sprint.button_pressed = bool(GameState.settings.get("toggle_sprint", false))
+	toggle_sprint.disabled = not GameState.session.can_edit_home()
+	toggle_sprint.toggled.connect(func(v: bool) -> void:
+		if not GameState.session.can_edit_home(): return
+		GameState.settings["toggle_sprint"] = v
+		EventBus.settings_changed.emit()
+		SaveManager.save_game()
+	)
+	toggles.add_child(toggle_sprint)
 
 	var storm_damage_toggle: CheckButton = CheckButton.new()
 	storm_damage_toggle.name = "DisableStormDamage"

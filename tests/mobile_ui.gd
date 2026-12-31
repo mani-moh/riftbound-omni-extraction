@@ -42,7 +42,7 @@ func _run() -> void:
 	var secondary_panel: Control = touch.get_node("MoreActionsPanel")
 	expect(touch.visible, "touch controls can be previewed without a touch device")
 	expect(primary.get_child_count() == 6, "five primary actions and one More control")
-	expect(secondary.get_child_count() == 13 and not secondary_panel.visible, "combat and menu actions start grouped and closed")
+	expect(secondary.get_child_count() == 14 and not secondary_panel.visible, "combat and menu actions start grouped and closed")
 	var bounds: Rect2 = primary.get_global_rect()
 	expect(bounds.position.x >= 0.0 and bounds.end.x <= 390.0 and bounds.end.y <= 844.0, "primary controls remain in portrait viewport")
 	for child: Node in primary.get_children():
@@ -51,12 +51,17 @@ func _run() -> void:
 	var more: Button = touch.get_node("PrimaryActions/MoreActions")
 	more.pressed.emit()
 	expect(secondary_panel.visible and more.text.begins_with("CLOSE"), "secondary actions open from More")
+	var sprint_button: Button = touch.get_node("MoreActionsPanel/Content/SecondaryActions/Action_sprint")
+	sprint_button.button_down.emit()
+	expect(Input.is_action_pressed("sprint"), "touch Sprint presses the existing sprint action")
+	sprint_button.button_up.emit()
+	expect(not Input.is_action_pressed("sprint"), "touch Sprint releases without sticking")
 	more.pressed.emit()
 	expect(not secondary_panel.visible, "secondary actions close again")
 	var menu_tab: Button = touch.get_node("MoreActionsPanel/Content/Tabs/MenuTab")
 	menu_tab.pressed.emit()
-	expect(secondary.get_child(7).visible and not secondary.get_child(0).visible, "menu tab exposes bag, map and hub shortcuts")
-	(secondary.get_child(7) as Button).pressed.emit()
+	expect(secondary.get_child(8).visible and not secondary.get_child(0).visible, "menu tab exposes bag, map and hub shortcuts")
+	(secondary.get_child(8) as Button).pressed.emit()
 	expect(_main.active_modal == _main.modals["InventoryModal"], "Bag shortcut opens inventory from the touch menu")
 	_main.close_active_modal()
 
@@ -121,6 +126,13 @@ func _run() -> void:
 	touch.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_main.load_raid()
 	await _frames(3)
+	_main.current_world.player.is_bleeding = true
+	_main.current_world.player.is_fractured = true
+	await _frames(3)
+	expect(_main.hud._bleed_pill.visible and _main.hud._fracture_pill.visible, "injury status appears in the HUD")
+	expect(_main.hud._bleed_pill.get_child(0).text.contains("2.5"), "bleeding rate is visible")
+	_main.current_world.player.is_bleeding = false
+	_main.current_world.player.is_fractured = false
 	_main.open_modal("tactical_map@Powered")
 	var map = _main.active_modal
 	for dims in [Vector2i(1920,1080),Vector2i(1280,720),Vector2i(1024,768),Vector2i(844,390),Vector2i(390,844),Vector2i(360,800)]:
