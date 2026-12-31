@@ -239,7 +239,10 @@ func _layout_controls() -> void:
 	var viewport_size: Vector2 = size
 	if viewport_size.x <= 1.0 or viewport_size.y <= 1.0:
 		viewport_size = get_viewport_rect().size
-	var short_side: float = minf(viewport_size.x, viewport_size.y)
+	var safe_rect: Rect2 = UiTheme.get_display_safe_rect(self, viewport_size)
+	if safe_rect.size.x < 1.0 or safe_rect.size.y < 1.0:
+		safe_rect = Rect2(Vector2.ZERO, viewport_size)
+	var short_side: float = minf(safe_rect.size.x, safe_rect.size.y)
 	_button_size = clampf(short_side * 0.16, 54.0, 78.0)
 	_move_radius = clampf(short_side * 0.145, 48.0, 70.0)
 	var gap: float = 7.0
@@ -249,9 +252,9 @@ func _layout_controls() -> void:
 			(button as Control).custom_minimum_size = Vector2(cell, cell)
 	var cluster_width: float = cell * 2.0 + gap
 	var cluster_height: float = cell * 3.0 + gap * 2.0
-	var right_pad: float = maxf(12.0, viewport_size.x * 0.025)
-	var bottom_pad: float = maxf(128.0, minf(viewport_size.y * 0.16, viewport_size.x * 0.18))
-	_primary_grid.position = Vector2(viewport_size.x - cluster_width - right_pad, viewport_size.y - cluster_height - bottom_pad)
+	var right_pad: float = maxf(12.0, safe_rect.size.x * 0.025)
+	var bottom_pad: float = maxf(128.0, minf(safe_rect.size.y * 0.16, safe_rect.size.x * 0.18))
+	_primary_grid.position = Vector2(safe_rect.end.x - cluster_width - right_pad, safe_rect.end.y - cluster_height - bottom_pad)
 	_primary_grid.size = Vector2(cluster_width, cluster_height)
 	var secondary_cell: float = maxf(50.0, cell * 0.88)
 	for button: Node in _secondary_grid.get_children():
@@ -259,7 +262,7 @@ func _layout_controls() -> void:
 			(button as Control).custom_minimum_size = Vector2(secondary_cell * 1.38, secondary_cell)
 	var secondary_width: float = secondary_cell * 2.76 + 6.0
 	var secondary_height: float = secondary_cell * 4.0 + 66.0
-	_secondary_panel.position = Vector2(viewport_size.x - secondary_width - 18.0 - right_pad, maxf(12.0, _primary_grid.position.y - secondary_height - 8.0))
+	_secondary_panel.position = Vector2(safe_rect.end.x - secondary_width - 18.0 - right_pad, maxf(safe_rect.position.y + 12.0, _primary_grid.position.y - secondary_height - 8.0))
 	_secondary_panel.size = Vector2(secondary_width + 18.0, secondary_height)
 	queue_redraw()
 
@@ -324,7 +327,10 @@ func _input(event: InputEvent) -> void:
 func _draw() -> void:
 	var base_color: Color = Color(0.03, 0.08, 0.14, 0.34)
 	var edge_color: Color = Color(UiTheme.BORDER_CYAN.r, UiTheme.BORDER_CYAN.g, UiTheme.BORDER_CYAN.b, 0.56)
-	var base: Vector2 = _stick_base if _stick_visible else Vector2(maxf(_move_radius + 16.0, size.x * 0.14), size.y - _move_radius - 170.0)
+	var safe_rect: Rect2 = UiTheme.get_display_safe_rect(self, size)
+	if safe_rect.size.x < 1.0 or safe_rect.size.y < 1.0:
+		safe_rect = Rect2(Vector2.ZERO, size)
+	var base: Vector2 = _stick_base if _stick_visible else Vector2(safe_rect.position.x + maxf(_move_radius + 16.0, safe_rect.size.x * 0.14), safe_rect.end.y - _move_radius - 170.0)
 	var alpha: float = 1.0 if _stick_visible else 0.42
 	base_color.a *= alpha
 	edge_color.a *= alpha

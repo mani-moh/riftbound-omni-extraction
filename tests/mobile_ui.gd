@@ -20,6 +20,7 @@ func _run() -> void:
 	DisplayServer.window_set_size(Vector2i(390, 844))
 	root.size = Vector2i(390, 844)
 	var game_state: Node = root.get_node("GameState")
+	expect(not Input.is_emulating_mouse_from_touch(), "screen touches do not synthesize mouse fire events")
 	game_state.settings["show_touch_controls"] = true
 	var packed: PackedScene = load("res://scenes/Main.tscn")
 	_main = packed.instantiate()

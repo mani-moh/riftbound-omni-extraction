@@ -21,6 +21,10 @@ func _reference(player_pos: Vector3, candidates: Array, max_range: float = 4.8) 
 
 
 func run(expect: Callable) -> void:
+	var cutout_safe: Rect2 = UiTheme.safe_rect_to_local(Vector2(400.0, 900.0), Rect2(20.0, 36.0, 360.0, 828.0), Transform2D.IDENTITY)
+	expect.call(cutout_safe == Rect2(20.0, 36.0, 360.0, 828.0), "display cutout safe-area mapping respects viewport insets")
+	var scaled_safe: Rect2 = UiTheme.safe_rect_to_local(Vector2(400.0, 900.0), Rect2(20.0, 36.0, 360.0, 828.0), Transform2D(0.0, Vector2(2.0, 2.0), 0.0, Vector2.ZERO))
+	expect.call(scaled_safe == Rect2(10.0, 18.0, 180.0, 414.0), "safe area maps through viewport scaling")
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = 75031
 	var kinds: Array[String] = ["extract", "vault", "vehicle", "station", "crate", "unknown"]

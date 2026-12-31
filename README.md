@@ -47,7 +47,7 @@ Press **B** or choose **Build [B]** to enter construction. Press **G** for the s
 
 ## Touch controls
 
-Drag with your left thumb to move; drag on the right half of the screen to look. The translucent **MOVE** pad shows the movement touch area. **FIRE**, **JUMP**, **USE**, **RELOAD** and **ADS** remain visible; tap **MORE** for combat abilities or switch to **MENU** for Bag, Map, Craft, Hub, Exfils and diagnostics. The portrait HUD keeps the next objective visible. Desktop keyboard/mouse shortcuts remain available on desktop.
+Drag with your left thumb to move; drag on the right half of the screen to look. The translucent **MOVE** pad shows the movement touch area. **FIRE**, **JUMP**, **USE**, **RELOAD** and **ADS** remain visible; tap **MORE** for combat abilities or switch to **MENU** for Bag, Map, Craft, Hub, Exfils and diagnostics. Movement and look gestures do not fire the weapon; firing is assigned to the **FIRE** button. The portrait HUD keeps the next objective visible. Desktop keyboard/mouse shortcuts remain available on desktop.
 
 The estate starts as the Sanctuary core. Successful raids and the required materials unlock four outer wings: Foundry, Engineering, Habitat and Observatory. Place foundations and floors before upper walls, roofs, doors or machinery. A doorway needs a clear approach. A roof needs structural support. Workstations, defenses, storage, displays and power equipment cannot act as load-bearing supports. Invalid placement never charges materials.
 

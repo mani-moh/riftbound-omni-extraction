@@ -1519,9 +1519,13 @@ func _push_feed(text: String, color_hex: String) -> void:
 func _apply_responsive_layout() -> void:
 	if not is_inside_tree() or not is_instance_valid(_margin):
 		return
-	var sz: Vector2 = size
-	if sz.x <= 1.0 or sz.y <= 1.0:
-		sz = get_viewport_rect().size
+	var viewport_size: Vector2 = size
+	if viewport_size.x <= 1.0 or viewport_size.y <= 1.0:
+		viewport_size = get_viewport_rect().size
+	var safe_rect: Rect2 = UiTheme.get_display_safe_rect(self, viewport_size)
+	if safe_rect.size.x < 1.0 or safe_rect.size.y < 1.0:
+		safe_rect = Rect2(Vector2.ZERO, viewport_size)
+	var sz: Vector2 = safe_rect.size
 	var is_phone_portrait: bool = sz.x < 560.0 or sz.y > sz.x * 1.2
 	var is_compact: bool = sz.x < 960.0 or is_phone_portrait
 	_build_slots.columns = 3 if is_compact else 6
@@ -1532,6 +1536,10 @@ func _apply_responsive_layout() -> void:
 	_margin.add_theme_constant_override("margin_right", mx)
 	_margin.add_theme_constant_override("margin_top", my)
 	_margin.add_theme_constant_override("margin_bottom", my)
+	_margin.offset_left = safe_rect.position.x
+	_margin.offset_top = safe_rect.position.y
+	_margin.offset_right = safe_rect.end.x - viewport_size.x
+	_margin.offset_bottom = safe_rect.end.y - viewport_size.y
 
 	if is_instance_valid(_compass_panel):
 		_compass_panel.visible = not is_phone_portrait

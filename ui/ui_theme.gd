@@ -52,6 +52,26 @@ static func is_touch() -> bool:
 	return DisplayServer.is_touchscreen_available()
 
 
+static func safe_rect_to_local(full_size: Vector2, safe_screen_rect: Rect2, local_to_screen: Transform2D) -> Rect2:
+	var full_rect: Rect2 = Rect2(Vector2.ZERO, full_size)
+	if full_size.x <= 0.0 or full_size.y <= 0.0 or safe_screen_rect.size.x <= 0.0 or safe_screen_rect.size.y <= 0.0:
+		return full_rect
+	var screen_to_local: Transform2D = local_to_screen.affine_inverse()
+	var corner_a: Vector2 = screen_to_local * safe_screen_rect.position
+	var corner_b: Vector2 = screen_to_local * safe_screen_rect.end
+	var mapped: Rect2 = Rect2(corner_a, corner_b - corner_a).abs()
+	return full_rect.intersection(mapped)
+
+
+static func get_display_safe_rect(item: CanvasItem, full_size: Vector2) -> Rect2:
+	var full_rect: Rect2 = Rect2(Vector2.ZERO, full_size)
+	if not DisplayServer.is_touchscreen_available() or not is_instance_valid(item) or item.get_viewport() == null:
+		return full_rect
+	var screen_safe: Rect2 = DisplayServer.get_display_safe_area()
+	var local_to_screen: Transform2D = item.get_viewport().get_screen_transform() * item.get_global_transform_with_canvas()
+	return safe_rect_to_local(full_size, screen_safe, local_to_screen)
+
+
 static func get_theme() -> Theme:
 	if _cached_theme != null:
 		return _cached_theme
