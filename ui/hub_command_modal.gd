@@ -329,7 +329,7 @@ func _build_deploy_tab() -> void:
 		var paid_p: int = int(GameState.insurance_record.get("premium_paid", 0))
 		ins_status_s = "PAID (%d cr) — Covered: %s" % [paid_p, ", ".join(rw_names + ra_names) if not (rw_names.is_empty() and ra_names.is_empty()) else "Policy Active"]
 	elif bool(risk["has_eligible_gear"]):
-		ins_status_s = "UNINSURED (Premium: %d cr; Rig supplies uninsured)" % int(risk["insurance_cost"])
+		ins_status_s = "%d cr replacement • %d cr premium (%d%% off) • rig uninsured" % [risk.eligible_value,risk.insurance_cost,risk.insurance_discount_pct]
 	else:
 		ins_status_s = "NO ELIGIBLE GEAR AT RISK (Starters / Soulbound protected)"
 
@@ -415,11 +415,12 @@ func _build_deploy_tab() -> void:
 
 	var ins_btn: Button = Button.new()
 	if is_ins:
+		var policy := GameState.insurance_record.duplicate(true)
 		var paid_amt: int = int(GameState.insurance_record.get("premium_paid", 0))
 		ins_btn.text = "CANCEL INSURANCE (REFUND %d cr)" % paid_amt
 		UiTheme.style_button_accent(ins_btn, UiTheme.ACCENT_AMBER, true)
 		ins_btn.pressed.connect(func() -> void:
-			var cres: Dictionary = GameState.cancel_insurance()
+			var cres: Dictionary = GameState.cancel_insurance(policy)
 			if bool(cres.get("ok", false)):
 				EventBus.notification_pushed.emit("Insurance cancelled (+%d cr refunded)." % int(cres["refund"]), "#4ade80")
 			else:
@@ -433,7 +434,7 @@ func _build_deploy_tab() -> void:
 		ins_btn.disabled = (not has_elig) or GameState.credits < ins_cost
 		UiTheme.style_button_accent(ins_btn, UiTheme.ACCENT_AMBER, false)
 		ins_btn.pressed.connect(func() -> void:
-			var pres: Dictionary = GameState.purchase_insurance()
+			var pres: Dictionary = GameState.purchase_insurance(risk)
 			if bool(pres.get("ok", false)):
 				EventBus.notification_pushed.emit("Loadout insured (-%d cr). Policy covers eligible weapons & armor." % int(pres["premium_paid"]), "#4ade80")
 			else:
@@ -630,24 +631,11 @@ func _build_armory_tab() -> void:
 	var supplies := HFlowContainer.new()
 	_tab_content.add_child(supplies)
 	for family: String in PackGrid.ROUNDS:
-		var price := int({"Kinetic":45,"Energy":60,"Shells":50,"Heavy":70}[family])
-		var rounds := int(PackGrid.ROUNDS[family])
-		var key := family + " rounds"
+		var q := CitadelMarket.quote(family)
 		var buy := Button.new()
-		buy.text = "%s ×%d · %d cr" % [family,rounds,price]
-		buy.disabled = GameState.credits < price
-		buy.pressed.connect(func() -> void:
-			if not GameState.session.can_edit_home() or GameState.credits < price: return
-			var stock := GameState.kit.stock("stash")
-			stock[key] = int(stock.get(key,0)) + rounds
-			if not GameState.kit.can_fit("stash",stock):
-				EventBus.notification_pushed.emit("Free a stash cell before buying rounds.","#fbbf24")
-				return
-			var before := GameState.serialize()
-			GameState.credits -= price
-			GameState.stash[key] = stock[key]
-			_save_loadout(before)
-			refresh_ui())
+		buy.text = "%s ×%d · %d cr" % [family,q.qty,q.cost]
+		buy.disabled = q.error != ""
+		buy.pressed.connect(_purchase.bind(q,buy))
 		supplies.add_child(buy)
 	_tab_content.add_child(UiTheme.make_section_header("Armory · Destination: slot %d" % (slot + 1), UiTheme.BORDER_CYAN))
 	var w_grid: GridContainer = GridContainer.new()
@@ -773,17 +761,7 @@ func _build_abilities_tab() -> void:
 		UiTheme.style_button_accent(cb, UiTheme.ACCENT_TEAL, active_c)
 		var c_id: String = cid
 		cb.pressed.connect(func() -> void:
-			if not GameState.session.can_edit_home():
-				return
-			if not GameState.unlocked_companions.has(c_id):
-				if GameState.credits < int(c["cost"]):
-					return
-				GameState.credits -= int(c["cost"])
-				GameState.unlocked_companions.append(c_id)
-			GameState.equipped_companion = c_id
-			SaveManager.save_game()
-			refresh_ui()
-		)
+			if not cb.is_queued_for_deletion(): _trade_feedback(CitadelMarket.recruit(c_id,false,owned)))
 		c_grid.add_child(cb)
 
 	_tab_content.add_child(UiTheme.make_section_header("Active Abilities (31 — Movement Z / Tactical Q / Utility F / Ultimate G)", UiTheme.BORDER_CYAN))
@@ -810,31 +788,21 @@ func _build_abilities_tab() -> void:
 		UiTheme.style_button_accent(btn, ecol, equipped)
 		var a_id: String = abid
 		btn.pressed.connect(func() -> void:
-			if not GameState.session.can_edit_home():
-				return
-			if not GameState.unlocked_abilities.has(a_id):
-				if GameState.credits < int(ab["cost"]):
-					return
-				GameState.credits -= int(ab["cost"])
-				GameState.unlocked_abilities.append(a_id)
-			GameState.equipped_abilities[str(ab["slot"])] = a_id
-			SaveManager.save_game()
-			refresh_ui()
-		)
+			if not btn.is_queued_for_deletion(): _trade_feedback(CitadelMarket.recruit(a_id,true,owned)))
 		ab_grid.add_child(btn)
 
 
 func _build_upgrades_tab() -> void:
 	_tab_content.add_child(UiTheme.make_section_header("Citadel & Rig Tier Upgrades", UiTheme.ACCENT_AMBER))
-	_add_tier_upgrade("Backpack", GameState.backpack_level, Registry.BACKPACK_TIERS, func() -> void: GameState.backpack_level += 1)
-	_add_tier_upgrade("Safe Pocket", GameState.safe_pocket_level, Registry.SAFE_POCKET_TIERS, func() -> void: GameState.safe_pocket_level += 1)
-	_add_tier_upgrade("Citadel Stash", GameState.stash_level, Registry.STASH_TIERS, func() -> void: GameState.stash_level += 1)
-	_add_tier_upgrade("Queue Speed", GameState.queue_speed_level, Registry.QUEUE_SPEED_TIERS, func() -> void: GameState.queue_speed_level += 1)
-	_add_tier_upgrade("Hydroponics Bay", GameState.hydroponics_level, Registry.HYDROPONICS_TIERS, func() -> void: GameState.hydroponics_level += 1)
-	_add_tier_upgrade("Multitool Tier", GameState.multitool_tier, Registry.MULTITOOLS, func() -> void: GameState.multitool_tier += 1)
+	_add_tier_upgrade("Backpack", GameState.backpack_level, Registry.BACKPACK_TIERS, "backpack_level")
+	_add_tier_upgrade("Safe Pocket", GameState.safe_pocket_level, Registry.SAFE_POCKET_TIERS, "safe_pocket_level")
+	_add_tier_upgrade("Citadel Stash", GameState.stash_level, Registry.STASH_TIERS, "stash_level")
+	_add_tier_upgrade("Queue Speed", GameState.queue_speed_level, Registry.QUEUE_SPEED_TIERS, "queue_speed_level")
+	_add_tier_upgrade("Hydroponics Bay", GameState.hydroponics_level, Registry.HYDROPONICS_TIERS, "hydroponics_level")
+	_add_tier_upgrade("Multitool Tier", GameState.multitool_tier, Registry.MULTITOOLS, "multitool_tier")
 
 
-func _add_tier_upgrade(label_txt: String, cur_lv: int, tiers: Array[Dictionary], on_up: Callable) -> void:
+func _add_tier_upgrade(label_txt: String, cur_lv: int, tiers: Array[Dictionary], level_key: String) -> void:
 	var card: PanelContainer = UiTheme.make_card(UiTheme.BORDER_MUTED)
 	_tab_content.add_child(card)
 	var row: HFlowContainer = HFlowContainer.new()
@@ -866,16 +834,41 @@ func _add_tier_upgrade(label_txt: String, cur_lv: int, tiers: Array[Dictionary],
 				if not result.ok: EventBus.notification_pushed.emit(result.error,"#fb7185")
 				refresh_ui()
 				return
-			if GameState.credits >= int(nxt["cost"]) and GameState.has_materials(nxt.get("mats", {})):
-				GameState.credits -= int(nxt["cost"])
-				GameState.consume_materials(nxt.get("mats", {}))
-				on_up.call()
-				SaveManager.save_game()
-				refresh_ui()
+			_trade_feedback(CitadelMarket.upgrade(level_key,cur_lv))
 		)
 		row.add_child(btn)
 	else:
 		row.add_child(UiTheme.make_badge("MAX TIER", UiTheme.ACCENT_AMBER, 11))
+
+
+func _trade_feedback(error: String, message := "Saved.") -> void:
+	if error.is_empty(): AudioManager.play_sfx("arcane_chime")
+	EventBus.notification_pushed.emit(message if error.is_empty() else error,"#4ade80" if error.is_empty() else "#fbbf24")
+	refresh_ui()
+
+
+func _purchase(q: Dictionary, source: Button) -> void:
+	if not visible or not GameState.session.can_edit_home() or source.is_queued_for_deletion(): return
+	var result := CitadelMarket.purchase(q)
+	_trade_feedback(result.error,result.get("message",""))
+
+
+func _offer(parent: Control, id: String, title: String) -> void:
+	var q := CitadelMarket.quote(id)
+	var btn := Button.new()
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.custom_minimum_size.y = maxf(64,ceilf(44.0/get_viewport().get_final_transform().get_scale().y))
+	var payment := "%d cr" % q.cost if q.bill.is_empty() else UiTheme.format_mats(q.bill)
+	btn.text = title + " • " + payment
+	if id != "crate": btn.text += "\nReceive %d × %s" % [q.qty,q.mat]
+	else: btn.text += "\nRandom materials + 30–120 cr"
+	if q.error != "": btn.text += "\n" + q.error
+	btn.disabled = q.error != ""
+	UiTheme.style_button_accent(btn,UiTheme.ACCENT_TEAL if not q.bill.is_empty() else UiTheme.BORDER_CYAN,false)
+	btn.add_theme_font_size_override("font_size",clampi(ceili(12.0/get_viewport().get_final_transform().get_scale().y),14,44))
+	btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	btn.pressed.connect(_purchase.bind(q,btn))
+	parent.add_child(btn)
 
 
 func _build_market_tab() -> void:
@@ -885,7 +878,7 @@ func _build_market_tab() -> void:
 	var val_mult: float = float(eff_trade.get("contraband_value_mult", 1.0))
 	var stash_contra: Array[Dictionary] = GameState.get_stash_contraband_and_intel()
 
-	_tab_content.add_child(UiTheme.make_section_header("Contraband & Trader Exchange (FiR +35% · Rep & Hooks %.2fx)" % val_mult, UiTheme.ACCENT_AMBER))
+	_tab_content.add_child(UiTheme.make_section_header("Contraband & Trader Exchange (FiR +35%% · Trade rate %.2fx)" % val_mult, UiTheme.ACCENT_AMBER))
 
 	var perk_flow: HFlowContainer = HFlowContainer.new()
 	perk_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -920,7 +913,7 @@ func _build_market_tab() -> void:
 		for entry: Dictionary in stash_contra:
 			var qty: int = int(entry["qty"])
 			var fir_q: int = int(entry["fir_qty"])
-			var unit_p: int = int(entry["unit_sell_price"])
+			var ordinary: int = qty - fir_q
 			var tot_p: int = int(entry["total_sell_price"])
 			var rep_v: int = int(entry["rep_value"])
 			total_sell_cr += tot_p
@@ -932,7 +925,8 @@ func _build_market_tab() -> void:
 			item_list.add_child(row)
 			var nlbl: Label = Label.new()
 			nlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			nlbl.text = "%s x%d  ($%d/u -> $%d cr  |  +%d Rep)" % [str(entry["name"]), qty, unit_p, tot_p, rep_v]
+			nlbl.text = "%s • %d ordinary + %d FiR → %d cr or %d rep" % [entry.name,ordinary,fir_q,tot_p,rep_v]
+			nlbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			nlbl.add_theme_font_override("font", UiTheme.get_bold_font())
 			nlbl.add_theme_font_size_override("font_size", 12)
 			nlbl.add_theme_color_override("font_color", UiTheme.get_rarity_color(str(entry["rarity"])))
@@ -979,18 +973,16 @@ func _build_market_tab() -> void:
 	ex_v.add_child(ex_btns)
 
 	var sell_btn: Button = Button.new()
-	sell_btn.text = "SELL ALL CONTRABAND (+%d cr%s)" % [total_sell_cr, (" incl. +%d FiR" % total_fir_cr) if total_fir_cr > 0 else ""]
+	sell_btn.text = "SELL ALL CONTRABAND + INTEL (+%d cr%s)" % [total_sell_cr, (" incl. +%d FiR" % total_fir_cr) if total_fir_cr > 0 else ""]
 	sell_btn.disabled = stash_contra.is_empty()
 	UiTheme.style_button_accent(sell_btn, UiTheme.ACCENT_GREEN, not stash_contra.is_empty())
 	sell_btn.pressed.connect(func() -> void:
 		if not GameState.session.can_edit_home():
 			return
-		var sres: Dictionary = GameState.sell_all_contraband()
-		if int(sres["items_sold"]) > 0:
-			AudioManager.play_sfx("arcane_chime")
-			EventBus.notification_pushed.emit("Sold %d Contraband/Intel for +%d cr (+%d FiR bonus)!" % [int(sres["items_sold"]), int(sres["credits_earned"]), int(sres["fir_bonus"])], "#4ade80")
-			SaveManager.save_game()
-			refresh_ui()
+		if stash_contra.is_empty(): return
+		var res := GameState.commit_stash_sale({},total_sell_cr,true,stash_contra)
+		if res.ok: _trade_feedback("","Sold %d goods • +%d cr (FiR +%d)" % [res.items_sold,res.credits_earned,res.fir_bonus])
+		else: _trade_feedback(res.get("error","Stock or price changed. Review the sale."))
 	)
 	ex_btns.add_child(sell_btn)
 
@@ -999,6 +991,7 @@ func _build_market_tab() -> void:
 		if str(fac2["id"]) == GameState.selected_trade_faction:
 			sel_fac_name = str(fac2["name"])
 			break
+	var recipient := GameState.selected_trade_faction
 	var don_btn: Button = Button.new()
 	don_btn.text = "DONATE TO %s (+%d REP)" % [sel_fac_name.to_upper(), total_rep_val]
 	don_btn.disabled = stash_contra.is_empty()
@@ -1006,68 +999,25 @@ func _build_market_tab() -> void:
 	don_btn.pressed.connect(func() -> void:
 		if not GameState.session.can_edit_home():
 			return
-		var dres: Dictionary = GameState.donate_contraband_to_faction(GameState.selected_trade_faction)
-		if int(dres["items_donated"]) > 0:
-			AudioManager.play_sfx("arcane_chime")
-			var ru_txt: String = " — RANK UP: %s!" % str(dres["new_rank"]) if bool(dres["rank_up"]) else " (%s · %d Rep)" % [str(dres["new_rank"]), int(dres["new_rep"])]
-			EventBus.notification_pushed.emit("Donated %d items to %s: +%d Rep%s" % [int(dres["items_donated"]), sel_fac_name, int(dres["rep_gained"]), ru_txt], "#c084fc")
-			SaveManager.save_game()
-			refresh_ui()
+		if stash_contra.is_empty(): return
+		var res := GameState.donate_contraband_to_faction(recipient,stash_contra)
+		if res.items_donated == 0: _trade_feedback(res.get("error","Donation changed."))
+		else: _trade_feedback("","%s • +%d rep • %s (%d)" % [sel_fac_name,res.rep_gained,res.new_rank,res.new_rep])
 	)
 	ex_btns.add_child(don_btn)
 
-	_tab_content.add_child(UiTheme.make_section_header("Black Market & Daily Requisitions (Nyx -15% + Faction Discount)", UiTheme.ACCENT_AMBER))
-	var mc_cost: int = GameState.get_mystery_crate_cost()
-	var mc_btn: Button = Button.new()
-	mc_btn.text = "OPEN MYSTERY CRATE (%d cr)" % mc_cost
-	UiTheme.style_button_accent(mc_btn, UiTheme.ACCENT_AMBER, GameState.credits >= mc_cost)
-	mc_btn.pressed.connect(func() -> void:
-		if not GameState.session.can_edit_home():
-			return
-		var cost_now: int = GameState.get_mystery_crate_cost()
-		if GameState.credits >= cost_now:
-			GameState.credits -= cost_now
-			var drop: Dictionary = ProgressionEngine.roll_mystery_crate()
-			GameState.add_item_to_active_storage(str(drop["item"]), int(drop["qty"]))
-			GameState.credits += int(drop["bonus_credits"])
-			EventBus.notification_pushed.emit("Mystery Crate: +%d %s & +%d cr!" % [int(drop["qty"]), str(drop["item"]), int(drop["bonus_credits"])], "#fbbf24")
-			SaveManager.save_game()
-			refresh_ui()
-	)
-	_tab_content.add_child(mc_btn)
-
-	var d_grid: GridContainer = GridContainer.new()
-	d_grid.columns = UiTheme.responsive_columns(self, 3, 2, 1)
-	d_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	d_grid.add_theme_constant_override("h_separation", 8)
-	d_grid.add_theme_constant_override("v_separation", 8)
-	_tab_content.add_child(d_grid)
-	var shop_disc: float = float(fperks.get("shop_discount", 0.0))
-	var deals_list: Array[Dictionary] = []
-	for d_base: Dictionary in Registry.DAILY_DEALS:
-		deals_list.append(d_base)
-	if bool(fperks.get("bonus_stock_unlocked", false)):
-		deals_list.append({"id": "deal_rep_meds", "name": "Faction Medkit Case [Friendly]", "mat": "Field Medkit", "qty": 3, "cost": 195})
-	if bool(fperks.get("elite_stock_unlocked", false)):
-		deals_list.append({"id": "deal_rep_core", "name": "Syndicate Rift Core [Honored]", "mat": "Rift Core", "qty": 1, "cost": 480})
-	for deal: Dictionary in deals_list:
-		var d_cost: int = maxi(40, int(round(float(deal["cost"]) * (1.0 - shop_disc))))
-		var db: Button = Button.new()
-		db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		db.text = "%s\n%dx %s  (%d cr)" % [str(deal["name"]), int(deal["qty"]), str(deal["mat"]), d_cost]
-		UiTheme.style_button_accent(db, UiTheme.BORDER_CYAN, false)
-		var deal_mat: String = str(deal["mat"])
-		var deal_qty: int = int(deal["qty"])
-		db.pressed.connect(func() -> void:
-			if not GameState.session.can_edit_home():
-				return
-			if GameState.credits >= d_cost:
-				GameState.credits -= d_cost
-				GameState.add_item_to_active_storage(deal_mat, deal_qty)
-				SaveManager.save_game()
-				refresh_ui()
-		)
-		d_grid.add_child(db)
+	_tab_content.add_child(UiTheme.make_section_header("Nyx • Mystery crate • 15% off, then faction discount",UiTheme.ACCENT_AMBER))
+	_offer(_tab_content,"crate","OPEN MYSTERY CRATE")
+	for barter in [false,true]:
+		var title := "Barter • Stash materials only" if barter else "Daily requisitions • One each • Reset 00:00 UTC"
+		_tab_content.add_child(UiTheme.make_section_header(title,UiTheme.ACCENT_AMBER))
+		var grid := GridContainer.new()
+		grid.columns = 1 if size.y > size.x else (2 if barter else 3)
+		grid.add_theme_constant_override("h_separation",8)
+		grid.add_theme_constant_override("v_separation",8)
+		_tab_content.add_child(grid)
+		for spec: Dictionary in CitadelMarket.catalog().values():
+			if spec.has("bill") == barter: _offer(grid,spec.id,spec.name)
 
 	_tab_content.add_child(UiTheme.make_section_header("Faction Contracts (10 across 5 Factions)", UiTheme.BORDER_CYAN))
 	var c_grid: GridContainer = GridContainer.new()

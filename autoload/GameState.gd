@@ -124,6 +124,7 @@ var selected_difficulty: String = "Standard"
 var selected_raid_mode: String = "tactical_extraction"
 var selected_mutators: Array[String] = []
 var selected_trade_faction: String = "black_market"
+var market_stock := {}
 var gear_insured: bool = false
 var insurance_record: Dictionary = {} # {"active": bool, "weapons": Array, "armor_keys": Array, "armor_labels": Array, "premium_paid": int}
 var active_buffs: Dictionary = {} # buff_id -> remaining_seconds
@@ -668,12 +669,13 @@ func compute_risked_loadout() -> Dictionary:
 	}
 
 
-func purchase_insurance() -> Dictionary:
+func purchase_insurance(expected := {}) -> Dictionary:
 	if not session.can_edit_home():
 		return {"ok": false, "error": "Insurance can only be purchased in the Citadel."}
 	if is_gear_insured():
 		return {"ok": false, "error": "Loadout is already insured."}
 	var risk: Dictionary = compute_risked_loadout()
+	if not expected.is_empty() and expected != risk: return {"ok":false,"error":"Coverage changed. Review your gear and premium."}
 	if not bool(risk["has_eligible_gear"]):
 		return {"ok": false, "error": "No eligible non-starter gear to insure."}
 	var cost: int = int(risk["insurance_cost"])
@@ -701,7 +703,8 @@ func purchase_insurance() -> Dictionary:
 	return {"ok": true, "premium_paid": cost}
 
 
-func cancel_insurance() -> Dictionary:
+func cancel_insurance(expected := {}) -> Dictionary:
+	if not expected.is_empty() and expected != insurance_record: return {"ok":false,"error":"Policy changed. Review coverage."}
 	if not session.can_edit_home():
 		return {"ok": false, "error": "Insurance cannot be cancelled during a raid."}
 	if not is_gear_insured():
@@ -1541,7 +1544,7 @@ func get_stash_contraband_and_intel() -> Array[Dictionary]:
 	return out
 
 
-func commit_stash_sale(item_subset: Dictionary = {}, expected_total: int = -1, include_intel: bool = true) -> Dictionary:
+func commit_stash_sale(item_subset: Dictionary = {}, expected_total: int = -1, include_intel: bool = true, expected_lines := []) -> Dictionary:
 	if not (session.is_home() or session.is_debrief()):
 		return {"ok": false, "stale": false, "items_sold": 0, "credits_earned": 0, "fir_bonus": 0, "error": "Sales unavailable during an active raid."}
 	if session.is_debrief():
@@ -1554,11 +1557,10 @@ func commit_stash_sale(item_subset: Dictionary = {}, expected_total: int = -1, i
 	var total_items: int = int(quote["items_count"])
 	if total_items <= 0:
 		return {"ok": false, "stale": true, "items_sold": 0, "credits_earned": 0, "fir_bonus": 0, "new_quote": quote}
-	if expected_total >= 0 and total_cr != expected_total:
+	if (expected_total >= 0 and total_cr != expected_total) or (not expected_lines.is_empty() and expected_lines != quote.entries):
 		return {"ok": false, "stale": true, "items_sold": 0, "credits_earned": 0, "fir_bonus": 0, "new_quote": quote}
-	var durable_sale := session.is_debrief()
-	var old_stash := stash.duplicate() if durable_sale else {}
-	var old_tags := stash_fir_items.duplicate() if durable_sale else {}
+	var old_stash := stash.duplicate()
+	var old_tags := stash_fir_items.duplicate()
 	var sold_items: int = 0
 	var sold_fir: int = int(quote["total_fir_bonus"])
 	for e_v: Variant in quote.get("entries", []):
@@ -1580,13 +1582,12 @@ func commit_stash_sale(item_subset: Dictionary = {}, expected_total: int = -1, i
 			stash_fir_items[iname] = left_fir
 		sold_items += qty
 	credits += total_cr
-	if durable_sale:
-		if not SaveManager.save_game():
-			credits -= total_cr
-			stash = old_stash
-			stash_fir_items = old_tags
-			return {"ok":false,"save_failed":true}
-		session.sale_complete = true
+	if not SaveManager.save_game():
+		credits -= total_cr
+		stash = old_stash
+		stash_fir_items = old_tags
+		return {"ok":false,"save_failed":true,"items_sold":0,"credits_earned":0,"error":"Save failed. Goods restored."}
+	if session.is_debrief(): session.sale_complete = true
 	EventBus.inventory_changed.emit()
 	return {"ok": true, "stale": false, "items_sold": sold_items, "credits_earned": total_cr, "fir_bonus": sold_fir}
 
@@ -1595,12 +1596,13 @@ func sell_all_contraband() -> Dictionary:
 	return commit_stash_sale({}, -1, true)
 
 
-func donate_contraband_to_faction(faction_id: String) -> Dictionary:
+func donate_contraband_to_faction(faction_id: String, expected_lines := []) -> Dictionary:
 	if not session.can_edit_home():
 		return {"items_donated": 0, "rep_gained": 0, "new_rep": int(faction_rep.get(faction_id, 0)), "new_rank": ProgressionEngine.get_faction_rank(int(faction_rep.get(faction_id, 0))), "rank_up": false}
-	if not faction_rep.has(faction_id):
-		faction_id = "black_market"
 	var entries: Array[Dictionary] = get_stash_contraband_and_intel()
+	if not faction_rep.has(faction_id) or (not expected_lines.is_empty() and (entries != expected_lines or selected_trade_faction != faction_id)):
+		return {"items_donated":0,"error":"Stock or recipient changed. Review your donation."}
+	var before := CitadelMarket.snapshot(["stash","stash_fir_items","faction_rep"])
 	if entries.is_empty():
 		return {"items_donated": 0, "rep_gained": 0, "new_rep": int(faction_rep[faction_id]), "new_rank": ProgressionEngine.get_faction_rank(int(faction_rep[faction_id])), "rank_up": false}
 	var old_rank: int = get_faction_rank_index(faction_id)
@@ -1617,7 +1619,8 @@ func donate_contraband_to_faction(faction_id: String) -> Dictionary:
 	var new_rep: int = int(faction_rep[faction_id])
 	var new_rank_idx: int = get_faction_rank_index(faction_id)
 	var new_rank: String = ProgressionEngine.get_faction_rank(new_rep)
-	EventBus.inventory_changed.emit()
+	var error := CitadelMarket.persist(before)
+	if error != "": return {"items_donated":0,"error":error}
 	return {
 		"items_donated": total_donated,
 		"rep_gained": total_rep,
@@ -2218,6 +2221,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 
 
 func reset_to_fresh_defaults() -> void:
+	market_stock = {}
 	kit = EquipmentKit.new()
 	schema_version = 2
 	credits = 650
@@ -2330,6 +2334,7 @@ func serialize() -> Dictionary:
 		"level": level,
 		"skill_xp": skill_xp.duplicate(true),
 		"faction_rep": faction_rep.duplicate(true),
+		"market_stock":market_stock.duplicate(true),
 		"backpack_level": backpack_level,
 		"safe_pocket_level": safe_pocket_level,
 		"stash_level": stash_level,
@@ -2393,6 +2398,7 @@ func hydrate(data: Dictionary) -> void:
 	reset_to_fresh_defaults()
 
 	credits = maxi(0, int(data.get("credits", credits)))
+	market_stock = CitadelMarket.restore(data.get("market_stock"))
 	essence = maxi(0, int(data.get("essence", essence)))
 	xp = maxi(0, int(data.get("xp", xp)))
 	level = maxi(1, int(data.get("level", level)))

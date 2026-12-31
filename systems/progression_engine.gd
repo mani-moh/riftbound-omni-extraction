@@ -17,6 +17,14 @@ static func get_next_goal(state: Node) -> Dictionary:
 	return {"title": "Master the Zero-Rift on Chaos", "detail": "Stack mutators & push S-Rank extractions with +5 Masterwork gear.", "progress": "Lv.%d" % state.level}
 
 
+const CRATE_TABLE := [
+	{"until":0.12,"item":"Aether Shard","qty":2,"rarity":"Rift-Mythic","bonus_credits":120},
+	{"until":0.30,"item":"Mithril","qty":3,"rarity":"Legendary","bonus_credits":80},
+	{"until":0.55,"item":"Titanium","qty":4,"rarity":"Epic","bonus_credits":60},
+	{"until":0.80,"item":"Cobalt","qty":4,"rarity":"Epic","bonus_credits":45},
+	{"until":1.0,"item":"Silicon","qty":5,"rarity":"Rare","bonus_credits":30},
+]
+
 static func roll_mystery_crate(seed_val: int = 0) -> Dictionary:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	if seed_val != 0:
@@ -24,15 +32,9 @@ static func roll_mystery_crate(seed_val: int = 0) -> Dictionary:
 	else:
 		rng.randomize()
 	var roll: float = rng.randf()
-	if roll < 0.12:
-		return {"item": "Aether Shard", "qty": 2, "rarity": "Rift-Mythic", "bonus_credits": 120}
-	elif roll < 0.30:
-		return {"item": "Mithril", "qty": 3, "rarity": "Legendary", "bonus_credits": 80}
-	elif roll < 0.55:
-		return {"item": "Titanium", "qty": 4, "rarity": "Epic", "bonus_credits": 60}
-	elif roll < 0.80:
-		return {"item": "Cobalt", "qty": 4, "rarity": "Epic", "bonus_credits": 45}
-	return {"item": "Silicon", "qty": 5, "rarity": "Rare", "bonus_credits": 30}
+	for outcome: Dictionary in CRATE_TABLE:
+		if roll < outcome.until: return outcome.duplicate()
+	return CRATE_TABLE.back().duplicate()
 
 
 static func get_faction_rank(rep: int) -> String:

@@ -89,6 +89,27 @@ static func _repairs(out: Array, target: String,title: String,current: float,max
 		paid.condition = current
 		out.append(paid)
 
+static func resale_price(uid: String) -> int:
+	var maximum := DurabilityEngine.get_max_durability(uid,GameState.weapon_temper.get(uid,0))
+	var ratio := clampf(float(GameState.weapon_durability.get(uid,maximum))/maximum,0.2,1.0)
+	var basis := float(Registry.get_weapon(uid).cost)*0.4
+	var recipe: Dictionary = GameState.workshop.recipes.get(uid.get_slice("~",0),{})
+	if recipe.get("kind") == "weapon": basis = minf(basis,recipe.cost*0.8)
+	return roundi(basis*ratio)
+
+static func sale_preview(uid: String) -> Dictionary:
+	if not GameState.session.can_edit_home() or not GameState.unlocked_weapons.has(uid) or uid in GameState.hotbar_weapons or GameState.is_weapon_protected(uid) or uid in GameState.insurance_record.get("weapons",[]):
+		return {"error":"Select an unprotected, uninsured spare."}
+	var stock := GameState.kit.stock("stash")
+	stock.erase("gun:"+uid)
+	var rounds := GameState.kit.remaining(uid)
+	var parts: Dictionary = GameState.weapon_attachments.get(uid,{}).duplicate()
+	for aid: String in parts.values(): WorkshopJobs.add(stock,"part:"+aid,1)
+	var family := GameState.get_ammo_class_for_weapon(uid)
+	if rounds > 0 and family != "": WorkshopJobs.add(stock,family+" rounds",rounds)
+	if not GameState.kit.can_fit("stash",stock): return {"error":"Free space for rounds and fittings."}
+	return {"error":"","uid":uid,"price":resale_price(uid),"rounds":rounds,"family":family,"parts":parts,"condition":GameState.weapon_durability.get(uid,0)}
+
 static func scrap_preview(uid: String) -> Dictionary:
 	var p := {"error":"","desc":"","recover":{},"payout":0}
 	if not GameState.session.can_edit_home() or not GameState.unlocked_weapons.has(uid): p.error = "Select a stored weapon."
@@ -100,7 +121,7 @@ static func scrap_preview(uid: String) -> Dictionary:
 		return p
 	var maximum := DurabilityEngine.get_max_durability(uid,GameState.weapon_temper.get(uid,0))
 	var ratio := clampf(float(GameState.weapon_durability.get(uid,maximum))/maximum,0.0,1.0)
-	p.payout = roundi(float(Registry.get_weapon(uid).cost)*0.4*maxf(0.2,ratio))
+	p.payout = resale_price(uid)
 	p.recover = {"Iron":1+floori(ratio*2.0),"Silicon":1 if ratio<0.7 else 2}
 	var ammo := GameState.kit.remaining(uid)
 	var family := GameState.get_ammo_class_for_weapon(uid)

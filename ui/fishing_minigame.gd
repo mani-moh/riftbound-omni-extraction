@@ -9,6 +9,11 @@ var _status: Label
 var _cursor: float = 50.0
 var _dir: float = 1.0
 var _active: bool = false
+var _pending := {}
+var _cast_world: Node3D
+var _run_id := -1
+var _ready_at := 0
+var _reel: Button
 
 
 class SweetSpotOverlay extends Control:
@@ -58,6 +63,7 @@ func _ready() -> void:
 	_bar.add_child(sweet_ov)
 
 	var btn: Button = Button.new()
+	_reel = btn
 	btn.text = "REEL IN!"
 	btn.custom_minimum_size = Vector2(0, 44)
 	UiTheme.style_button_accent(btn, UiTheme.ACCENT_AMBER, true)
@@ -65,53 +71,55 @@ func _ready() -> void:
 	vb.add_child(btn)
 
 
-func open_with_context(_ctx: String, _world: Node3D) -> void:
-	_active = true
-	_cursor = 20.0
-	_dir = 1.0
-	_status.text = "Bobber active! Click REEL IN inside the golden 40-65% sweet spot for bonus rarity!"
+func open_with_context(_ctx: String, world: Node3D) -> void:
+	if not is_instance_valid(_cast_world) or _cast_world != world or _run_id != GameState.session.active_run_id:
+		_pending.clear()
+		_ready_at = 0
+	_cast_world = world
+	_run_id = GameState.session.active_run_id
+	_begin_cast()
 
+func _begin_cast() -> void:
+	_active = Time.get_ticks_msec() >= _ready_at
+	_reel.text = "REEL IN" if _pending.is_empty() else "COLLECT HELD CATCH"
+	_cursor = 20.0
+	_bar.value = _cursor
+	_dir = 1.0
+	_status.text = "Reel in at 40–65% tension for a better catch."
+	if not _pending.is_empty(): _status.text = "Catch held: " + _pending.name
+	if not _active: _reel.text = "Casting again…"
 
 func _process(delta: float) -> void:
-	if not visible or not _active:
+	if not visible: return
+	if not _active:
+		if Time.get_ticks_msec() >= _ready_at: _begin_cast()
 		return
+	if not _pending.is_empty(): return
 	_cursor += _dir * 75.0 * delta
-	if _cursor >= 100.0:
-		_cursor = 100.0
-		_dir = -1.0
-	elif _cursor <= 0.0:
-		_cursor = 0.0
-		_dir = 1.0
+	if _cursor >= 100.0 or _cursor <= 0.0:
+		_cursor = clampf(_cursor,0.0,100.0)
+		_dir *= -1.0
 	_bar.value = _cursor
 
-
 func _on_reel() -> void:
-	var sweet: bool = _cursor >= 40.0 and _cursor <= 65.0
-	var caught: Dictionary = FishingEngine.resolve_catch(Time.get_ticks_msec(), sweet, float(GameplayHooks.compute_effective_stats({"actor":"player", "action":"loot"}).get("loot_luck", 1.0)))
-	var material: String = str(caught.get("material", "Iron"))
-	var bundle := {material: 2, "River Fillet": int(caught.get("fillet_qty", 1))}
-	var at_home: bool = GameState.session.is_home()
-	var fit: Dictionary = FishingEngine.validate_bundle_fit(bundle if at_home else {material: 2}, GameState.stash if at_home else GameState.material_pouch, GameState.get_stash_capacity() if at_home else GameState.get_material_pouch_capacity())
-	if not fit.ok or (not at_home and GameState.predict_field_route("River Fillet", int(caught.get("fillet_qty", 1))).is_empty()):
-		_status.text = "CATCH HELD: %s • %s" % [str(caught["name"]), str(fit.get("reason", "Free space before reeling."))]
+	if not visible or not _active or not is_instance_valid(_cast_world) or _cast_world.is_queued_for_deletion() or _run_id != GameState.session.active_run_id: return
+	var at_home := GameState.session.can_edit_home()
+	if not at_home and not GameState.session.can_use_field_items(): return
+	if _pending.is_empty():
+		var sweet := _cursor >= 40.0 and _cursor <= 65.0
+		var stats := GameplayHooks.compute_effective_stats({"actor":"player","action":"loot"})
+		_pending = FishingEngine.resolve_catch(randi(),sweet,stats.loot_luck)
+	var caught := _pending
+	_active = false
+	var error := FishingEngine.collect(caught,at_home)
+	if error != "":
+		_active = true
+		_reel.text = "RETRY SAME CATCH"
+		_status.text = "CATCH HELD: %s • %s" % [caught.name,error]
 		return
-	var old_credits: int = GameState.credits
-	var old_pouch := GameState.material_pouch.duplicate(true)
-	var old_rig := GameState.tactical_rig.duplicate(true)
-	var old_bag := GameState.raid_bag.duplicate(true)
-	GameState.credits += int(caught["credits"])
-	if not GameState.add_item_to_active_storage(material, 2, false, true) or not GameState.add_item_to_active_storage("River Fillet", int(caught.get("fillet_qty", 1)), false, true):
-		GameState.credits = old_credits
-		GameState.material_pouch = old_pouch
-		GameState.tactical_rig = old_rig
-		GameState.raid_bag = old_bag
-		_status.text = "CATCH HELD: %s • Free space before reeling." % str(caught["name"])
-		return
-	EventBus.notification_pushed.emit("River Fillet • Cook at the kitchen", "#4ade80")
-	var trophy: String = str(caught.get("trophy", ""))
-	if not trophy.is_empty() and not GameState.earned_trophies.has(trophy):
-		GameState.earned_trophies.append(trophy)
+	_pending = {}
+	_ready_at = Time.get_ticks_msec()+2000
+	_reel.text = "Casting again…"
+	_status.text = "CAUGHT: %s • +%d cr • +2 %s • River Fillet ×1 %s" % [caught.name,caught.credits,caught.material,caught.trophy]
 	AudioManager.play_sfx("pickup_chime")
 	EventBus.fishing_completed.emit(caught)
-	SaveManager.save_game()
-	_status.text = "CAUGHT: %s (+%d cr, +2 %s)%s!" % [str(caught["name"]), int(caught["credits"]), material, (" + " + trophy) if not trophy.is_empty() else ""]

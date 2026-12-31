@@ -489,26 +489,30 @@ func _wear_starter(slot: String) -> void:
 	var prev := _backup()
 	_done("" if GameState.kit.wear("scavenger_"+slot) else "Armor locked. Check insurance.",prev)
 
+var _sale_terms := {}
+
 func _sell() -> void:
 	if not GameState.session.can_edit_home(): return
 	var key: String = selection.row.key
 	var subset := {key:_qty}
 	var quote := GameState.quote_stash_sale(subset)
-	if quote.total_credits <= 0: return
+	if quote.total_credits <= 0 or quote.items_count != _qty:
+		_error("Stock changed. Select again.")
+		return
 	var code := "%s:%d:%d" % [key,_qty,quote.total_credits]
-	if _confirm != code:
+	if _confirm != code or _sale_terms != quote:
+		_sale_terms = quote
 		_confirm = code
 		_feedback.text = "Sell %d × %s for %d cr? Press Sell selected again to confirm." % [_qty,key,quote.total_credits]
 		return
-	var prev := _backup()
-	var result := GameState.commit_stash_sale(subset,quote.total_credits)
-	_done("" if result.credits_earned > 0 else "Sale changed. Select again.",prev)
+	var result := GameState.commit_stash_sale(subset,quote.total_credits,true,_sale_terms.entries)
+	_done("" if result.ok else result.get("error","Sale changed. Select again."),{},true)
 
-func _done(error: String, previous := {}) -> void:
+func _done(error: String, previous := {}, saved := false) -> void:
 	if error != "":
 		_error(error)
 		return
-	var failed := GameState.session.can_edit_home() and not SaveManager.save_game()
+	var failed := not saved and GameState.session.can_edit_home() and not SaveManager.save_game()
 	if failed and not previous.is_empty():
 		GameState.hydrate(previous)
 		EventBus.active_weapon_changed.emit(GameState.active_hotbar_slot,GameState.get_active_weapon_id())
@@ -554,13 +558,17 @@ func _field_part(uid: String, aid: String, remove: bool) -> void:
 	_done(GameState.kit.field_fitting(uid,aid,remove))
 
 func _price(uid: String) -> int:
-	var maximum := DurabilityEngine.get_max_durability(uid,int(GameState.weapon_temper.get(uid,0)))
-	return roundi(float(Registry.get_weapon(uid).cost)*0.4*clampf(float(GameState.weapon_durability.get(uid,maximum))/maximum,0.2,1.0))
+	return WorkshopGear.resale_price(uid)
 
 func _scrap(uid: String, sell := false) -> void:
 	if not GameState.session.can_edit_home() or GameState.hotbar_weapons.has(uid) or not GameState.unlocked_weapons.has(uid) or GameState.is_weapon_protected(uid): return
 	var code := "gun:"+uid if sell else uid
-	if _confirm != code:
+	var terms := WorkshopGear.sale_preview(uid) if sell else {}
+	if sell and terms.error != "":
+		_error(terms.error)
+		return
+	if _confirm != code or (sell and terms != _sale_terms):
+		_sale_terms = terms
 		_confirm = code
 		_draw_actions()
 		_feedback.text = "Fittings and rounds return to storage. Sell for %d cr." % _price(uid) if sell else str(WorkshopGear.scrap_preview(uid).desc)
@@ -574,9 +582,9 @@ func _scrap(uid: String, sell := false) -> void:
 			refresh_ui()
 		return
 	var before := _backup()
-	GameState.kit.unload(uid)
+	if terms.rounds > 0 and terms.family != "": WorkshopJobs.add(GameState.stash,terms.family+" rounds",terms.rounds)
 	for aid: String in GameState.weapon_attachments.get(uid,{}).values(): GameState.unlocked_attachments.append(aid)
-	GameState.credits += _price(uid)
+	GameState.credits += terms.price
 	GameState.unlocked_weapons.erase(uid)
 	GameState.clear_lost_weapon_state(uid)
 	_done("",before)
