@@ -145,6 +145,36 @@ func _run() -> void:
 			var box: Rect2 = root.get_final_transform()*offer.get_global_rect()
 			expect(Rect2(Vector2.ZERO,Vector2(dims)).grow(2).encloses(box) and box.size.y >= 43.9,"Market "+prefix+" "+str(dims)+" "+str(box))
 	_main.close_active_modal()
+	_main.open_modal("contraption_garage")
+	var garage = _main.active_modal
+	garage._active_tab = "hangar"
+	garage.refresh_ui()
+	for dims in [Vector2i(1280,720),Vector2i(390,844),Vector2i(360,800)]:
+		root.size = dims
+		DisplayServer.window_set_size(dims)
+		await _frames(3)
+		var drive_button: Button = lookup.button(garage,"TEST DRIVE")
+		expect(drive_button != null,"Garage exposes vehicle test drive "+str(dims))
+		if drive_button:
+			var scroll_node: Node = drive_button
+			while scroll_node != null and not scroll_node is ScrollContainer:
+				scroll_node = scroll_node.get_parent()
+			if scroll_node is ScrollContainer:
+				(scroll_node as ScrollContainer).ensure_control_visible(drive_button)
+			await _frames(2)
+			var drive_box: Rect2 = root.get_final_transform()*drive_button.get_global_rect()
+			expect(Rect2(Vector2.ZERO,Vector2(dims)).grow(2).encloses(drive_box) and drive_box.size.y >= 38,"Garage test drive fits "+str(dims))
+	_main.close_active_modal()
+	var garage_world = _main.current_world
+	_main._on_stamp_blueprint(root.get_node("Registry").STARTER_BLUEPRINTS[3])
+	await _frames(2)
+	var test_rig = garage_world.contraptions.back()
+	garage_world.player.mounted_contraption = test_rig
+	test_rig.mounted = true
+	_main.hud._process(0.2)
+	expect(_main.hud._vehicle_panel.visible and _main.hud._vehicle_lbl.text.contains("RIFT SCOUT BUGGY"),"mounted rig telemetry is visible")
+	test_rig.mounted = false
+	garage_world.player.mounted_contraption = null
 	_main.load_raid()
 	await _frames(3)
 	var enemy = _main.current_world.enemies.front()

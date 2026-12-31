@@ -10,6 +10,13 @@ var _world: Node3D = null
 var _active_tab: String = "fleet"
 
 
+func _size_action(button: Button) -> void:
+	var scale_y := maxf(0.1, get_viewport().get_final_transform().get_scale().y)
+	button.custom_minimum_size.y = ceilf(44.0 / scale_y)
+	button.add_theme_font_size_override("font_size", clampi(ceili(12.0 / scale_y), 14, 44))
+	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
 func _ready() -> void:
 	_body = UiTheme.build_modal_shell(
 		self,
@@ -70,6 +77,7 @@ func refresh_ui() -> void:
 		AudioManager.play_sfx("ui_click")
 		refresh_ui()
 	)
+	_size_action(fleet_tab)
 	tab_row.add_child(fleet_tab)
 
 	var hangar_tab: Button = Button.new()
@@ -80,6 +88,7 @@ func refresh_ui() -> void:
 		AudioManager.play_sfx("ui_click")
 		refresh_ui()
 	)
+	_size_action(hangar_tab)
 	tab_row.add_child(hangar_tab)
 
 	if _active_tab == "fleet":
@@ -199,8 +208,15 @@ func _build_active_fleet_tab(fleet: Array[Node3D]) -> void:
 		rep_btn.text = "REPAIR (FREE)" if not GameState.in_raid else "REPAIR (2 Iron)"
 		rep_btn.disabled = not needs_repair or (GameState.in_raid and not GameState.has_materials(repair_cost))
 		UiTheme.style_button_accent(rep_btn, UiTheme.ACCENT_GREEN, needs_repair)
+		_size_action(rep_btn)
 		rep_btn.pressed.connect(func() -> void:
-			if not is_instance_valid(v_ref):
+			if not is_instance_valid(v_ref) or not fleet.has(v_ref) or GameState.session.is_settling() or GameState.session.is_debrief():
+				refresh_ui()
+				return
+			var live_hp := float(v_ref.get("hp"))
+			var live_bat := float((v_ref.get("state") as Dictionary).get("battery", 0.0))
+			var live_cap := float((v_ref.get("specs") as Dictionary).get("battery_cap", 0.0))
+			if live_hp >= float(v_ref.get("max_hp")) - 0.5 and live_bat >= live_cap - 0.5:
 				refresh_ui()
 				return
 			if GameState.in_raid and not GameState.consume_materials(repair_cost):
@@ -219,6 +235,7 @@ func _build_active_fleet_tab(fleet: Array[Node3D]) -> void:
 		var paint_btn: Button = Button.new()
 		paint_btn.text = "REPAINT -> %s" % next_theme.to_upper()
 		UiTheme.style_button_accent(paint_btn, Color.html(str(Registry.get_build_theme(next_theme).get("color", "#38bdf8"))), false)
+		_size_action(paint_btn)
 		paint_btn.pressed.connect(func() -> void:
 			if not is_instance_valid(v_ref):
 				refresh_ui()
@@ -234,6 +251,7 @@ func _build_active_fleet_tab(fleet: Array[Node3D]) -> void:
 		var recall_btn: Button = Button.new()
 		recall_btn.text = "RECALL (+50% MATS)" if GameState.in_raid else "RECALL"
 		UiTheme.style_button_accent(recall_btn, UiTheme.ACCENT_RED, false)
+		_size_action(recall_btn)
 		recall_btn.pressed.connect(func() -> void:
 			_recall_vehicle(v_ref)
 			refresh_ui()
@@ -244,11 +262,16 @@ func _build_active_fleet_tab(fleet: Array[Node3D]) -> void:
 		var save_btn: Button = Button.new()
 		save_btn.text = "SAVE BLUEPRINT"
 		UiTheme.style_button_accent(save_btn, UiTheme.ACCENT_PURPLE, false)
+		_size_action(save_btn)
 		save_btn.pressed.connect(func() -> void:
 			if not is_instance_valid(v_ref):
 				refresh_ui()
 				return
 			var v_parts: Array = v_ref.get("parts").duplicate(true) if v_ref.get("parts") is Array else []
+			for part: Variant in v_parts:
+				if part is Dictionary:
+					var normalized = BlueprintEngine.normalize_offset(part.get("offset", Vector3.ZERO))
+					if normalized != null: part.offset = normalized
 			var v_theme: String = str(v_ref.get("chassis_theme"))
 			var v_name: String = "%s (%s)" % [str(v_ref.get("blueprint_name")), v_theme]
 			var new_bp: Dictionary = {
@@ -260,7 +283,11 @@ func _build_active_fleet_tab(fleet: Array[Node3D]) -> void:
 				"pieces": v_parts,
 			}
 			GameState.custom_blueprints.append(new_bp)
-			SaveManager.save_game()
+			if not SaveManager.save_game():
+				GameState.custom_blueprints.erase(new_bp)
+				EventBus.notification_pushed.emit("Blueprint save failed. Library unchanged.", "#fb7185")
+				refresh_ui()
+				return
 			AudioManager.play_sfx("blueprint_capture")
 			EventBus.notification_pushed.emit("Saved Vehicle Blueprint: %s" % v_name, "#c084fc")
 			refresh_ui()
@@ -334,6 +361,7 @@ func _build_hangar_tab(vehicle_bps: Array[Dictionary]) -> void:
 				spec_l.text += "\nMissing: " + UiTheme.format_mats(missing)
 		btn.text = "NEED PARTS" if btn.disabled else ("DEPLOY" if GameState.in_raid else "TEST DRIVE")
 		UiTheme.style_button_accent(btn, acc, true)
+		_size_action(btn)
 		btn.pressed.connect(func() -> void:
 			AudioManager.play_sfx("garage_action")
 			stamp_blueprint_requested.emit(bp_ref)

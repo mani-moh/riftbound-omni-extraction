@@ -4,6 +4,63 @@ extends RefCounted
 
 const SHARE_PREFIX: String = "RB-BP1:"
 const MAX_PIECES := 128
+
+static func normalize_offset(raw: Variant) -> Variant:
+	if raw is Vector3:
+		return [raw.x, raw.y, raw.z]
+	if raw is Array and raw.size() >= 3 and _number(raw[0]) and _number(raw[1]) and _number(raw[2]):
+		return [float(raw[0]), float(raw[1]), float(raw[2])]
+	if raw is String:
+		var text: String = raw.strip_edges().trim_prefix("(").trim_suffix(")")
+		var values: PackedStringArray = text.split(",")
+		if values.size() >= 3:
+			var parsed: Array[float] = []
+			for value in values.slice(0, 3):
+				if not String(value).strip_edges().is_valid_float():
+					return null
+				parsed.append(float(String(value).strip_edges()))
+			return parsed
+	return null
+
+
+static func validate_vehicle_blueprint(blueprint: Dictionary) -> String:
+	if not bool(blueprint.get("is_vehicle", false)) or not blueprint.get("pieces") is Array:
+		return "Not a vehicle blueprint."
+	var chassis := 0
+	var seats := 0
+	var wheels := 0
+	var lift := 0
+	var offsets := {}
+	for piece: Variant in blueprint.pieces:
+		if not piece is Dictionary:
+			return "Vehicle part entry is invalid."
+		var ptype := str(piece.get("type", ""))
+		if not Registry.BUILD_PIECES.has(ptype):
+			return "Unknown vehicle part: %s." % ptype
+		var spec: Dictionary = Registry.BUILD_PIECES[ptype]
+		if spec.cat != "Vehicle" and ptype not in ["solar_panel", "shield_gen"]:
+			return "Part %s cannot be mounted to a vehicle." % ptype
+		var offset = normalize_offset(piece.get("offset", Vector3.ZERO))
+		if offset == null:
+			return "Vehicle part %s has invalid coordinates." % ptype
+		var key := "%0.2f,%0.2f,%0.2f" % [offset[0], offset[1], offset[2]]
+		if offsets.has(key):
+			return "Vehicle parts overlap at %s." % key
+		offsets[key] = true
+		if absf(float(offset[0])) > 20.0 or absf(float(offset[1])) > 12.0 or absf(float(offset[2])) > 20.0:
+			return "Vehicle part %s is outside the mounting envelope." % ptype
+		match ptype:
+			"dynamic_chassis": chassis += 1
+			"driver_seat": seats += 1
+			"power_wheel": wheels += 1
+			"lift_balloon", "glider_wing": lift += 1
+	if chassis != 1:
+		return "A vehicle needs exactly one dynamic chassis."
+	if seats != 1:
+		return "A vehicle needs exactly one driver seat."
+	if wheels == 0 and lift == 0:
+		return "A vehicle needs wheels or lift."
+	return ""
 const MAX_CODE_LENGTH := 65536
 
 

@@ -25,6 +25,7 @@ var build_nodes: Dictionary = {} # piece_id -> Node3D
 var door_open_state: Dictionary = {} # piece_id -> bool
 var zipline_links: Array[Dictionary] = []
 var contraptions: Array[Node3D] = []
+var _next_contraption_id: int = 1
 var best_interactable: Dictionary = {}
 var _temp_nodes: Array[Dictionary] = [] # {node: Node3D, life: float, kind: String}
 var teleporter_cd: float = 0.0
@@ -486,10 +487,15 @@ func _cancel_ghost_stamp(_notify: bool = false) -> void:
 
 
 func spawn_contraption_from_blueprint(bp: Dictionary, spawn_pos: Vector3) -> Node3D:
+	var validation := BlueprintEngine.validate_vehicle_blueprint(bp)
+	if not validation.is_empty():
+		EventBus.notification_pushed.emit(validation, "#fb7185")
+		return null
 	var c: CharacterBody3D = CONTRAPTION_SCENE.instantiate()
 	c.position = spawn_pos
 	contraption_container.add_child(c)
-	c.build_from_blueprint(bp, contraptions.size() + 1)
+	c.build_from_blueprint(bp, _next_contraption_id)
+	_next_contraption_id += 1
 	c.weapon_fired.connect(_on_contraption_fire)
 	c.drill_requested.connect(_on_contraption_drill)
 	c.ram_impact.connect(_on_contraption_ram)

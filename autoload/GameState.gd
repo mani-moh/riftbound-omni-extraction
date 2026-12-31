@@ -2534,7 +2534,14 @@ func hydrate(data: Dictionary) -> void:
 		custom_blueprints.clear()
 		for bp: Variant in data["custom_blueprints"]:
 			if bp is Dictionary:
-				custom_blueprints.append((bp as Dictionary).duplicate(true))
+				var restored := (bp as Dictionary).duplicate(true)
+				if restored.get("pieces") is Array:
+					for piece: Variant in restored.pieces:
+						if piece is Dictionary:
+							var normalized = BlueprintEngine.normalize_offset(piece.get("offset", Vector3.ZERO))
+							if normalized != null:
+								piece.offset = normalized
+				custom_blueprints.append(restored)
 	if data.get("citadel_builds") is Array:
 		citadel_builds.clear()
 		for cb: Variant in data["citadel_builds"]:

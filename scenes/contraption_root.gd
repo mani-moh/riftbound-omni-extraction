@@ -18,6 +18,7 @@ var headlight: SpotLight3D
 
 var hp: float = 400.0
 var max_hp: float = 400.0
+var shield_capacity: float = 0.0
 var chassis_theme: String = "Concrete"
 var cargo_storage: Dictionary = {} # item_name -> qty
 var paid_materials: Dictionary = {} # Empty for Citadel test drives.
@@ -44,6 +45,7 @@ func build_from_blueprint(bp: Dictionary, cid: int = 1) -> void:
 	parts = bp.get("pieces", []).duplicate(true)
 	specs = ContraptionEngine.compute_rig_specs(parts)
 	max_hp = float(specs.get("max_hp", 400.0))
+	shield_capacity = float(specs.get("shield_capacity", 0.0))
 	hp = max_hp
 	chassis_theme = str(bp.get("theme", ""))
 	if chassis_theme.is_empty():
@@ -60,7 +62,11 @@ func build_from_blueprint(bp: Dictionary, cid: int = 1) -> void:
 func take_damage(amount: float) -> void:
 	if amount <= 0.0 or hp <= 0.0:
 		return
-	hp = maxf(0.0, hp - amount)
+	var absorbed := 0.0
+	if shield_capacity > 0.0 and float(state.get("battery", 0.0)) >= 20.0:
+		absorbed = minf(amount * 0.5, amount)
+		state["battery"] = maxf(0.0, float(state.get("battery", 0.0)) - 20.0)
+	hp = maxf(0.0, hp - amount + absorbed)
 	_spawn_hull_vfx(Color("#fb923c"), 6)
 	if hp <= 0.0:
 		_spawn_hull_vfx(Color("#ef4444"), 18)

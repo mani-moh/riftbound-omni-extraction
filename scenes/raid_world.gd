@@ -28,6 +28,7 @@ var lod_director: LodDirector = LodDirector.new()
 var _director_hunter_squads: Array[Dictionary] = []
 var _director_convoys: Array[Dictionary] = []
 var _director_event_crates: Array[Dictionary] = []
+var _next_contraption_id: int = 1
 
 var enemies: Array[CharacterBody3D] = []
 var resource_nodes: Array = []
@@ -3082,10 +3083,11 @@ func spawn_contraption_from_blueprint(bp: Dictionary, spawn_pos: Vector3) -> Nod
 		if not part is Dictionary or not Registry.BUILD_PIECES.has(part.get("type", "")):
 			EventBus.notification_pushed.emit("Unknown vehicle part. Check your blueprint.", "#fb7185")
 			return null
-	var specs := ContraptionEngine.compute_rig_specs(parts)
-	if not specs.has_seat or (specs.wheel_count == 0 and not specs.is_aerial):
-		EventBus.notification_pushed.emit("A vehicle needs a driver seat and wheels or lift.", "#fb7185")
+	var validation := BlueprintEngine.validate_vehicle_blueprint(bp)
+	if not validation.is_empty():
+		EventBus.notification_pushed.emit(validation, "#fb7185")
 		return null
+	var specs := ContraptionEngine.compute_rig_specs(parts)
 	var bill: Dictionary = BlueprintEngine.compute_blueprint_meta(bp).total_cost
 	if not GameState.consume_materials(bill):
 		var missing: Dictionary = GameState.plan_material_consumption(bill).missing
@@ -3096,7 +3098,8 @@ func spawn_contraption_from_blueprint(bp: Dictionary, spawn_pos: Vector3) -> Nod
 	var gy: float = BiomeKits.get_terrain_height(spawn_pos.x, spawn_pos.z)
 	c.position = Vector3(spawn_pos.x, maxf(spawn_pos.y, gy + 0.8), spawn_pos.z)
 	add_child(c)
-	c.build_from_blueprint(bp, contraptions.size() + 1)
+	c.build_from_blueprint(bp, _next_contraption_id)
+	_next_contraption_id += 1
 	c.weapon_fired.connect(_on_contraption_fire)
 	c.drill_requested.connect(_on_contraption_drill)
 	c.ram_impact.connect(_on_contraption_ram)
