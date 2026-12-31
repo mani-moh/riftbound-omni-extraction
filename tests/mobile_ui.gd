@@ -124,6 +124,24 @@ func _run() -> void:
 	# Restore normal anchors after the synthetic fixed-size touch checks.
 	_main.hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	touch.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var lookup = load("res://tests/economy_checks.gd").new()
+	_main.open_modal("hub_command")
+	var hub = _main.active_modal
+	hub.select_tab("Market & Contracts")
+	for dims in [Vector2i(1280,720),Vector2i(844,390),Vector2i(390,844),Vector2i(360,800)]:
+		root.size = dims
+		DisplayServer.window_set_size(dims)
+		await _frames(3)
+		hub.refresh_ui()
+		await _frames(4)
+		var scroll: ScrollContainer = hub._body.get_parent()
+		for prefix in ["Titanium Bundle","Field clinic","SELL ALL","DONATE TO"]:
+			var offer: Button = lookup.button(hub,prefix)
+			scroll.ensure_control_visible(offer)
+			await _frames(2)
+			var box: Rect2 = root.get_final_transform()*offer.get_global_rect()
+			expect(Rect2(Vector2.ZERO,Vector2(dims)).grow(2).encloses(box) and box.size.y >= 43.9,"Market "+prefix+" "+str(dims)+" "+str(box))
+	_main.close_active_modal()
 	_main.load_raid()
 	await _frames(3)
 	_main.current_world.player.is_bleeding = true

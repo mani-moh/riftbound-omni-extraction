@@ -78,3 +78,64 @@ func run(main, gs, expect: Callable) -> void:
 	expect.call(gs.stash.get("River Fillet") == 1 and gs.credits > 650,"one payout per cast")
 	main.close_active_modal()
 	gs.reset_to_fresh_defaults()
+	_boundaries(gs,expect)
+	gs.reset_to_fresh_defaults()
+
+func _boundaries(gs, expect: Callable) -> void:
+	var q := CitadelMarket.quote("deal_titanium")
+	gs.faction_rep.vanguard = 500
+	expect.call(CitadelMarket.purchase(q).error != "" and gs.credits == 650,"stale discount rejected")
+	expect.call(CitadelMarket.quote("deal_titanium").cost == 208 and CitadelMarket.quote("crate").cost == 190,"Exalted prices")
+	for outcome in ProgressionEngine.CRATE_TABLE:
+		expect.call(outcome.bonus_credits < gs.get_mystery_crate_cost(),"crate cashback bounded")
+	for model in Registry.WEAPONS:
+		var price: int = Registry.WEAPONS[model].cost
+		if price > 0: expect.call(WorkshopGear.resale_price(model)<price,"no retail profit: "+model)
+	gs.market_stock = {"day":CitadelMarket.day()+1,"sold":{"deal_titanium":true}}
+	expect.call(CitadelMarket.sold_today("deal_titanium"),"clock rewind holds stock")
+	gs.market_stock.day = CitadelMarket.day()-1
+	expect.call(not CitadelMarket.sold_today("deal_titanium"),"next day restocks")
+	var legacy: Dictionary = gs.serialize()
+	legacy.erase("market_stock")
+	gs.hydrate(legacy)
+	expect.call(gs.market_stock.is_empty(),"legacy market starts stocked")
+	var uid: String = gs.kit.issue_weapon("sg_breach","Purchased")
+	gs.equip_weapon_to_slot(uid,1)
+	var risk: Dictionary = gs.compute_risked_loadout()
+	gs.faction_rep.vanguard = 0
+	expect.call(not gs.purchase_insurance(risk).ok,"policy requires current premium")
+	expect.call(gs.purchase_insurance().ok and gs.credits == 500,"insurance debit")
+	gs.faction_rep.vanguard = 500
+	expect.call(gs.cancel_insurance().refund == 150 and gs.credits == 650,"exact refund after discount")
+	gs.equip_weapon_to_slot("",1)
+	gs.weapon_attachments[uid] = {"Optic":"holo_sight"}
+	var offer := WorkshopGear.sale_preview(uid)
+	expect.call(offer.parts.Optic == "holo_sight" and offer.rounds == 8 and offer.price == 160,"quote exact returned goods")
+	gs.weapon_infusions[uid] = {"name":"Soulbound","level":1}
+	expect.call(WorkshopGear.sale_preview(uid).error != "" and WorkshopGear.sale_preview("ar_vanguard").error != "","protected guns never for sale")
+	gs.weapon_infusions.erase(uid)
+	gs.stash.Wood = 1800
+	var before: Dictionary = gs.serialize()
+	for id in ["deal_titanium","clinic","crate","Kinetic"]:
+		expect.call(CitadelMarket.purchase(CitadelMarket.quote(id)).error != "" and gs.serialize() == before,"overflow refuses "+id)
+	expect.call(WorkshopGear.sale_preview(uid).error != "","no room for returned parts")
+	gs.reset_to_fresh_defaults()
+	gs.stash[DRIVE] = 1
+	var lines: Array = gs.quote_stash_sale().entries
+	gs.selected_trade_faction = "vanguard"
+	expect.call(gs.donate_contraband_to_faction("black_market",lines).items_donated == 0,"reject stale faction")
+	expect.call(gs.donate_contraband_to_faction("vanguard",lines).items_donated == 1 and SaveManager.load_game() and gs.faction_rep.vanguard == 20 and not gs.stash.has(DRIVE),"donate once and reload")
+	gs.credits = 10000
+	for ability in [false,true]:
+		var defs := Registry.ABILITIES if ability else Registry.COMPANIONS
+		var owned: Array = gs.unlocked_abilities if ability else gs.unlocked_companions
+		for id in defs:
+			if id in owned: continue
+			var balance: int = gs.credits
+			SaveManager.simulate_local_write_failure = true
+			var error := CitadelMarket.recruit(id,ability,false)
+			SaveManager.simulate_local_write_failure = false
+			expect.call(error != "" and gs.credits == balance and id not in (gs.unlocked_abilities if ability else gs.unlocked_companions),"recruit rollback")
+			expect.call(CitadelMarket.recruit(id,ability,false) == "" and CitadelMarket.recruit(id,ability,false) != "" and gs.credits == balance-defs[id].cost,"recruit once")
+			break
+	expect.call(CitadelMarket.upgrade("multitool_tier",1) == "" and CitadelMarket.upgrade("multitool_tier",1) != "" and gs.multitool_tier == 2,"stale tier cannot skip cost")
