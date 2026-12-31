@@ -790,13 +790,15 @@ const CONTRACTS: Array[Dictionary] = [
 	{"id": "c_kill_6", "name": "Eliminate 6 Hostiles", "type": "kills", "target": 6, "faction": "vanguard", "credits": 240, "xp": 140, "rep": 60},
 	{"id": "c_harvest_5", "name": "Harvest 5 Nodes", "type": "harvests", "target": 5, "faction": "wildkeepers", "credits": 200, "xp": 120, "rep": 55},
 	{"id": "c_loot_400", "name": "Secure 400 Loot Value", "type": "loot_value", "target": 400, "faction": "black_market", "credits": 260, "xp": 150, "rep": 65},
-	{"id": "c_vault_1", "name": "Hack 1 Vault", "type": "vaults", "target": 1, "faction": "black_market", "credits": 320, "xp": 180, "rep": 80},
-	{"id": "c_boss_1", "name": "Defeat Sector Apex Boss", "type": "bosses", "target": 1, "faction": "chrono_order", "credits": 580, "xp": 340, "rep": 140},
-	{"id": "c_build_3", "name": "Build 3 Modules", "type": "builds", "target": 3, "faction": "synth_guild", "credits": 210, "xp": 130, "rep": 60},
-	{"id": "c_deploy_4", "name": "Deploy 4 Modules", "type": "builds", "target": 4, "faction": "synth_guild", "credits": 260, "xp": 155, "rep": 70},
+	{"id": "c_vault_1", "name": "Hack 1 Vault", "type": "vaults", "target": 1, "faction": "black_market", "credits": 320, "xp": 180, "rep": 80, "requires": "c_loot_400"},
+	{"id": "c_boss_1", "name": "Defeat Sector Apex Boss", "type": "bosses", "target": 1, "faction": "chrono_order", "credits": 580, "xp": 340, "rep": 140, "requires": "c_lore_1"},
+	{"id": "c_build_3", "name": "Build 3 Modules", "type": "builds", "target": 3, "faction": "synth_guild", "credits": 210, "xp": 130, "rep": 60, "requires": "c_splint_1"},
+	{"id": "c_deploy_4", "name": "Deploy 4 Modules", "type": "builds", "target": 4, "faction": "synth_guild", "credits": 260, "xp": 155, "rep": 70, "requires": "c_build_3"},
 	{"id": "c_extract_1", "name": "Complete 1 Clean Extraction", "type": "extracts", "target": 1, "faction": "vanguard", "credits": 300, "xp": 180, "rep": 75},
-	{"id": "c_kill_12", "name": "Eliminate 12 Hostiles", "type": "kills", "target": 12, "faction": "vanguard", "credits": 440, "xp": 260, "rep": 110},
-	{"id": "c_harvest_9", "name": "Harvest 9 Nodes", "type": "harvests", "target": 9, "faction": "wildkeepers", "credits": 360, "xp": 210, "rep": 95},
+	{"id": "c_kill_12", "name": "Eliminate 12 Hostiles", "type": "kills", "target": 12, "faction": "vanguard", "credits": 440, "xp": 260, "rep": 110, "requires": "c_kill_6"},
+	{"id": "c_harvest_9", "name": "Harvest 9 Nodes", "type": "harvests", "target": 9, "faction": "wildkeepers", "credits": 360, "xp": 210, "rep": 95, "requires": "c_harvest_5"},
+	{"id": "c_splint_1", "name": "Craft a Field Splint at home", "type": "splints", "faction": "synth_guild", "target": 1, "credits": 100, "xp": 60, "rep": 50},
+	{"id": "c_lore_1", "name": "Decode a Rift Lore terminal", "type": "lore", "faction": "chrono_order", "target": 1, "credits": 100, "xp": 60, "rep": 50},
 ]
 
 const DAILY_DEALS: Array[Dictionary] = [
