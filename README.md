@@ -49,6 +49,13 @@ See [Sprint 9.7 verification and tuning](docs/releases/sprint-9.7.tdd.md).
 
 See [Sprint 10 verification and tuning](docs/releases/sprint-10.tdd.md).
 
+## Sprint 10.5 • Harvesting and salvage
+
+- Multitool speed now affects the live harvest rhythm. Resource nodes and salvage expose source tiers and biome metadata, with readable capability locks and preserved full-pouch retry behavior.
+- Fishing uses a deterministic catch resolver and validates its complete material/fillet bundle before awarding credits or trophies, so full storage leaves the catch unchanged.
+
+See [Sprint 10.5 verification and tuning](docs/releases/sprint-10.5.tdd.md).
+
 ## Sprint 9 • Extraction and navigation
 
 Choose **Plan Exit** in the deployment brief to start with a waypoint. You can change it in the field. Open **M / Map** for the live sector or **O / Exfils** for just the routes and breaker. Drag to pan, scroll or pinch to zoom, and select a marker or list entry to track it. Tap empty ground to place a personal pin. **Fit** shows the sector; **Center** returns to your position. The world keeps moving. On a controller use View for the map, the left stick to pan, triggers to zoom, and right-stick click to recenter. East interacts in play and goes back in menus. South confirms; LB goes to the previous Hub tab.

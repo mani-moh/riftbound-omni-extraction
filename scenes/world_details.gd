@@ -49,7 +49,7 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 	var interactables: Array[Dictionary] = []
 	var barrels: Array[Dictionary] = []
 
-	var mat_keys: Array = Registry.MATERIALS.keys()
+	var mat_keys: Array[String] = HarvestingEngine.materials_for_biome(str(biome.get("id", "")))
 	var metal_dark: StandardMaterial3D = ArchitecturalKit.make_pbr_mat("metal", Color("#1e293b"), 0.4, 0.72)
 
 	# 28 Harvestable Resource Nodes (faceted crystal/ore clusters snapped to terrain)
@@ -57,7 +57,8 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 		var ang: float = rng.randf_range(0.0, TAU)
 		var dist: float = rng.randf_range(16.0, 160.0)
 		var pos: Vector3 = _snap(cos(ang) * dist, sin(ang) * dist)
-		var mat_name: String = str(mat_keys[i % mat_keys.size()])
+		var mat_name: String = mat_keys[i % mat_keys.size()]
+		var source_info: Dictionary = HarvestingEngine.get_source_info(mat_name, str(biome.get("id", "")))
 		var mcol: Color = Color.html(str(Registry.MATERIALS[mat_name]["color"]))
 		var node: StaticBody3D = StaticBody3D.new()
 		node.name = "ResNode_%d" % i
@@ -98,7 +99,7 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 		node.position = pos
 		node.set_meta("node_idx", i)
 		parent.add_child(node)
-		resource_nodes.append({"id": i, "mat": mat_name, "hp": 80.0, "max_hp": 80.0, "pos": pos, "node": node, "alive": true})
+		resource_nodes.append({"id": i, "mat": mat_name, "source_tier": int(source_info.get("source_tier", 1)), "biome_id": str(biome.get("id", "")), "sources": source_info.get("sources", []), "hp": 80.0, "max_hp": 80.0, "pos": pos, "node": node, "alive": true})
 
 	# 14 Destructible Salvage Props (all 6 archetypes)
 	for i: int in range(14):
@@ -134,7 +135,8 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 		prop.position = pos
 		prop.set_meta("salvage_idx", i)
 		parent.add_child(prop)
-		salvage_props.append({"id": i, "arch": str(arch["id"]), "hp": float(arch["hp"]), "max_hp": float(arch["hp"]), "pos": pos, "node": prop, "mesh": mi, "alive": true})
+		var salvage_info: Dictionary = SalvageEngine.get_source_info(str(arch["id"]))
+		salvage_props.append({"id": i, "arch": str(arch["id"]), "source_tier": int(salvage_info.get("source_tier", 1)), "sources": salvage_info.get("sources", []), "biome_id": str(biome.get("id", "")), "hp": float(arch["hp"]), "max_hp": float(arch["hp"]), "pos": pos, "node": prop, "mesh": mi, "alive": true})
 
 	# 10 Explosive Barrels
 	var barrel_mat: StandardMaterial3D = ArchitecturalKit.make_pbr_mat("metal", Color("#dc2626"), 0.35, 0.6, Color("#f97316"), 0.45)

@@ -2808,6 +2808,10 @@ func _hit_resource_node(rn: Dictionary, inf: Dictionary) -> void:
 func _hit_salvage_prop(sp: Dictionary, dmg: float) -> void:
 	if not bool(sp.get("alive", false)):
 		return
+	var source_info: Dictionary = SalvageEngine.get_source_info(str(sp["arch"]))
+	if GameState.multitool_tier < int(source_info.get("source_tier", 1)):
+		EventBus.notification_pushed.emit("Requires Multitool tier %d for this salvage." % int(source_info.get("source_tier", 1)), "#fb7185")
+		return
 	var res: Dictionary = SalvageEngine.apply_damage(str(sp["arch"]), float(sp["hp"]), dmg, GameState.has_mutator("Double Loot"))
 	sp["hp"] = float(res["remaining_hp"])
 	emit_noise(sp["pos"], 26.0)
