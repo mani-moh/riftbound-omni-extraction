@@ -311,6 +311,8 @@ func _build_deploy_tab() -> void:
 	b_hdr.add_theme_font_override("font", UiTheme.get_bold_font())
 	b_hdr.add_theme_color_override("font_color", UiTheme.BORDER_CYAN)
 	bv.add_child(b_hdr)
+	var feature := SectorLayout.feature(bdata.id)
+	_contract_label(bv,"%s • %s • %s patrol • %s" % [feature.name,LootEngine.get_container_title(feature.cache),feature.faction,bdata.weather],UiTheme.ACCENT_AMBER)
 
 	var mut_s: String = ", ".join(GameState.selected_mutators) if not GameState.selected_mutators.is_empty() else "None"
 	var packed_summary: String = "Rig %d/%d · Bag %d/%d · Safe %d/%d · Pouch %d/%d" % [
@@ -568,8 +570,11 @@ func _build_deploy_tab() -> void:
 		btn.pressed.connect(func() -> void:
 			if not GameState.session.can_edit_home():
 				return
+			var previous := GameState.selected_biome
 			GameState.selected_biome = bid
-			SaveManager.save_game()
+			if not SaveManager.save_game():
+				GameState.selected_biome = previous
+				EventBus.notification_pushed.emit("Save failed. Sector selection restored.","#fb7185")
 			refresh_ui()
 		)
 		b_grid.add_child(btn)

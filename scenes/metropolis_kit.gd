@@ -10,12 +10,13 @@ static func build_urban_props(parent: Node3D, accent: Color, seed_val: int) -> v
 	var metal: StandardMaterial3D = ArchitecturalKit.make_pbr_mat("metal", Color("#283446"), 0.38, 0.72, Color.BLACK, 0.0, 0.5)
 	var trim: StandardMaterial3D = ArchitecturalKit.make_pbr_mat("crystal", accent, 0.22, 0.35, accent, 0.95)
 
+	var sites := SectorLayout.sites(BiomeKits._active_biome_id)
 	for i: int in range(18):
 		var ang: float = float(i) * (TAU / 18.0)
 		var r: float = rng.randf_range(26.0, 115.0)
 		var wx: float = cos(ang) * r
 		var wz: float = sin(ang) * r
-		if Vector2(wx, wz).distance_to(Vector2(0.0, 92.0)) < 22.0:
+		if SectorLayout.reserved(Vector2(wx,wz),sites,12.0):
 			continue
 		var wy: float = BiomeKits.get_terrain_height(wx, wz)
 

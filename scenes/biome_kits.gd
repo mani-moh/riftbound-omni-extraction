@@ -12,16 +12,7 @@ static var _noise_main: FastNoiseLite = null
 static var _noise_detail: FastNoiseLite = null
 static var _terrain_style: Dictionary = {}
 
-const CLEARINGS: Array[Dictionary] = [
-	{"pos": Vector2(0.0, 0.0), "inner": 18.0, "outer": 34.0},
-	{"pos": Vector2(0.0, 92.0), "inner": 22.0, "outer": 38.0},
-	{"pos": Vector2(0.0, -72.0), "inner": 11.0, "outer": 22.0},
-	{"pos": Vector2(-84.0, 42.0), "inner": 11.0, "outer": 22.0},
-	{"pos": Vector2(88.0, -34.0), "inner": 11.0, "outer": 22.0},
-	{"pos": Vector2(-42.0, -38.0), "inner": 8.0, "outer": 16.0},
-	{"pos": Vector2(52.0, 46.0), "inner": 8.0, "outer": 16.0},
-	{"pos": Vector2(-26.0, 24.0), "inner": 9.0, "outer": 17.0},
-]
+static var _clearings: Array[Dictionary] = []
 
 const BIOME_TERRAIN_PROFILES: Dictionary = {
 	"shattered_metropolis": {"amp": 7.5, "freq": 0.0055, "ridge": false, "crater": false, "preset": "concrete", "grid": 0.07},
@@ -87,7 +78,7 @@ static func _sample_raw_height(x: float, z: float) -> float:
 	# Smoothly flatten clearings for spawn, boss arena, extraction pads, and POIs
 	var mask: float = 1.0
 	var p2: Vector2 = Vector2(x, z)
-	for cl: Dictionary in CLEARINGS:
+	for cl: Dictionary in _clearings:
 		var cpos: Vector2 = cl["pos"]
 		var d2: float = p2.distance_to(cpos)
 		var inner_r: float = float(cl["inner"])
@@ -102,6 +93,10 @@ static func _sample_raw_height(x: float, z: float) -> float:
 static func build_biome_terrain(parent: Node3D, biome: Dictionary) -> void:
 	var bid: String = str(biome.get("id", "shattered_metropolis"))
 	_active_biome_id = bid
+	_clearings = [{"pos":Vector2.ZERO,"inner":18.0,"outer":34.0},{"pos":SectorLayout.ARENA,"inner":22.0,"outer":38.0}]
+	for site: Vector2 in SectorLayout.sites(bid):
+		var pad := site in SectorLayout.EXITS.values() or site == SectorLayout.BREAKER
+		_clearings.append({"pos":site,"inner":24.0 if pad else 14.0,"outer":38.0 if pad else 25.0})
 	_terrain_style = BIOME_TERRAIN_PROFILES.get(bid, BIOME_TERRAIN_PROFILES["shattered_metropolis"])
 	var seed_val: int = bid.hash() & 0x7fffffff
 
@@ -243,18 +238,33 @@ static func _populate_biome_landmarks(landmarks: Node3D, bid: String, ground_col
 	var accent_mat: StandardMaterial3D = ArchitecturalKit.make_pbr_mat("crystal", accent_col, 0.16, 0.3, accent_col, 1.55, 0.5)
 	var energy_mat: ShaderMaterial = ArchitecturalKit.make_energy_mat(accent_col, accent_col.lightened(0.35), 8.0, 0.7, 0.68, 1.65, 0.35)
 
+	var sites := SectorLayout.sites(bid)
+	var feature := SectorLayout.feature(bid)
 	for i: int in range(36):
 		var angle: float = float(i) * (TAU / 36.0) + rng.randf_range(-0.07, 0.07)
 		var dist: float = rng.randf_range(44.0, 255.0)
 		var wx: float = cos(angle) * dist
 		var wz: float = sin(angle) * dist
-		if Vector2(wx, wz).distance_to(Vector2(0.0, 92.0)) < 26.0:
+		if i == 0:
+			var anchor: Vector2 = feature.xz + feature.xz.normalized()*13.0
+			wx = anchor.x
+			wz = anchor.y
+		elif SectorLayout.reserved(Vector2(wx,wz),sites,16.0):
 			continue
 		var wy: float = get_terrain_height(wx, wz)
 		var root: StaticBody3D = StaticBody3D.new()
 		root.position = Vector3(wx, wy, wz)
 		root.rotation_degrees.y = rng.randf_range(0.0, 360.0)
 		landmarks.add_child(root)
+		if i == 0:
+			root.name = "RegionalLandmark"
+			var signpost := Label3D.new()
+			signpost.text = feature.name
+			signpost.position.y = 7.5
+			signpost.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			signpost.font_size = 72
+			signpost.outline_size = 10
+			root.add_child(signpost)
 
 		match bid:
 			"shattered_metropolis":

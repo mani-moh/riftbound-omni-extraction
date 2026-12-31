@@ -11,6 +11,7 @@ const DRONE_SCENE: PackedScene = preload("res://scenes/CollectorDrone.tscn")
 const CONTRAPTION_SCENE: PackedScene = preload("res://scenes/ContraptionRoot.tscn")
 
 var biome: Dictionary = {}
+var landmark := {}
 var player: CharacterBody3D
 var companion: Node3D
 var drone: Node3D
@@ -164,6 +165,9 @@ func _ready() -> void:
 	add_child(fx_container)
 
 	vfx_pool.attach_to_scene(self)
+	landmark = SectorLayout.feature(biome.id)
+	landmark.pos = WorldDetails._snap(landmark.xz.x,landmark.xz.y)+Vector3.UP*0.7
+	landmark.status = "T%d • %s" % [WorldDetails.get_threat_tier(landmark.pos),landmark.faction]
 	var details: Dictionary = WorldDetails.populate_sector_details(self, biome)
 	resource_nodes = details["resource_nodes"]
 	salvage_props = details["salvage_props"]
@@ -217,6 +221,12 @@ func _spawn_initial_enemies() -> void:
 		var fac: String = role[1]
 		var ex: float = cos(ang) * dist
 		var ez: float = sin(ang) * dist
+		if i < 2:
+			fac = landmark.faction
+			arch = SectorLayout.PATROLS[fac][i]
+			var at: Vector2 = landmark.xz + landmark.xz.normalized().orthogonal()*(10 if i == 0 else -10)
+			ex = at.x
+			ez = at.y
 		_spawn_enemy(Vector3(ex, BiomeKits.get_terrain_height(ex, ez) + 0.6, ez), arch, fac, float(diff["hp_mult"]), float(diff["dmg_mult"]))
 
 
@@ -270,7 +280,7 @@ func _spawn_enemy(pos: Vector3, arch: String, fac: String, hp_mult: float, dmg_m
 func _spawn_sector_boss() -> void:
 	var diff: Dictionary = Registry.DIFFICULTIES.get(GameState.get_active_difficulty(), Registry.DIFFICULTIES["Standard"])
 	boss = BOSS_SCENE.instantiate()
-	boss.position = Vector3(0.0, BiomeKits.get_terrain_height(0.0, 92.0) + 0.25, 92.0)
+	boss.position = WorldDetails._snap(SectorLayout.ARENA.x,SectorLayout.ARENA.y)+Vector3.UP*0.25
 	add_child(boss)
 	boss.setup_for_biome(biome, float(diff["hp_mult"]),float(diff["dmg_mult"]))
 	boss.stalker_requested.connect(_summon_stalker)
@@ -1958,10 +1968,13 @@ func _draw_boundary(at: Vector3) -> void:
 
 func navigation_points() -> Array[Dictionary]:
 	var points := get_extraction_status_list()
+	points.append(landmark)
 	var jett := GameState.is_npc_passive_active("jett")
 	for it in interactables:
 		if it.get("used",false): continue
 		if it.kind == "extract_breaker": points.append({"id":it.id,"kind":"breaker","name":"Transit breaker • alarm","pos":it.pos})
+		elif it.kind == "crate" and it.get("surveyed",false):
+			points.append({"id":"crate:"+str(it.id),"kind":"cache","name":it.title,"pos":it.pos,"status":"T%d" % it.threat_tier})
 		elif it.kind in ["vault","lore"] and (it.get("surveyed",false) or (it.kind=="vault" and jett)):
 			points.append({"id":str(it.id),"kind":it.kind,"name":str(it.kind).capitalize(),"pos":it.pos})
 	for rn in resource_nodes:
@@ -1991,7 +2004,7 @@ func _survey(delta: float) -> void:
 	for rn in resource_nodes:
 		if rn.pos.distance_squared_to(player.global_position)<625: rn.surveyed = true
 	for it in interactables:
-		if it.kind in ["vault","lore"] and it.pos.distance_squared_to(player.global_position)<225: it.surveyed = true
+		if it.kind in ["vault","lore","crate"] and it.pos.distance_squared_to(player.global_position)<225: it.surveyed = true
 	if not waypoint_id.is_empty(): track_target(waypoint_id)
 
 

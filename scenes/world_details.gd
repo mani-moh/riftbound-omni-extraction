@@ -4,8 +4,8 @@ extends RefCounted
 ## jump pads, explosive barrels, and 3 extraction beacons snapped cleanly to 3D terrain height.
 
 
-const BOSS_SANCTUM_XZ := Vector2(0.0, 92.0)
-const VAULT_XZS: Array[Vector2] = [Vector2(-42.0, -38.0), Vector2(52.0, 46.0)]
+const BOSS_SANCTUM_XZ := SectorLayout.ARENA
+const VAULT_XZS := SectorLayout.VAULTS
 
 
 static func get_threat_tier(pos: Vector3) -> int:
@@ -49,6 +49,9 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 	var interactables: Array[Dictionary] = []
 	var barrels: Array[Dictionary] = []
 
+	var sites := SectorLayout.sites(biome.id)
+	var occupied: Array[Vector2] = []
+	var feature := SectorLayout.feature(biome.id)
 	var mat_keys: Array[String] = HarvestingEngine.materials_for_biome(str(biome.get("id", "")))
 	var metal_dark: StandardMaterial3D = ArchitecturalKit.make_pbr_mat("metal", Color("#1e293b"), 0.4, 0.72)
 
@@ -56,7 +59,8 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 	for i: int in range(28):
 		var ang: float = rng.randf_range(0.0, TAU)
 		var dist: float = rng.randf_range(16.0, 160.0)
-		var pos: Vector3 = _snap(cos(ang) * dist, sin(ang) * dist)
+		var at := SectorLayout.relocate(Vector2.from_angle(ang)*dist,sites,occupied)
+		var pos := _snap(at.x,at.y)
 		var mat_name: String = mat_keys[i % mat_keys.size()]
 		var source_info: Dictionary = HarvestingEngine.get_source_info(mat_name, str(biome.get("id", "")))
 		var mcol: Color = Color.html(str(Registry.MATERIALS[mat_name]["color"]))
@@ -106,7 +110,8 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 		var arch: Dictionary = Registry.SALVAGE_ARCHETYPES[i % Registry.SALVAGE_ARCHETYPES.size()]
 		var ang: float = rng.randf_range(0.0, TAU)
 		var dist: float = rng.randf_range(18.0, 140.0)
-		var pos: Vector3 = _snap(cos(ang) * dist, sin(ang) * dist)
+		var at := SectorLayout.relocate(Vector2.from_angle(ang)*dist,sites,occupied)
+		var pos := _snap(at.x,at.y)
 		var scol: Color = Color.html(str(arch["color"]))
 		var prop: StaticBody3D = StaticBody3D.new()
 		prop.name = "Salvage_%d" % i
@@ -143,7 +148,8 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 	for i: int in range(10):
 		var ang: float = rng.randf_range(0.0, TAU)
 		var dist: float = rng.randf_range(22.0, 110.0)
-		var pos: Vector3 = _snap(cos(ang) * dist, sin(ang) * dist)
+		var at := SectorLayout.relocate(Vector2.from_angle(ang)*dist,sites,occupied)
+		var pos := _snap(at.x,at.y)
 		var barrel: StaticBody3D = StaticBody3D.new()
 		barrel.name = "Barrel_%d" % i
 		barrel.add_to_group("explosive_barrel")
@@ -174,7 +180,7 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 			"id": "exfil_perimeter",
 			"name": "PERIMETER EXFIL",
 			"type": "Perimeter",
-			"xz": Vector2(0.0, -118.0),
+			"xz": SectorLayout.EXITS.Perimeter,
 			"col": "#4ade80",
 			"mult_text": "1.0x",
 			"req_text": "Always Open · 12s Quiet Hold",
@@ -184,7 +190,7 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 			"id": "exfil_powered",
 			"name": "POWERED TRANSIT EXFIL",
 			"type": "Powered",
-			"xz": Vector2(-96.0, 48.0),
+			"xz": SectorLayout.EXITS.Powered,
 			"col": "#38bdf8",
 			"mult_text": "1.25x",
 			"req_text": "Place Solar/Rift Gen <24m OR Flip Breaker",
@@ -194,7 +200,7 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 			"id": "exfil_skiff",
 			"name": "PAID SKY-SKIFF EXFIL",
 			"type": "Skiff",
-			"xz": Vector2(92.0, 44.0),
+			"xz": SectorLayout.EXITS.Skiff,
 			"col": "#fbbf24",
 			"mult_text": "1.20x",
 			"req_text": "150 cr OR 1 Beacon Token · 10s Airlift",
@@ -204,7 +210,7 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 			"id": "exfil_siege",
 			"name": "LOUD FLARE / RIFT PORTAL",
 			"type": "Loud",
-			"xz": Vector2(88.0, -54.0),
+			"xz": SectorLayout.EXITS.Loud,
 			"col": "#c084fc",
 			"mult_text": "1.50x / 1.80x",
 			"req_text": "32s Loud (1.5x) or 24s Rift w/ Vault/Boss (1.8x)",
@@ -250,7 +256,7 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 
 		# Spawn nearby Breaker Switch 14m from Powered Transit Exfil
 		if str(bspec["type"]) == "Powered":
-			var br_pos: Vector3 = _snap(xz.x + 14.0, xz.y - 6.0)
+			var br_pos: Vector3 = _snap(SectorLayout.BREAKER.x,SectorLayout.BREAKER.y)
 			var br_box: MeshInstance3D = MeshInstance3D.new()
 			var bbm: BoxMesh = BoxMesh.new()
 			bbm.size = Vector3(1.1, 1.9, 0.7)
@@ -301,7 +307,9 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 		var ckind: String = str(cdef["ckind"])
 		var cdist: float = rng.randf_range(16.0, 92.0) if ci < 4 else rng.randf_range(44.0, 118.0)
 		var cang: float = float(ci) * (TAU / 10.0) + rng.randf_range(-0.25, 0.25)
-		var cp: Vector3 = _snap(cos(cang) * cdist, sin(cang) * cdist)
+		var regional: bool = ci < 4 and ckind == feature.cache
+		var at: Vector2 = SectorLayout.SUPPLY if ci == 0 else feature.xz if regional else SectorLayout.relocate(Vector2.from_angle(cang)*cdist,sites,occupied)
+		var cp := _snap(at.x,at.y)
 		var ctier: int = get_threat_tier(cp)
 		var csz: Vector3 = cdef["sz"]
 		var cm2: MeshInstance3D = MeshInstance3D.new()
@@ -315,6 +323,7 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 		var ctitle: String = LootEngine.get_container_title(ckind)
 		interactables.append({
 			"kind": "crate",
+			"regional":regional,
 			"container_kind": ckind,
 			"title": ctitle,
 			"id": "%s_%d" % [ckind, ci],
@@ -328,7 +337,7 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 		})
 
 	# Lore Terminal
-	var lore_pos: Vector3 = _snap(18.0, -22.0)
+	var lore_pos: Vector3 = _snap(SectorLayout.LORE.x,SectorLayout.LORE.y)
 	var lm: MeshInstance3D = MeshInstance3D.new()
 	var lbm: BoxMesh = BoxMesh.new()
 	lbm.size = Vector3(1.0, 2.2, 0.55)
@@ -339,7 +348,7 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 	interactables.append({"kind": "lore", "id": "lore_%s" % str(biome["id"]), "label": "[E] Decode Rift Lore Terminal", "pos": lore_pos + Vector3(0, 1.0, 0), "range": 4.0, "used": false})
 
 	# Fishing Basin
-	var fish_pos: Vector3 = _snap(-26.0, 24.0)
+	var fish_pos: Vector3 = _snap(SectorLayout.BASIN.x,SectorLayout.BASIN.y)
 	var fm: MeshInstance3D = MeshInstance3D.new()
 	var fpm: CylinderMesh = CylinderMesh.new()
 	fpm.top_radius = 6.5
@@ -352,7 +361,7 @@ static func populate_sector_details(parent: Node3D, biome: Dictionary) -> Dictio
 	interactables.append({"kind": "fish_spot", "id": "fish_basin", "label": "[E] Cast Fishing Line", "pos": fish_pos + Vector3(0, 0.5, 0), "range": 7.5})
 
 	# Jump Pad
-	var jp_pos: Vector3 = _snap(14.0, 14.0)
+	var jp_pos: Vector3 = _snap(SectorLayout.JUMP.x,SectorLayout.JUMP.y)
 	var jpm: MeshInstance3D = MeshInstance3D.new()
 	var jcm: CylinderMesh = CylinderMesh.new()
 	jcm.top_radius = 1.65

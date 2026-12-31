@@ -302,6 +302,7 @@ func refresh_ui() -> void:
 		line += "\nTravel ~%.0fs • ring in %.0fs • margin ~%+.0fs" % [p.travel,p.arrival,p.margin]
 		if GameState.settings.get("disable_storm_damage",false): line += "\nRing damage OFF • visual boundary only"
 		if p.status in ["PAUSED","ACTIVE"]: line += "\n%.2fs remaining • assumes immediate recovery" % (p.hold-_world.raid_loop.extract_progress)
+	elif p.kind == "landmark": line += "\n%s • survey nearby supplies" % LootEngine.get_container_title(p.cache)
 	elif p.kind=="breaker": line += "\nUse at switch • alarm draws hostiles"
 	else: line += "\nSector coordinates  %.0f / %.0f" % [p.pos.x,p.pos.z]
 	if p.kind == objective: line += "\n"+ContractBoard.ticker()
