@@ -174,7 +174,13 @@ func _branches(main,gs,expect: Callable) -> void:
 	hub.select_tab("Market & Contracts")
 	var pin: Button = lookup.button(hub,"Pin • Decode a Rift Lore terminal")
 	expect.call(pin != null and not pin.disabled,"accessible Chrono pin")
-	if pin: pin.pressed.emit()
+	if pin:
+		pin.grab_focus()
+		pin.pressed.emit()
+		await main.get_tree().process_frame
+		await main.get_tree().process_frame
+		var rebuilt: Button = lookup.button(hub,"Unpin • Decode a Rift Lore terminal")
+		expect.call(rebuilt != null and rebuilt.has_focus(),"pin action preserves keyboard focus")
 	expect.call(gs.pinned_contract == "c_lore_1","home pin targets terminal")
 	main.close_active_modal()
 	main.load_raid()
