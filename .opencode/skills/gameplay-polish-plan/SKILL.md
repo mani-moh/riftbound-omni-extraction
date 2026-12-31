@@ -7,6 +7,24 @@ description: Plan a game systems overhaul or a sequence of polish sprints. Audit
 
 Use this when a player or developer wants to make an existing game coherent. Scale the depth to the request. If asked to pause for review, deliver the proposal and stop before editing the game. After approval, carry the accepted decisions into implementation and verification without reopening settled questions.
 
+## Default depth for Riftbound sprint proposals
+
+For this project, “use the skill,” a new sprint request, or a request to plan/audit a subsystem means a **full evidence-backed proposal by default**, at the depth of the Sprint 7 planning/audit work. Do not reduce it to a short recommendation and a few bullet points unless the user explicitly asks for a brief version.
+
+Before requesting approval, inspect the live project and produce a decision-ready packet containing:
+
+1. The player promise and a concrete before/after journey.
+2. Authoritative project/platform constraints, protected behavior/data, and the verified current test baseline.
+3. A source-by-source audit of the actual journey, with findings labeled as reproduced, code-inspected, assumed, or proposed. Follow data and actions through definitions, UI/input, validation, costs, inventory/state ownership, runtime use, interruption, loss/settlement, and save/reload as applicable.
+4. An evidence table with **observed behavior, source/reproduction, player consequence, proposed rule, and verification**. Count live content and trace its reachable sources/uses when economy or progression is in scope.
+5. Worked stock/cost/state accounting when resources are involved, plus boundary and abuse cases.
+6. A context matrix for home, field, interrupted, and settling (or the actual relevant contexts), defining legal actions, costs, destination, owner, and failure behavior.
+7. An original local adaptation of relevant design principles, including one explicit trade-off.
+8. A thin end-to-end journey, dependency-ordered implementation stages, measurable acceptance criteria, and platform-specific verification limits.
+9. Clear scope, deferred work, consequential defaults, and a short example of the proposed player experience.
+
+Use Sprint 7’s proposal/audit as a depth benchmark: inspect coupled construction/power/estate paths, surface reproduced defects and exact transaction boundaries, and state how each guarantee is tested. Sprint 6’s bill and reachability accounting is the benchmark for economy-facing work. Never imply source inspection is playtesting, and never claim a test result that was not run. Present the packet and wait for approval before implementation when the sprint is a new overhaul.
+
 ## 1. Establish the player promise
 
 Write one sentence describing the new decision the player should be able to make. Give a concrete before-and-after example. Record the authoritative project, platform constraints, art direction, save compatibility, protected items and previous test baseline. Identify what must remain fun and fast even on a fresh save.
