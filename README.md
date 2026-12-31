@@ -23,6 +23,14 @@ Open **K → Market & Contracts**. Selling exchanges all listed contraband and i
 - Compare selling a spare weapon with dismantling it. The buyback price accounts for wear and caps the full-condition price of craftable models at 80% of the fabrication fee. Make room for returned rounds and fittings. Insurance refunds the premium paid when you cancel before departure.
 - Each cast pays once. After a successful catch, allow two seconds for the next cast. If storage is full, free space and retry in the same world to collect the held catch.
 
+## Sector bosses
+
+The boss panel shows phase, shield, health and the current attack countdown. Leave marked lanes and ground blasts, avoid lingering pools and put solid cover between you and travelling shots. A nearby Holo Decoy can draw a cast. Aim for the glowing front core during phase changes. Hunters marked **ELITE** carry their designation on their satchels.
+
+Defeating an apex opens the Rift exit and drops a Sanctum Chest. The unique trophy stays with you on a settled loss. Extract to bank field contracts and recover ordinary chest loot.
+
+[Sprint 12.5 audit](docs/releases/sprint-12.5.plan.md) · [Verification and limits](docs/releases/sprint-12.5.tdd.md)
+
 ## Tactical encounters
 
 Crouch to slip behind patrols. A **?** means an enemy is checking a sound or its last sighting. **!** marks visual confirmation. Nearby allies can investigate that position. Move behind solid cover and change direction before the search reaches you. A Holo Decoy can draw attention; collector drones also make noise when gathering resources.
