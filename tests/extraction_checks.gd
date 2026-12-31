@@ -87,6 +87,27 @@ func run(main,gs,expect: Callable) -> void:
 	main.load_raid()
 	await tree.process_frame
 	w=main.current_world
+	key(tree,JOY_BUTTON_BACK,true)
+	var map=main.modals.TacticalMapModal
+	expect.call(main.active_modal==map,"View opens field map")
+	if main.active_modal!=map: main.open_modal("tactical_map")
+	var previous: Vector3=map._radar.player_pos
+	w.player.global_position+=Vector3.RIGHT*9
+	gs.raid_has_vault_core=true
+	for i in 4: await tree.process_frame
+	if map.has_method("select_point"): map._process(0.5)
+	expect.call(map._radar.player_pos!=previous,"map follows live movement")
+	expect.call(map.has_method("select_point"),"selectable tactical map")
+	if map.has_method("select_point"):
+		map.select_point("Rift")
+		expect.call(map._info.text.contains("READY"),"live Rift unlock")
+		map.select_point("Powered")
+		tap(tree,map.track)
+		expect.call(w.waypoint_id=="Powered","screen Track sets Transit waypoint")
+	key(tree,JOY_BUTTON_B,true)
+	expect.call(main.active_modal==null and not w.raid_loop.extracting,"east backs out without interacting")
+	main.close_all_modals()
+	gs.raid_has_vault_core=false
 	visit(w,"Powered")
 	var pos: Vector3=w.player.global_position-Vector3.RIGHT*9
 	pos.y=BiomeKits.get_terrain_height(pos.x,pos.z)
