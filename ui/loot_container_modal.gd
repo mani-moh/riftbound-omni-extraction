@@ -68,7 +68,9 @@ func _build_loot(panel: Panel) -> void:
 		rows.back().fir = not d.get("returned",false)
 	var count := 40
 	for r: Dictionary in rows: count = maxi(count,(int(r.pos)/10+int(r.h))*10)
-	_label(panel,Vector2(16,47),"TIER %d     /     %s    %d of %d     ·     SHIFT-CLICK TO TAKE" % [int(_container.get("threat_tier",1)),"Searching…" if revealed < items.size() else "Searched",revealed,items.size()],DIM,12)
+	var tier: int = int(_container.get("threat_tier", 1))
+	var ceiling := "RARE" if tier == 1 else ("EPIC" if tier == 2 else "RIFT-MYTHIC")
+	_label(panel,Vector2(16,47),"TIER %d • CEILING %s     /     %s    %d of %d     ·     SHIFT-CLICK TO TAKE" % [tier,ceiling,"Searching…" if revealed < items.size() else "Searched",revealed,items.size()],DIM,12)
 	var col := _scroll(panel,"loot",Rect2(15,76,536,410))
 	_add_grid(col,"loot",rows,10,count,51)
 	_label(col,Vector2.ZERO,"Your raid is live. Press E or Esc to close the search.",DIM,13)
@@ -82,9 +84,13 @@ func _collect(idx: int, dest: String, target: int) -> String:
 	var key: String = d.name
 	var qty: int = d.qty
 	var fresh := not bool(d.get("returned",false))
+	var gadget_id := GameState.get_gadget_id_for_display_name(key)
+	if not gadget_id.is_empty():
+		key = GameState.get_gadget_display_name(GameState.normalize_gadget_id(gadget_id))
 	if dest == "": dest = GameState.predict_field_route(key,qty)
 	if dest == "": return "No space. Move a stack or clear a larger area."
-	var meta := LootEngine.get_item_meta(key)
+	var definition_id := str(d.get("definition_id", ""))
+	var meta := LootEngine.get_item_meta(definition_id) if not definition_id.is_empty() else LootEngine.get_item_meta(key)
 	if dest == "equipment":
 		if target not in [0,1] or not meta.has("weapon_id") or qty != 1: return "Choose a combat weapon."
 		if not GameState.kit.can_exchange(GameState.hotbar_weapons[target]): return "No room for the previous weapon."
@@ -134,8 +140,12 @@ func _on_take_all() -> void:
 	if not _can_take(): return
 	var items: Array = _container.loot_items
 	var count := items.size()
+	var blocked: Array[String] = []
 	var i := 0
 	while i < items.size():
-		if not _collect(i,"",-1).is_empty(): i += 1
+		var error := _collect(i,"",-1)
+		if not error.is_empty():
+			blocked.append("%s: %s" % [str(items[i].get("name", "item")), error])
+			i += 1
 	if count > items.size(): _finish_transfer()
-	else: _error("No revealed items fit. Free space or wait for the search.")
+	else: _error("No revealed items fit. " + ("; ".join(blocked.slice(0, 2)) if not blocked.is_empty() else "Wait for the search."))

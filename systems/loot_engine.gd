@@ -33,7 +33,6 @@ const CONSUMABLE_ITEMS: Array[Dictionary] = [
 	{"id": "cons_ammo_crate", "name": "Ammo Crate", "category": "consumable", "rarity": "Uncommon", "base_value": 95, "stackable": true},
 	{"id": "cons_combat_stim", "name": "Combat Stim", "category": "consumable", "rarity": "Rare", "base_value": 155, "stackable": true},
 	{"id": "cons_thermal_tonic", "name": "Thermal Tonic", "category": "consumable", "rarity": "Uncommon", "base_value": 130, "stackable": true},
-	{"id": "cons_vault_keycard", "name": "Vault Keycard", "category": "consumable", "rarity": "Rare", "base_value": 220, "stackable": true},
 ]
 
 const INTEL_ITEMS: Array[Dictionary] = [
@@ -108,7 +107,7 @@ static func _ensure_meta_cache() -> void:
 	for item: Dictionary in INTEL_ITEMS:
 		_register_meta_entry(item)
 	for food: String in Registry.PROVISIONS:
-		_register_meta_entry({"name":food,"category":"provision","base_value":15,"rarity":"Rare" if food == "Aether Berry" else "Common"})
+		_register_meta_entry({"id":"provision_"+food.to_lower().replace(" ","_"),"name":food,"category":"consumable","provision_id":food,"base_value":15,"rarity":"Rare" if food == "Aether Berry" else "Common"})
 	for r: Dictionary in Registry.SMELT_RECIPES + Registry.SHAPED_RECIPES_3X3 + Registry.SHAPED_RECIPES_2X2:
 		if not _meta_cache.has(r.name):
 			_register_meta_entry({"name":r.name,"category":"material","base_value":r.value,"rarity":r.rarity})
@@ -274,6 +273,12 @@ static func get_rarity_rank(rarity: String) -> int:
 	var spec: Dictionary = Registry.RARITIES.get(rarity, Registry.RARITIES["Common"])
 	return int(spec.get("rank", 1))
 
+static func max_rarity_rank(tier: int) -> int:
+	return 3 if tier <= 1 else (4 if tier == 2 else 6)
+
+static func _tier_legal(entry: Dictionary, tier: int) -> bool:
+	return get_rarity_rank(str(entry.get("rarity", "Common"))) <= max_rarity_rank(tier)
+
 
 static func get_highest_rarity(items: Array) -> String:
 	var best_r: String = "Common"
@@ -353,14 +358,36 @@ static func roll_container_loot(container_kind: String, threat_tier: int, luck_m
 			continue
 		used_names[rname] = true
 		out.append(rolled)
+	var legal_out: Array[Dictionary] = []
+	var legal_names := {}
+	for entry: Dictionary in out:
+		if not _tier_legal(entry, tier):
+			var replacement := {}
+			for retry in 12:
+				var candidate := _roll_item_for_category(str(entry.get("category", "material")), tier, eff_luck, rng)
+				if not candidate.is_empty() and _tier_legal(candidate, tier) and not legal_names.has(candidate.name):
+					replacement = candidate
+					break
+			if replacement.is_empty(): continue
+			entry = replacement
+		if legal_names.has(entry.name):
+			continue
+		entry["definition_id"] = str(entry.get("id", ""))
+		entry["source_container"] = container_kind
+		entry["source_tier"] = tier
+		legal_out.append(entry)
+		legal_names[entry.name] = true
 
-	return out
+	return legal_out
 
 
 static func _roll_rarity(tier: int, luck_mult: float, rng: RandomNumberGenerator) -> String:
 	var base: Dictionary = TIER_RARITY_WEIGHTS.get(tier, TIER_RARITY_WEIGHTS[1])
 	var adjusted: Dictionary = {}
+	var max_rank: int = 3 if tier == 1 else (4 if tier == 2 else 6)
 	for r: String in base.keys():
+		if get_rarity_rank(r) > max_rank:
+			continue
 		var w: float = float(base[r])
 		var rk: int = get_rarity_rank(r)
 		if rk >= 3:
@@ -465,7 +492,8 @@ static func _make_rolled_entry(meta: Dictionary, qty: int) -> Dictionary:
 		"total_value": uval * maxi(1, qty),
 		"revealed": false,
 	}
-	for extra_k: String in ["weapon_id", "attachment_id", "armor_set", "armor_slot", "drone_id", "gadget_id"]:
+	out["definition_id"] = str(meta.get("id", ""))
+	for extra_k: String in ["weapon_id", "attachment_id", "armor_set", "armor_slot", "drone_id", "gadget_id", "provision_id"]:
 		if meta.has(extra_k):
 			out[extra_k] = meta[extra_k]
 	return out

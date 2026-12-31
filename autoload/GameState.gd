@@ -989,6 +989,9 @@ func predict_field_route(item_name: String, qty: int = 1) -> String:
 func add_item_to_active_storage(item_name: String, qty: int, mark_fir: bool = false, count_as_world_loot: bool = false) -> bool:
 	if qty <= 0 or item_name.is_empty():
 		return false
+	var gadget_id := get_gadget_id_for_display_name(item_name)
+	if not gadget_id.is_empty():
+		item_name = get_gadget_display_name(normalize_gadget_id(gadget_id))
 	if _get_effective_phase_for_access() == RaidSession.Phase.ACTIVE:
 		var dest_comp: String = predict_field_route(item_name, qty)
 		if dest_comp.is_empty():

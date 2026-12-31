@@ -42,6 +42,13 @@ See [Sprint 9.6 verification and tuning](docs/releases/sprint-9.6.tdd.md).
 
 See [Sprint 9.7 verification and tuning](docs/releases/sprint-9.7.tdd.md).
 
+## Sprint 10 • Loot and discovery
+
+- Loot entries retain stable definitions, source container and threat tier. Tier 1 caps at Rare, Tier 2 at Epic and Tier 3 reaches Rift-Mythic. The search drawer displays the ceiling and explains blocked take-all items.
+- Provisions are consumable loot with canonical identities. Vault Keycards normalize to the usable Vault Bypass Keycard identity while preserving legacy saves and Found-in-Raid accounting.
+
+See [Sprint 10 verification and tuning](docs/releases/sprint-10.tdd.md).
+
 ## Sprint 9 • Extraction and navigation
 
 Choose **Plan Exit** in the deployment brief to start with a waypoint. You can change it in the field. Open **M / Map** for the live sector or **O / Exfils** for just the routes and breaker. Drag to pan, scroll or pinch to zoom, and select a marker or list entry to track it. Tap empty ground to place a personal pin. **Fit** shows the sector; **Center** returns to your position. The world keeps moving. On a controller use View for the map, the left stick to pan, triggers to zoom, and right-stick click to recenter. East interacts in play and goes back in menus. South confirms; LB goes to the previous Hub tab.
