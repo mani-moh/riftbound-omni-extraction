@@ -69,9 +69,9 @@ static func _armor(out: Array, uid: String, field: bool) -> void:
 	var meta := LootEngine.get_item_meta("armor:"+uid)
 	if not meta.has("armor_slot"): return
 	var worn := GameState.kit.armor_uid(meta.armor_slot)==uid
-	var current := float(GameState.armor_durability[meta.armor_slot] if worn else GameState.kit.stored_condition.get(uid,100.0))
+	var current := GameState.kit.armor_condition(uid)
 	var title := PackGrid.label("armor:"+uid)
-	out.append(_quote("inspect:armor:"+uid,"inspection",title,"%s • %.1f / 100 durability\nFull set: %s" % ["Worn" if worn else "Stored",current,Registry.armor_catalog.families[meta.armor_set].set_desc]))
+	out.append(_quote("inspect:armor:"+uid,"inspection",title,"%s • %.1f / 100 durability\nFull set: %s" % ["Worn" if worn else ("Carried" if field else "Stored"),current,Registry.armor_catalog.families[meta.armor_set].set_desc]))
 	_repairs(out,"armor:"+uid,title,current,100.0,GameState.armor_repair_price(100.0-current),field)
 
 static func _repairs(out: Array, target: String,title: String,current: float,maximum: float,price: int,field: bool) -> void:
@@ -79,12 +79,14 @@ static func _repairs(out: Array, target: String,title: String,current: float,max
 	var material := {"Iron":2,"Wood":1} if field else {"Tempered Steel Alloy":1}
 	var q := _quote("repair:"+target,"repair","Repair • "+title,"%s • %.1f → %.1f durability" % ["Emergency patch (75% cap)" if field else "Component repair",current,maxf(limit,current)],0,material)
 	q.limit = limit
+	q.condition = current
 	if limit <= current: q.error = "Above field repair limit." if field else "Already at full condition."
 	out.append(q)
 	if not field and price>0:
 		if GameState.estate_rooms.get("armory",false): price=maxi(1,roundi(price*0.9))
 		var paid := _quote("specialist:"+target,"specialist","Specialist • "+title,"Restore %.1f → %.1f durability for credits." % [current,maximum],price)
 		paid.limit = maximum
+		paid.condition = current
 		out.append(paid)
 
 static func scrap_preview(uid: String) -> Dictionary:
@@ -147,9 +149,26 @@ static func _infusions(out: Array,uid: String,tier: int) -> void:
 		if name==current and lv>=offer.level: q.error = "Already fitted at this level or higher."
 		out.append(q)
 
-static func apply(key: String,id: String) -> String:
-	for q: Dictionary in options(key):
+static func _matching_quotes(key: String,id: String) -> Array:
+	if not GameState.workshop.access(key): return []
+	if id.get_slice(":",1)!="armor": return options(key)
+	if key.get_slice("@",0) not in ["loom_tailor","anvil_reforger"]: return []
+	var uid := id.get_slice(":",2)
+	var field := GameState.session.can_use_field_items()
+	if field:
+		var carried := int(GameState.raid_bag.get("armor:"+uid,0))==1
+		if not carried and not ArmorEngine.SLOTS.any(func(slot): return GameState.kit.armor_uid(slot)==uid): return []
+	elif not GameState.unlocked_armor.get(uid,false): return []
+	var rows := []
+	_armor(rows,uid,field)
+	return rows
+
+static func apply(key: String,id: String,expected := {}) -> String:
+	for q: Dictionary in _matching_quotes(key,id):
 		if q.id != id: continue
+		if not expected.is_empty() and q.has("condition"):
+			for k in ["id","condition","mats","cost","limit"]:
+				if expected.get(k)!=q[k]: return "Repair quote changed. Review the new price and condition."
 		if q.error != "": return q.error
 		var parts := id.split(":")
 		var uid := parts[1] if parts.size()>1 else ""
@@ -161,10 +180,7 @@ static func apply(key: String,id: String) -> String:
 			"repair","specialist":
 				uid = parts[2]
 				if parts[1]=="weapon": GameState.weapon_durability[uid]=q.limit
-				else:
-					var slot: String = LootEngine.get_item_meta("armor:"+uid).armor_slot
-					if GameState.kit.armor_uid(slot)==uid: GameState.armor_durability[slot]=q.limit
-					else: GameState.kit.stored_condition[uid]=q.limit
+				else: GameState.kit.set_armor_condition(uid,q.limit)
 			"temper":
 				GameState.weapon_temper[uid]=int(parts[2])
 				GameState.weapon_durability[uid]=DurabilityEngine.get_max_durability(uid,int(parts[2]))

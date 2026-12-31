@@ -252,11 +252,18 @@ func show_summary(s: Dictionary) -> void:
 			if not stacks.is_empty(): bh_block += "\n • %s: %s" % [key.capitalize(),UiTheme.format_mats(stacks)]
 		sections.append(bh_block)
 
+	var armor_lines := PackedStringArray()
+	for row: Dictionary in s.get("armor_report",[]):
+		armor_lines.append("%s  •  %.1f%%  •  %s" % [PackGrid.label("armor:"+row.uid),row.condition,row.outcome])
+	if not armor_lines.is_empty():
+		armor_lines.append("Individual repair estimate: %d cr • no charge applied" % int(s.get("maintenance_estimate",0)))
+		sections.append("[color=#38bdf8][b]ARMOR REPORT[/b][/color]\n • "+"\n • ".join(armor_lines))
+
 	# 3. Protected and Recovered
 	var prot_lines: Array[String] = []
 	var rec_gear: Array = s.get("recovered_gear", []) as Array
 	if not rec_gear.is_empty():
-		prot_lines.append("Insured Gear Recovered (with wear): " + ", ".join(rec_gear))
+		prot_lines.append("Recovered gear (with wear): " + ", ".join(rec_gear))
 	var prot_bag: Dictionary = s.get("protected_bag_items", {}) as Dictionary
 	if not prot_bag.is_empty():
 		var pb_parts: Array[String] = []

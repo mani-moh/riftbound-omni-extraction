@@ -68,6 +68,9 @@ var _feed_entries: Array[Dictionary] = []
 # Bottom-Left Vitals & Buffs
 var _vitals_panel: PanelContainer
 var _buff_flow: HFlowContainer
+var _armor_status: Control
+var _armor_flash := 0.0
+var _hit_slot := ""
 var _sh_bar: ProgressBar
 var _hp_bar: ProgressBar
 var _st_bar: ProgressBar
@@ -738,6 +741,17 @@ func _build_hud() -> void:
 	vit_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vit_v.add_theme_constant_override("separation", 5)
 	_vitals_panel.add_child(vit_v)
+
+	_armor_status = Control.new()
+	_armor_status.name = "ArmorStatus"
+	_armor_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_armor_status.custom_minimum_size = Vector2(124,29)
+	vit_v.add_child(_armor_status)
+	_armor_status.owner = self
+	_armor_status.unique_name_in_owner = true
+	_armor_status.draw.connect(_draw_protection)
+	EventBus.inventory_changed.connect(_armor_status.queue_redraw)
+	EventBus.armor_hit.connect(_on_armor_hit)
 
 	# Shield row
 	var sh_row: HBoxContainer = _make_vital_header("SHIELD", "110/110", UiTheme.BORDER_CYAN)
@@ -1514,7 +1528,34 @@ func _apply_responsive_layout() -> void:
 	_refresh_hotbar()
 
 
+func _on_armor_hit(slot: String, _condition: float, _absorbed: float) -> void:
+	_hit_slot = slot
+	_armor_flash = 0.85
+	_armor_status.queue_redraw()
+
+func _draw_protection() -> void:
+	var c := _armor_status
+	var width := (c.size.x-22.0)/3.0
+	for i in ArmorEngine.SLOTS.size():
+		var slot: String = ArmorEngine.SLOTS[i]
+		var value := float(GameState.armor_durability.get(slot,100))
+		var hit := _hit_slot==slot and _armor_flash>0
+		var color := UiTheme.ACCENT_RED if value<=25 else (UiTheme.ACCENT_AMBER if value<=50 or hit else UiTheme.BORDER_CYAN)
+		match i:
+			0: c.draw_rect(Rect2(7,1,8,7),color)
+			1: c.draw_rect(Rect2(3,10,16,9),color)
+			2:
+				for x in [5,12]: c.draw_rect(Rect2(x,21,5,7),color)
+		var x := 22.0+width*i
+		var label := ["HD","CH","BT"][i] as String
+		if width>=56: label=slot.to_upper()
+		c.draw_string(c.get_theme_default_font(),Vector2(x,11),(">" if hit else "")+label,HORIZONTAL_ALIGNMENT_CENTER,width,10,color)
+		c.draw_string(c.get_theme_default_font(),Vector2(x,25),"OUT" if value<=0 else "%d%%" % ceili(value),HORIZONTAL_ALIGNMENT_CENTER,width,11,Color.WHITE)
+
 func _process(delta: float) -> void:
+	if _armor_flash>0:
+		_armor_flash -= delta
+		if _armor_flash<=0: _armor_status.queue_redraw()
 	# Tick Chrono-Hack timing cursor
 	if _hack_active and is_instance_valid(_hack_bar):
 		var spd: float = 0.85 + float(_hack_locks_done) * 0.28

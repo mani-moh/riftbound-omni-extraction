@@ -39,6 +39,8 @@ var _signature := ""
 var _compact := false
 var _page := 0
 var _rows := []
+var _list_offset := 0
+const ROWS_PER_PAGE := 40
 var _w: Workshop:
 	get: return GameState.workshop
 
@@ -61,6 +63,7 @@ func _ready() -> void:
 	resized.connect(func() -> void: _refresh = visible)
 
 func open_with_context(ctx: String,_world: Node3D) -> void:
+	_list_offset = 0
 	key = ALIASES.get(ctx,ctx)
 	kind = key.get_slice("@",0)
 	accent = Color(PALETTE.get(kind,"54baff"))
@@ -171,6 +174,7 @@ func _column(parent: Control,index: int,width: int) -> VBoxContainer:
 
 func _switch(to: String, item := "") -> void:
 	tab = to
+	_list_offset = 0
 	_filter = ""
 	_category = "All"
 	_lookup = item
@@ -315,16 +319,27 @@ func _ready_filter() -> void:
 	_only = not _only
 	_choose("")
 
+func _change_page(offset: int) -> void:
+	_list_offset = maxi(0,offset)
+	_search(_filter)
+	_scrolls[0].scroll_vertical=0
+
 func _search(query: String,first := false) -> void:
+	if _filter!=query or _list_offset>=_rows.size(): _list_offset=0
 	_filter = query
 	_clear(_list)
 	var count := 0
+	if _list_offset>0: button(_list,"Previous page",_change_page.bind(_list_offset-ROWS_PER_PAGE),DIM)
 	for entry in _rows:
 		var r: Dictionary = entry.data
 		var text := "%s %s %s" % [r.name,entry.group,UiTheme.format_mats(r.mats)]
 		if not query.is_empty() and not text.to_lower().contains(query.to_lower()): continue
-		if first and count == 0 and selected.is_empty(): selected = r.id
 		count += 1
+		if count<=_list_offset: continue
+		if tab=="Service" and count>_list_offset+ROWS_PER_PAGE:
+			button(_list,"Next page",_change_page.bind(_list_offset+ROWS_PER_PAGE),accent)
+			break
+		if first and selected.is_empty(): selected = r.id
 		var active: bool = selected == r.id
 		var tone := accent if active else (OK if entry.ready else Color("3d5874"))
 		var b := button(_list,"",_choose.bind(r.id),tone,active)
@@ -367,7 +382,11 @@ func _service(body: VBoxContainer) -> void:
 			art.draw.connect(_illustrate.bind(art,{"name":prefix+target}))
 			body.add_child(art)
 		line(body,act.desc,Color("c7dced"),16)
-		if act.group=="inspection": return
+		if act.group=="inspection":
+			if act.id.begins_with("inspect:armor:"):
+				var info := GameState.kit.compare_armor(target)
+				line(body,info.summary+"\n"+info.bonus,DIM,15)
+			return
 		if act.essence>0: line(body,"%d Essence   /   %d available" % [act.essence,GameState.essence],UiTheme.ACCENT_PURPLE)
 		if not act.mats.is_empty(): _materials(body,act.mats,1)
 		if act.cost > 0: line(body,"%d credits   /   %d available" % [act.cost,GameState.credits],GOLD)
@@ -379,7 +398,7 @@ func _service(body: VBoxContainer) -> void:
 
 func _apply(act: Dictionary) -> void:
 	if act.confirm and not confirmed(act.id): return
-	var result := _w.service(key,act.id)
+	var result := _w.service(key,act.id,act)
 	if result == "": selected = ""
 	feedback(result,"Completed • "+act.name)
 

@@ -215,10 +215,10 @@ func craft(key: String, id: String, qty := 1) -> Dictionary:
 		AudioManager.play_sfx(SOUNDS.get(r.station,"anvil_strike"))
 	return _result(error,check.dest)
 
-func service(key: String, id: String) -> String:
+func service(key: String, id: String, expected := {}) -> String:
 	if not access(key): return "Station unavailable."
 	var before := _snapshot()
-	var error := WorkshopGear.apply(key,id)
+	var error := WorkshopGear.apply(key,id,expected)
 	if not error.is_empty(): return error
 	error = _commit(before)
 	if error.is_empty(): EventBus.station_produced.emit(key)

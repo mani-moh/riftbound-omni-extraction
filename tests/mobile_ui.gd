@@ -116,6 +116,9 @@ func _run() -> void:
 	var scaled_portrait: Rect2 = primary.get_global_rect()
 	expect(_main.hud._next_goal.visible and not _main.hud._quick_bar.visible, "portrait detected on tall expanded Godot canvas coordinates")
 	expect(scaled_portrait.position.x >= 0.0 and scaled_portrait.end.x <= 1280.0 and scaled_portrait.end.y <= 2800.0, "expanded tall phone controls remain in viewport")
+	# Restore normal anchors after the synthetic fixed-size touch checks.
+	_main.hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	touch.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_main.load_raid()
 	await _frames(3)
 	_main.open_modal("tactical_map@Powered")
@@ -131,6 +134,7 @@ func _run() -> void:
 		expect(bounds_map.encloses(view*map._radar.get_global_rect()) and map._radar.size.y>140,"visible radar "+str(dims))
 		expect(map._scroll.size.y>=44,"route list accessible "+str(dims))
 		var armor= _main.hud.get_node_or_null("%ArmorStatus")
+		print("ARMOR ",view*armor.get_global_rect()," vitals ",view*_main.hud._vitals_panel.get_global_rect()," margin ",_main.hud._margin.get_global_rect())
 		expect(armor!=null and armor.visible and bounds_map.encloses(view*armor.get_global_rect()),"armor HUD within screen "+str(dims))
 		if not capture_path.is_empty():
 			await RenderingServer.frame_post_draw
