@@ -57,7 +57,7 @@ func run(main,gs,expect: Callable) -> void:
 	expect.call(not loop.start_extraction("Loud",true).ok,"cannot replace active hold")
 	gs.reset_to_fresh_defaults()
 	gs.xp=100
-	gs.stash["Enemy Dogtag"]=1
+	gs.stash["Chrono-Capacitor"]=1
 	gs.settings.extract_hold=24
 	gs.selected_mutators.assign(["Fast Collapse"])
 	gs.settings.show_touch_controls=true
@@ -83,7 +83,7 @@ func run(main,gs,expect: Callable) -> void:
 	gs.add_item_to_active_storage(DRIVE,1,true)
 	w._finish_raid(true)
 	var summary: Dictionary=gs.session.get_committed_summary()
-	var other: Dictionary = gs.commit_stash_sale({"Enemy Dogtag":1},-1,false)
+	var other: Dictionary = gs.commit_stash_sale({"Chrono-Capacitor":1},-1,false)
 	expect.call(not other.ok,"debrief cannot sell unrelated stock")
 	expect.call(summary.contract_credits==300 and summary.level_up_credits==100,"contract XP level bonus attributed separately")
 	var balance: int=gs.credits
