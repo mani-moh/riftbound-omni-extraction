@@ -177,6 +177,8 @@ func run(main,gs,expect: Callable) -> void:
 	await outcomes(main,gs,expect)
 
 func matrix(main,gs,expect: Callable) -> void:
+	var sectors = load("res://tests/sector_checks.gd").new()
+	await sectors.selection(main,gs,expect)
 	for biome in Registry.BIOMES:
 		for mode in ["tactical_extraction","high_value_blitz"]:
 			gs.reset_to_fresh_defaults()
@@ -186,6 +188,8 @@ func matrix(main,gs,expect: Callable) -> void:
 			await main.get_tree().process_frame
 			var w=main.current_world
 			var label: String=biome.id+" "+mode+" "
+			await main.get_tree().physics_frame
+			sectors.check(w,expect)
 			var rows: Array=w.get_extraction_status_list()
 			expect.call(rows.size()==5 and rows.filter(func(r):return r.status=="LOCKED").size()==1,label+"four locations plus locked Rift")
 			var cash: int=gs.credits
