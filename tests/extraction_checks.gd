@@ -57,6 +57,7 @@ func run(main,gs,expect: Callable) -> void:
 	expect.call(not loop.start_extraction("Loud",true).ok,"cannot replace active hold")
 	gs.reset_to_fresh_defaults()
 	gs.xp=100
+	gs.stash["Enemy Dogtag"]=1
 	gs.settings.extract_hold=24
 	gs.selected_mutators.assign(["Fast Collapse"])
 	gs.settings.show_touch_controls=true
@@ -82,6 +83,8 @@ func run(main,gs,expect: Callable) -> void:
 	gs.add_item_to_active_storage(DRIVE,1,true)
 	w._finish_raid(true)
 	var summary: Dictionary=gs.session.get_committed_summary()
+	var other: Dictionary = gs.commit_stash_sale({"Enemy Dogtag":1},-1,false)
+	expect.call(not other.ok,"debrief cannot sell unrelated stock")
 	expect.call(summary.contract_credits==300 and summary.level_up_credits==100,"contract XP level bonus attributed separately")
 	var balance: int=gs.credits
 	SaveManager.simulate_local_write_failure=true
@@ -149,6 +152,8 @@ func run(main,gs,expect: Callable) -> void:
 	w.raid_loop.step(1,pos,true)
 	w.construction.configure(1,"enabled",false)
 	w.raid_loop.step(1,pos,false)
+	w.raid_loop.step(1,pos-Vector3.RIGHT*8,false)
+	expect.call(w.raid_loop.pause_reason()=="RETURN + RESTORE POWER" and w.raid_loop.extract_progress==1,"combined pause preserves progress")
 	var rows: Array=w.get_extraction_status_list()
 	expect.call(rows.any(func(r): return r.status=="PAUSED"),"power loss visible")
 	expect.call(rows.any(func(r): return r.status=="BUSY"),"other routes blocked")
@@ -247,6 +252,8 @@ func outcomes(main,gs,expect: Callable) -> void:
 		expect.call(map.visible and not map._confirm and w.raid_loop.extracting,"Back dismisses cancel only")
 		key(tree,JOY_BUTTON_B,true)
 		if reason=="KIA":
+			main.diagnostics_overlay.run_all_sanity_checks()
+			expect.call(gs.session.field_expenses==150 and gs.session.field_earnings==0,"F9 preserves raid balance breakdown")
 			w.player.health=1
 			w.player.shield=0
 			w.player._invuln_timer=0
