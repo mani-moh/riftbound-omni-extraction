@@ -118,3 +118,33 @@ func _branches(main,gs,expect: Callable) -> void:
 		gs.faction_rep.vanguard = pair[0]
 		expect.call(gs.get_faction_rank_index("vanguard") == pair[1],"reputation threshold %d" % pair[0])
 	gs.reset_to_fresh_defaults()
+	gs.completed_contracts.append("c_extract_1")
+	expect.call(CitadelMarket.quote("sponsor_vanguard").error != "","sponsor needs Friendly even with paid job")
+	gs.reset_to_fresh_defaults()
+	var events := []
+	var listener := func(id, progress, target, done): events.append([id,progress,target,done])
+	EventBus.contract_updated.connect(listener)
+	for attempt in 2:
+		main.load_raid()
+		await main.get_tree().process_frame
+		var world = main.current_world
+		gs.add_item_to_active_storage("Encrypted Hard Drive",1,true,true)
+		SaveManager.simulate_local_write_failure = true
+		world._finish_raid(true)
+		SaveManager.simulate_local_write_failure = false
+		expect.call(events.is_empty(),"no contract signals before save")
+		var prior: int = gs.contract_progress.c_loot_400
+		var replay := ContractBoard.settle(140)
+		expect.call(replay.is_empty() and gs.contract_progress.c_loot_400 == prior,"partial haul cannot settle twice")
+		var kills: int = gs.raid_kills
+		world._on_enemy_killed(77,"grunt","Syndicate",Vector3.ZERO,false)
+		expect.call(gs.raid_kills == kills and gs.session.contract_deltas.is_empty(),"late kill cannot reopen progress")
+		main.post_raid_modal._on_retry_save()
+		main.post_raid_modal._on_retry_save()
+		expect.call(events.count(["c_loot_400",140*(attempt+1),400,false]) == 1 and events.count(["c_extract_1",1,1,true]) == (1 if attempt == 0 else 0),"partial haul and paid exit notified once after save")
+		events.clear()
+		main._on_debrief_return_citadel()
+		SaveManager.load_game()
+	EventBus.contract_updated.disconnect(listener)
+	expect.call(gs.contract_progress.c_loot_400 == 280,"two new drives bank 280 reference value")
+	gs.reset_to_fresh_defaults()
