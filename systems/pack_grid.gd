@@ -36,6 +36,7 @@ static func limit(key: String) -> int:
 	if key.begins_with("gun:") or key.begins_with("armor:") or key.begins_with("part:"): return 1
 	if Registry.MATERIALS.has(key): return 20
 	if key.ends_with(" rounds"): return ROUNDS.get(key.trim_suffix(" rounds"), 1)
+	if key == "Field Splint": return 3
 	if key == "Bandage Roll": return 5
 	if RaidSession.AMMO_CRATE_GRANTS.has(key): return 1
 	var m := LootEngine.get_item_meta(key)

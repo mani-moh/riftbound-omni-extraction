@@ -101,6 +101,12 @@ func can_edit_home() -> bool:
 	return phase == Phase.HOME
 
 
+var treatment := {}
+var treatment_sequence := 0
+
+func reserved(place: String, item: String, qty: int) -> bool:
+	return can_use_field_items() and treatment.get("source")==place and treatment.get("id")==item and GameState.get_compartment_dict(place).get(item,0)<=qty
+
 func can_use_field_items() -> bool:
 	return phase == Phase.ACTIVE and not outcome_locked
 
@@ -180,6 +186,7 @@ func get_durable_payload(live_payload: Dictionary) -> Dictionary:
 
 
 func clear_field_runtime() -> void:
+	treatment = {}
 	world_acquired_counts.clear()
 
 

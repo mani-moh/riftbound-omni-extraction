@@ -391,6 +391,7 @@ const SALVAGE_ARCHETYPES: Array[Dictionary] = [
 ]
 
 const SHAPED_RECIPES_2X2: Array[Dictionary] = [
+	{"id":"field_splint","name":"Field Splint","grid":2,"pattern":["Wood","Iron","","Wood"],"output":"Field Splint","qty":1,"rarity":"Common","value":55},
 	{"id": "field_medkit", "name": "Field Medkit", "grid": 2, "pattern": ["Wood", "Coal", "Copper", ""], "output": "Field Medkit", "qty": 1, "rarity": "Common", "value": 85},
 	{"id": "nano_shield_cell", "name": "Nano-Shield Cell", "grid": 2, "pattern": ["Copper", "Silicon", "", ""], "output": "Nano-Shield Cell", "qty": 1, "rarity": "Uncommon", "value": 110},
 	{"id": "reinforced_plank", "name": "Reinforced Timber Plank", "grid": 2, "pattern": ["Wood", "Wood", "Iron", ""], "output": "Reinforced Timber Plank", "qty": 2, "rarity": "Common", "value": 60},

@@ -38,7 +38,7 @@ func _add(id: String, label: String, station: String, category: String, mats: Di
 func _init() -> void:
 	for r: Dictionary in Registry.SHAPED_RECIPES_2X2 + Registry.SHAPED_RECIPES_3X3:
 		var basic: bool = r.grid == 2
-		var info: String = {"field_medkit":"Treat injuries using H or a quick slot.","nano_shield_cell":"Restore shields from your rig.",
+		var info: String = {"field_splint":"Clears fracture in 1.8 s. No HP restoration.","field_medkit":"Treat injuries using H or a quick slot.","nano_shield_cell":"Restore shields from your rig.",
 			"bandage_roll":"Stop bleeding in the field.","cryo_grenade_pack":"Bind to a quick slot to freeze a target area.",
 			"scrap_ammo_pack":"Unpack in a raid: 30 kinetic, 22 energy, 8 shells and 6 heavy rounds.",
 			"reinforced_plank":"Reinforces industrial workstations.",

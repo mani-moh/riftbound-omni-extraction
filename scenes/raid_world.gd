@@ -615,6 +615,7 @@ func _spawn_meteor_ring(mpos: Vector3) -> void:
 
 
 func _tick_powered_structures(delta: float) -> void:
+	var supported := {}
 	var eng_turret_mult: float = float(GameState.compute_skill_bonuses()["turret_dmg_mult"])
 	for pid: int in build_engine.pieces.keys():
 		var p: Dictionary = build_engine.pieces[pid]
@@ -623,6 +624,9 @@ func _tick_powered_structures(delta: float) -> void:
 		var is_pow: bool = bool(p.get("powered", false))
 		if not is_pow and ptype in ["shield_gen","healing_beacon","turret","cryo_turret","laser_tripwire"]: continue
 		var pdist: float = player.global_position.distance_to(ppos)
+		if ptype in ["healing_beacon","shield_gen"]:
+			if pdist>12 or player.health<=0 or supported.has(ptype) or not GameState.session.can_use_field_items(): continue
+			supported[ptype]=true
 
 		match ptype:
 			"turret", "cryo_turret":
@@ -1815,7 +1819,8 @@ func route_preview(route: String, verify := false) -> Dictionary:
 		detail = "Cancel %s first" % raid_loop.extract_type
 	var delta_pos: Vector3 = pos-player.global_position
 	var distance := Vector2(delta_pos.x,delta_pos.z).length()
-	var speed: float = float(GameState.get_active_rule_setting("move_speed",8.5))*player.weather_speed_mult*float(stats.move_speed_mult)
+	var motion:=Mobility.profile(player)
+	var speed: float=motion.walk
 	var travel := maxf(0,distance-(12.0 if active else 0.0))/maxf(0.1,speed)
 	var arrival := raid_loop.storm_eta(pos)
 	var mode := GameState.get_active_raid_mode_spec()

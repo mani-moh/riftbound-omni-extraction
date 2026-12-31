@@ -24,6 +24,12 @@ var health: float = 160.0
 var max_health: float = 160.0
 var shield: float = 110.0
 var max_shield: float = 110.0
+var exhausted := false
+var recovery_delay := 0.0
+var sprint_latched := false
+var slide_lock := 0.0
+var coyote := 0.0
+var jump_buffer := 0.0
 var stamina: float = 100.0
 var max_stamina: float = 100.0
 
@@ -771,13 +777,14 @@ func use_bound_item(binding: String) -> void:
 
 func use_carried_item(source: String, key: String) -> void:
 	if not GameState.session.can_use_field_items() or source not in ["tactical_rig", "raid_bag"]: return
-	if not GameState.get_compartment_dict(source).has(key): return
+	if med_channel_active or health<=0 or not GameState.get_compartment_dict(source).has(key): return
+	if key=="Combat Stim" and GameState.active_buffs.get("dmg_boost",0)>=15: return
 	var drone_id := GameState.get_drone_id_for_display_name(key)
 	if not drone_id.is_empty():
 		get_parent().deploy_collector_drone(drone_id)
 	elif RaidSession.AMMO_CRATE_GRANTS.has(key):
 		if GameState.unpack_ammo_crate(source,key).ok: AudioManager.play_sfx("reload_lock")
-	elif GameState.is_potion_item(key): drink_potion(key)
+	elif GameState.is_potion_item(key): drink_potion(key,source)
 	elif key == "Portable EMP Mine": get_parent().deploy_emp_mine()
 	elif key == "Tactical Signal Flare": get_parent().use_signal_flare()
 	elif key in ["Combat Stim","Cryo Grenade Pack"]:
@@ -795,7 +802,7 @@ func use_carried_item(source: String, key: String) -> void:
 			get_parent().vfx_pool.spawn_burst(target,Color("#67e8f9"),18,7.0)
 			get_parent().emit_noise(target,55.0)
 		EventBus.inventory_changed.emit()
-	elif key in ["Field Medkit","Nano-Shield Cell","Bandage Roll"] or GameState.is_meal_item(key):
+	elif Survival.CARE.has(key) or GameState.is_meal_item(key):
 		use_quick_heal(source, key)
 	else: EventBus.notification_pushed.emit("Use %s at its destination." % key, "#94a3b8")
 
@@ -856,6 +863,7 @@ func start_reload() -> void:
 			return
 	is_ads = false
 	var eff: Dictionary = GameplayHooks.compute_effective_stats({"actor": "player", "action": "reload", "weapon_id": wid})
+	cancel_med_channel()
 	reload_duration = float(stats["reload"]) / maxf(0.4, float(eff["reload_speed_mult"]))
 	reload_timer = reload_duration
 	AudioManager.play_sfx("reload_click")
@@ -869,159 +877,91 @@ func get_build_aim_point() -> Vector3:
 	return BuildingEngine.snap_position(p)
 
 
-func use_quick_heal(source: String = "", selected: String = "") -> void:
-	if med_channel_active or GameState.session.is_settling() or GameState.session.is_debrief():
-		return
-	var in_active_raid: bool = GameState.session.is_active() or GameState.in_raid
-	var need_hp: bool = health < max_health - 0.5
-	var need_shield: bool = shield < max_shield - 0.5
-	var pick: Dictionary = InventoryEngine.pick_best_quick_heal_for_state(
-		GameState.tactical_rig if selected.is_empty() else ({selected:1} if source == "tactical_rig" else {}),
-		GameState.raid_bag if selected.is_empty() else ({selected:1} if source == "raid_bag" else {}),
-		GameState.stash,
-		GameState.meals_owned,
-		is_bleeding,
-		is_fractured,
-		need_hp,
-		need_shield,
-		not in_active_raid
-	)
-	if not selected.is_empty() and GameState.is_meal_item(selected):
-		pick = InventoryEngine._pick_carried_or_home_meal({selected:1} if source == "tactical_rig" else {}, {selected:1} if source == "raid_bag" else {}, {}, false, false, false)
+func use_quick_heal(source := "", selected := "") -> void:
+	if med_channel_active or is_climbing_ladder or _zipline_active or is_instance_valid(mounted_contraption) or is_sliding or reload_timer>0: return
+	var pick := Survival.choose(self,source,selected)
 	if pick.is_empty():
-		if not is_bleeding and not is_fractured and not need_hp and not need_shield:
-			EventBus.notification_pushed.emit("Health & shield full — no treatment needed.", "#94a3b8")
-		elif in_active_raid:
-			EventBus.notification_pushed.emit("No carried treatment", "#fb7185")
-		else:
-			EventBus.notification_pushed.emit("No healing items available!", "#fb7185")
+		EventBus.notification_pushed.emit("No useful treatment in rig or bag. Select a supply manually for small wounds.","#fbbf24")
 		return
-	var eff: Dictionary = GameplayHooks.compute_effective_stats({"actor": "player", "action": "heal"})
-	var ch_time: float = float(pick.get("channel_time", 2.0)) / maxf(0.4, float(eff["heal_speed_mult"]))
-	pick["run_id"] = GameState.session.active_run_id if in_active_raid else 0
-	pick["was_raid"] = in_active_raid
-	med_channel_spec = pick
-	med_channel_duration = maxf(0.35, ch_time)
-	med_channel_timer = med_channel_duration
-	med_channel_active = true
-	is_ads = false
+	GameState.session.treatment_sequence+=1
+	pick.action=GameState.session.treatment_sequence
+	GameState.session.treatment=pick.duplicate()
+	med_channel_spec=pick
+	med_channel_timer=pick.channel_time
+	med_channel_duration=med_channel_timer
+	med_channel_active=true
+	is_ads=false
+	sprint_latched=false
 	AudioManager.play_sfx("ui_click")
 
-
-func cancel_med_channel(silent: bool = false) -> void:
-	if not med_channel_active:
-		return
-	med_channel_active = false
-	med_channel_timer = 0.0
-	med_channel_duration = 0.0
-	med_channel_spec = {}
+func cancel_med_channel(silent := false) -> void:
+	if not med_channel_active: return
+	if GameState.session.treatment.get("actor")==get_instance_id(): GameState.session.treatment={}
+	med_channel_active=false
+	med_channel_timer=0
+	med_channel_duration=0
+	med_channel_spec={}
 	if not silent:
-		EventBus.notification_pushed.emit("Medical channel cancelled (item preserved).", "#fbbf24")
-
+		AudioManager.play_sfx("reload_click")
+		EventBus.notification_pushed.emit("Treatment cancelled • supply preserved", "#fbbf24")
 
 func _complete_med_channel() -> void:
-	var pick: Dictionary = med_channel_spec
-	med_channel_active = false
-	med_channel_timer = 0.0
-	med_channel_duration = 0.0
-	med_channel_spec = {}
-	if pick.is_empty():
+	if not med_channel_active: return
+	var pick:=med_channel_spec
+	var valid:=pick==GameState.session.treatment
+	cancel_med_channel(true)
+	if not valid: return
+	var result:=Survival.consume(self,pick)
+	if result.is_empty():
+		EventBus.notification_pushed.emit("Condition or supply changed • nothing consumed", "#fbbf24")
 		return
-	# Verify active run & phase still match; if already settled/changed, grant nothing and debit nothing
-	var was_raid: bool = bool(pick.get("was_raid", false))
-	var expected_run: int = int(pick.get("run_id", 0))
-	if was_raid:
-		if not GameState.session.is_run_current(expected_run) and not GameState.in_raid:
-			return
-		if GameState.session.is_settling() or GameState.session.is_debrief():
-			return
-	var src: String = str(pick["source"])
-	var item_id: String = str(pick["id"])
-	if was_raid and not (src in ["tactical_rig", "raid_bag"]):
+	AudioManager.play_sfx("potion_drink")
+	EventBus.notification_pushed.emit("%s • +%.1f HP +%.1f shield%s%s" % [pick.id,result.hp,result.shield," • bleed stopped" if result.bleed else ""," • splinted" if result.fracture else ""],"#4ade80")
+
+func _tick_injuries(dt: float) -> void:
+	if GameState.active_buffs.has("acid_immune"): clear_acid_dots()
+	elif acid_dot_timer>0:
+		var exposure:=minf(dt,acid_dot_timer)
+		acid_dot_timer-=exposure
+		receive_impact(acid_dot_dps*exposure,Vector3.ZERO,"corrosive")
+	if is_bleeding and GameState.in_raid:
+		health=maxf(0,health-Survival.BLEED_RATE*dt)
+		if health<0.000001: health=0
+	if health<=0: cancel_med_channel(true)
+
+func advance_treatment(dt: float) -> void:
+	if not med_channel_active:
+		_tick_injuries(dt)
 		return
-	if src == "meal":
-		if int(GameState.meals_owned.get(item_id, 0)) <= 0:
-			return
-		var rem_m: int = int(GameState.meals_owned.get(item_id, 0)) - 1
-		if rem_m <= 0:
-			GameState.meals_owned.erase(item_id)
-		else:
-			GameState.meals_owned[item_id] = rem_m
-	elif src == "tactical_rig":
-		var rem_r: int = int(GameState.tactical_rig.get(item_id, 0)) - 1
-		if rem_r < 0:
-			return
-		if rem_r <= 0:
-			GameState.tactical_rig.erase(item_id)
-		else:
-			GameState.tactical_rig[item_id] = rem_r
-		GameState._clamp_raid_fir_to_carried(item_id)
-	elif src == "raid_bag":
-		var rem: int = int(GameState.raid_bag.get(item_id, 0)) - 1
-		if rem < 0:
-			return
-		if rem <= 0:
-			GameState.raid_bag.erase(item_id)
-		else:
-			GameState.raid_bag[item_id] = rem
-		GameState._clamp_raid_fir_to_carried(item_id)
-	else:
-		var rem2: int = int(GameState.stash.get(item_id, 0)) - 1
-		if rem2 < 0:
-			return
-		if rem2 <= 0:
-			GameState.stash.erase(item_id)
-		else:
-			GameState.stash[item_id] = rem2
+	var step:=minf(dt,med_channel_timer)
+	_tick_injuries(step)
+	if health<=0: return
+	med_channel_timer-=step
+	if med_channel_timer<=0.000001: _complete_med_channel()
+	if dt>step: _tick_injuries(dt-step)
 
-	var hp_add: float = float(pick.get("hp", 0.0))
-	var sh_add: float = float(pick.get("shield", 0.0))
-	health = minf(max_health, health + hp_add)
-	shield = minf(max_shield, shield + sh_add)
-	var cleared_tags: Array[String] = []
-	if bool(pick.get("clears_bleed", false)) and is_bleeding:
-		is_bleeding = false
-		cleared_tags.append("BLEED CLEARED")
-	if bool(pick.get("clears_fracture", false)) and is_fractured:
-		is_fractured = false
-		cleared_tags.append("FRACTURE SPLINTED")
-	var buff: String = str(pick.get("buff", ""))
-	if not buff.is_empty():
-		GameState.active_buffs[buff] = maxf(float(GameState.active_buffs.get(buff, 0)), float(pick.get("duration", 25.0)))
-	AudioManager.play_sfx("potion_drink")
-	GameState.add_xp(18, "Survival")
-	EventBus.player_healed.emit(hp_add, sh_add)
-	EventBus.inventory_changed.emit()
-	var suffix: String = (" — " + ", ".join(cleared_tags)) if not cleared_tags.is_empty() else ""
-	EventBus.notification_pushed.emit("Applied %s%s" % [item_id, suffix], "#4ade80")
-
-
-func drink_potion(potion_key: String) -> bool:
-	if GameState.session.is_settling() or GameState.session.is_debrief():
+func drink_potion(potion_key: String, source := "") -> bool:
+	if health<=0 or med_channel_active or not GameState.session.can_use_field_items(): return false
+	var spec:=BrewingEngine.get_potion(potion_key)
+	if spec.is_empty(): return false
+	var effect: String=spec.effect
+	var duration:=BrewingEngine.duration(potion_key)
+	var gain:=minf(80,maxf(0,max_shield-shield)) if effect=="shield_regen" else 0.0
+	var cleanse:=effect=="acid_immune" and acid_dot_timer>0
+	var prior:=float(GameState.active_buffs.get(effect,0))
+	if gain==0 and not cleanse and prior>=duration-0.001:
+		EventBus.notification_pushed.emit("Effect already active • potion preserved","#fbbf24")
 		return false
-	var res: Dictionary = GameState.consume_potion(potion_key)
-	if not bool(res.get("ok", false)):
-		EventBus.notification_pushed.emit("No carried %s available!" % potion_key, "#fb7185")
-		return false
-	var owned_key: String = str(res["key"])
-	var pspec: Dictionary = res["spec"] as Dictionary
-
-	var eff: String = str(pspec["effect"])
-	var dur := BrewingEngine.duration(owned_key)
-	GameState.active_buffs[eff] = maxf(dur, float(GameState.active_buffs.get(eff, 0)))
-
-	# Apply immediate one-shot potion effects
-	match eff:
-		"acid_immune":
-			clear_acid_dots()
-		"shield_regen":
-			shield = minf(max_shield, shield + 80.0)
-			shield_regen_delay = 0.0
-			EventBus.player_healed.emit(0.0, 80.0)
-
+	if not GameState.consume_potion(potion_key,source).ok: return false
+	GameState.active_buffs[effect]=maxf(prior,duration)
+	if cleanse: clear_acid_dots()
+	if effect=="shield_regen":
+		shield+=gain
+		shield_regen_delay=0
+		if gain>0: EventBus.player_healed.emit(0,gain)
 	AudioManager.play_sfx("potion_drink")
-	GameState.add_xp(18, "Survival")
-	EventBus.notification_pushed.emit("Drank %s (%.0fs)" % [owned_key, dur], str(pspec.get("color", "#4ade80")))
+	GameState.add_xp(18,"Survival")
+	EventBus.notification_pushed.emit("%s • %.1fs" % [potion_key,GameState.active_buffs[effect]],spec.color)
 	return true
 
 
@@ -1051,6 +991,7 @@ func set_ladder_zone(active: bool, center: Vector3 = Vector3.ZERO, min_y: float 
 	_ladder_min_y = min_y
 	_ladder_max_y = max_y
 	if not is_climbing_ladder:
+		cancel_med_channel()
 		is_climbing_ladder = true
 		is_sliding = false
 		jumps_used = 0
@@ -1058,6 +999,7 @@ func set_ladder_zone(active: bool, center: Vector3 = Vector3.ZERO, min_y: float 
 
 
 func start_zipline(from_pos: Vector3, to_pos: Vector3) -> void:
+	cancel_med_channel()
 	_zipline_from = from_pos
 	_zipline_to = to_pos
 	_zipline_dist = maxf(1.0, from_pos.distance_to(to_pos))
@@ -1148,6 +1090,8 @@ func trigger_ability(slot: String) -> void:
 	var ab_id: String = str(GameState.equipped_abilities.get(slot, ""))
 	if not Registry.ABILITIES.has(ab_id):
 		return
+	if health<=0: return
+	cancel_med_channel()
 	var ab: Dictionary = Registry.ABILITIES[ab_id]
 	var armor_stats: Dictionary = ArmorEngine.compute_armor_stats(GameState.equipped_armor)
 	var skill_bonuses: Dictionary = GameState.compute_skill_bonuses()
@@ -1273,16 +1217,33 @@ func receive_impact(amount: float, source_dir: Vector3, channel: String, region 
 				EventBus.notification_pushed.emit("%s • %.1f%% • %s" % [PackGrid.label("armor:"+uid),after,"BROKEN" if after==0 else "REPAIR ADVISED"],"#fbbf24")
 				break
 	if GameState.session.can_use_field_items() and result.injury:
-		if not is_bleeding and randf() < 0.24:
+		var odds:=Survival.odds(result.health)
+		if not is_bleeding and randf() < odds.x:
 			is_bleeding = true
 			EventBus.notification_pushed.emit("BLEEDING (-2.5 HP/s)! Press [H] to apply Bandage or Medkit!", "#fb7185")
-		if not is_fractured and randf() < 0.14:
+		if not is_fractured and randf() < odds.y:
 			is_fractured = true
-			EventBus.notification_pushed.emit("FRACTURE (-22% Move Speed)! Press [H] for Field Medkit!", "#fbbf24")
+			EventBus.notification_pushed.emit("FRACTURE • −22% movement • use splint or medkit", "#fbbf24")
 	EventBus.player_damaged.emit(amount, source_dir, is_storm)
 	EventBus.player_damage_resolved.emit(result.shield,result.health,source_dir,is_storm)
 	return result
 
+
+func advance_stamina(dt: float, running: bool, speeds: Dictionary) -> void:
+	if running and not exhausted:
+		stamina=maxf(0,stamina-dt*speeds.drain)
+		recovery_delay=0.45
+	if not exhausted and stamina<=0.000001:
+		stamina=0
+		exhausted=true
+		recovery_delay=0.85
+		EventBus.notification_pushed.emit("Exhausted • sprint returns at 25", "#fbbf24")
+		return
+	if running or is_sliding: return
+	var rest:=maxf(0,dt-recovery_delay)
+	recovery_delay=maxf(0,recovery_delay-dt)
+	stamina=minf(max_stamina,stamina+rest*speeds.regen)
+	if stamina>=25: exhausted=false
 
 func _physics_process(delta: float) -> void:
 	if GameState.session.is_settling() or GameState.session.is_debrief():
@@ -1329,26 +1290,10 @@ func _physics_process(delta: float) -> void:
 		_rewind_pos = global_position
 		_rewind_hp = health
 
-	# Tick Acid / Spore DoT (cleansed by Antidote / acid_immune)
-	if GameState.active_buffs.has("acid_immune"):
-		acid_dot_timer = 0.0
-		acid_dot_dps = 0.0
-	elif acid_dot_timer > 0.0:
-		acid_dot_timer = maxf(0.0, acid_dot_timer - delta)
-		receive_impact(acid_dot_dps * delta, Vector3.ZERO, "corrosive")
-
-	# Tick Bleeding Trauma DoT (-2.5 HP/s directly to health)
-	if is_bleeding and GameState.in_raid:
-		health = maxf(0.0, health - 2.5 * delta)
-
-	# Tick Timed Medical Channel (Fire or Sprint safely cancels without consuming item)
-	if med_channel_active:
-		if not _inventory_open() and (Input.is_action_just_pressed("fire") or Input.is_action_just_pressed("sprint")):
-			cancel_med_channel(false)
-		else:
-			med_channel_timer -= delta
-			if med_channel_timer <= 0.0:
-				_complete_med_channel()
+	if med_channel_active and (is_instance_valid(mounted_contraption) or is_climbing_ladder or _zipline_active or (not _inventory_open() and (Input.is_action_just_pressed("fire") or Input.is_action_just_pressed("sprint") or Input.is_action_just_pressed("jump")))):
+		cancel_med_channel()
+	advance_treatment(delta)
+	if health<=0: return
 
 	# Shield regen (Chrono Shield Elixir grants +14/s active regen immediately)
 	shield_regen_delay = maxf(0.0, shield_regen_delay - delta)
@@ -1434,55 +1379,35 @@ func _physics_process(delta: float) -> void:
 		if stick_look.length_squared() > 0.0025:
 			add_look_delta(stick_look * 190.0 * delta)
 
-	var eff: Dictionary = GameplayHooks.compute_effective_stats({"actor": "player", "action": "move"})
-	var skill_bonuses: Dictionary = GameState.compute_skill_bonuses()
-	var swift_bonus: float = 0.0
-	var active_wid: String = GameState.get_active_weapon_id()
-	var active_inf: Dictionary = GameState.weapon_infusions.get(active_wid, {})
-	if str(active_inf.get("name", "")) == "Swiftness":
-		var slv: int = clampi(int(active_inf.get("level", 1)) - 1, 0, 2)
-		swift_bonus = float(Registry.INFUSIONS["Swiftness"]["values"][slv])
-	var base_spd: float = float(GameState.get_active_rule_setting("move_speed", 8.5)) * float(eff["move_speed_mult"]) * (1.0 + swift_bonus) * weather_speed_mult
-	if mech_timer > 0.0:
-		base_spd *= 0.85
-	if is_fractured:
-		base_spd *= 0.78
-	if med_channel_active:
-		base_spd *= 0.55
-
-	# Live Carry Weight & Encumbrance (LIGHT / HEAVY / OVERWEIGHT)
-	var enc_state: String = "LIGHT"
-	if GameState.in_raid:
-		enc_state = str(GameState.get_carry_weight_info().get("state", "LIGHT"))
-	var stam_drain_mult: float = (1.60 if enc_state == "OVERWEIGHT" else (1.25 if enc_state == "HEAVY" else 1.0)) * float(eff["sprint_stamina_mult"])
-	var sprint_mult: float = (1.42 * 0.78) if enc_state == "OVERWEIGHT" else 1.42
-	var noise_mult: float = (1.55 if enc_state == "OVERWEIGHT" else (1.30 if enc_state == "HEAVY" else 1.0)) * float(eff["noise_mult"])
-
-	var sprinting: bool = Input.is_action_pressed("sprint") and wish.length() > 0.1 and stamina > 4.0 and not med_channel_active
-	is_crouching = Input.is_action_pressed("crouch") and not _inventory_open()
-
-	if is_crouching and sprinting and not is_sliding and is_on_floor() and mech_timer <= 0.0:
-		is_sliding = true
-		slide_timer = 0.55
-		velocity.x = wish.x * base_spd * 1.85
-		velocity.z = wish.z * base_spd * 1.85
+	var speeds:=Mobility.profile(self)
+	var base_spd: float=speeds.walk*(0.55 if med_channel_active else 1.0)
+	var noise_mult: float=speeds.noise
+	if _inventory_open() or wish.length()<0.1: sprint_latched=false
+	elif Input.is_action_just_pressed("sprint") and GameState.settings.get("toggle_sprint",false): sprint_latched=not sprint_latched
+	var wants_sprint: bool=sprint_latched or (Input.is_action_pressed("sprint") and not GameState.settings.get("toggle_sprint",false)) or (_touch_move.length()>=0.9 and GameState.settings.get("touch_auto_sprint",true))
+	var sprinting: bool=wants_sprint and wish.length()>0.1 and stamina>0 and not exhausted and not med_channel_active and speeds.sprint>speeds.walk
+	is_crouching=Input.is_action_pressed("crouch") and not _inventory_open()
+	slide_lock=maxf(0,slide_lock-delta)
+	if is_crouching and Input.is_action_just_pressed("crouch") and sprinting and not is_sliding and is_on_floor() and mech_timer<=0 and slide_lock<=0 and stamina>=12 and speeds.agile:
+		is_sliding=true
+		slide_timer=0.55
+		stamina-=12
+		velocity.x=wish.x*base_spd*1.85
+		velocity.z=wish.z*base_spd*1.85
 		if not is_stealth_silent():
 			AudioManager.play_sfx("slide_whoosh")
-
+			footstep_noise_emitted.emit(global_position,18*noise_mult)
+	if is_crouching: sprinting=false
 	if is_sliding:
-		slide_timer -= delta
-		if slide_timer <= 0.0 or not is_crouching:
-			is_sliding = false
+		slide_timer-=delta
+		if slide_timer<=0 or not is_crouching:
+			is_sliding=false
+			slide_lock=0.65
 	else:
-		var target_spd: float = base_spd * (sprint_mult if sprinting else (0.58 if is_crouching else 1.0))
-		velocity.x = lerpf(velocity.x, wish.x * target_spd, minf(1.0, delta * 12.0))
-		velocity.z = lerpf(velocity.z, wish.z * target_spd, minf(1.0, delta * 12.0))
-
-	if sprinting:
-		stamina = maxf(0.0, stamina - 18.0 * stam_drain_mult * delta)
-	else:
-		var stam_regen: float = 24.0 * (1.6 if GameState.active_buffs.has("speed_boost") else 1.0) * float(skill_bonuses["stamina_regen_mult"])
-		stamina = minf(max_stamina, stamina + stam_regen * delta)
+		var target_spd: float=speeds.sprint if sprinting else base_spd*(0.58 if is_crouching else 1.0)
+		velocity.x=lerpf(velocity.x,wish.x*target_spd,minf(1,delta*12))
+		velocity.z=lerpf(velocity.z,wish.z*target_spd,minf(1,delta*12))
+	advance_stamina(delta,sprinting,speeds)
 
 	# Emit footstep noise scaled by encumbrance & GameplayHooks noise_mult when moving on foot
 	if GameState.in_raid and is_on_floor() and wish.length() > 0.15 and not is_crouching and not is_stealth_silent():
@@ -1515,14 +1440,21 @@ func _physics_process(delta: float) -> void:
 				glide_mult *= 1.0-float(Registry.INFUSIONS.Featherfall.values[clampi(int(inf.level)-1,0,2)])
 		velocity.y -= grav * glide_mult * delta
 
-	if not _inventory_open() and Input.is_action_just_pressed("jump"):
-		var max_jumps: int = 2 if bool(GameState.get_active_rule_setting("double_jump", true)) else 1
-		if is_on_floor() or jumps_used < max_jumps:
-			var jf: float = float(GameState.get_active_rule_setting("jump_force", 9.2))
-			if GameState.active_buffs.has("low_grav"):
-				jf *= 1.32
-			velocity.y = jf
-			jumps_used += 1
+	coyote=0.10 if is_on_floor() else maxf(0,coyote-delta)
+	jump_buffer=maxf(0,jump_buffer-delta)
+	if _inventory_open(): jump_buffer=0
+	elif Input.is_action_just_pressed("jump"): jump_buffer=0.12
+	if jump_buffer>0:
+		var grounded:=is_on_floor() or coyote>0
+		var extra: bool=GameState.get_active_rule_setting("double_jump",true) and jumps_used<2 and speeds.agile and stamina>=8 and not exhausted
+		if grounded or extra:
+			if not grounded:
+				stamina-=8
+				recovery_delay=0.45
+			velocity.y=float(GameState.get_active_rule_setting("jump_force",9.2))*(1.32 if GameState.active_buffs.has("low_grav") else 1.0)*(0.85 if is_fractured else 1.0)
+			jumps_used=1 if grounded else 2
+			jump_buffer=0
+			coyote=0
 
 	move_and_slide()
 

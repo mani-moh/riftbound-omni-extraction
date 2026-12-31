@@ -34,6 +34,7 @@ static func get_item_weight(item_name: String) -> float:
 	if Registry.MATERIALS.has(item_name):
 		return 0.25
 	match item_name:
+		"Field Splint": return 0.35
 		"Bandage Roll":
 			return 0.4
 		"Field Medkit":
@@ -99,11 +100,7 @@ static func compute_carry_weight(raid_bag: Dictionary, tactical_rig: Dictionary,
 				weight_kg += get_item_weight(k) * float(qty)
 	var eff_max: float = maxf(1.0, max_kg)
 	var ratio: float = weight_kg / eff_max
-	var state: String = "LIGHT"
-	if ratio > 0.90:
-		state = "OVERWEIGHT"
-	elif ratio >= 0.65:
-		state = "HEAVY"
+	var state := Mobility.band(ratio)
 	return {
 		"equipped_kg": snappedf(equipped_kg, 0.01),
 		"weight_kg": snappedf(weight_kg, 0.01),

@@ -118,6 +118,7 @@ func toggle_cargo_transfer() -> Dictionary:
 		var moved: int = 0
 		for k: String in GameState.raid_bag.keys().duplicate():
 			var qty: int = int(GameState.raid_bag[k])
+			if GameState.session.reserved("raid_bag",k,qty): continue
 			if qty <= 0:
 				continue
 			var proposed := cargo_storage.duplicate()

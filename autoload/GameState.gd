@@ -483,7 +483,7 @@ func resolve_supply_meta(item_key: String, hint_store: String = "") -> Dictionar
 func is_rig_consumable(item_name: String) -> bool:
 	if item_name.ends_with(" rounds"): return true
 	if item_name in [
-		"Bandage Roll", "Field Medkit", "Nano-Shield Cell", "Ammo Crate",
+		"Field Splint", "Bandage Roll", "Field Medkit", "Nano-Shield Cell", "Ammo Crate",
 		"Scrap Ammo Pack", "Combat Stim", "Thermal Tonic", "Vault Keycard",
 		"Vault Bypass Keycard", "Tactical Signal Flare", "Portable EMP Mine",
 		"Flare Beacon", "Cryo Grenade Pack", "Extraction Beacon Token",
@@ -1214,6 +1214,7 @@ func transfer_raid_item(from_comp: String, to_comp: String, item_key: String, qt
 	var error := compartment_error(to_comp, item_key, qty)
 	if not error.is_empty():
 		return {"ok": false, "error": error}
+	if session.reserved(from_comp,item_key,qty): return {"ok":false,"error":"Treatment in progress. Cancel it to move this supply."}
 	var from_d: Dictionary = get_compartment_dict(from_comp)
 	var to_d: Dictionary = get_compartment_dict(to_comp)
 	var cap: int = get_compartment_capacity(to_comp)
@@ -1315,7 +1316,9 @@ func get_available_potions() -> Dictionary:
 	return home_out
 
 
-func consume_potion(potion_key: String) -> Dictionary:
+func consume_potion(potion_key: String, source := "") -> Dictionary:
+	if not session.can_use_field_items() and not session.can_edit_home(): return {"ok":false}
+	if source!="" and (source not in ["tactical_rig","raid_bag"] or not session.can_use_field_items()): return {"ok":false}
 	if potion_key.is_empty():
 		return {"ok": false}
 	var is_conc: bool = potion_key.begins_with("Concentrated ") or potion_key.begins_with("Aether-Infused ")
@@ -1324,8 +1327,8 @@ func consume_potion(potion_key: String) -> Dictionary:
 	if pspec.is_empty():
 		return {"ok": false}
 	if _get_effective_phase_for_access() == RaidSession.Phase.ACTIVE:
-		# Exact carried form from rig then bag; NEVER fall through to potions_owned!
-		for src_name: String in ["tactical_rig", "raid_bag"]:
+		# Explicit selection is bound to the source. Automatic use prefers the rig.
+		for src_name: String in ([source] if source!="" else ["tactical_rig", "raid_bag"]):
 			var bag: Dictionary = get_compartment_dict(src_name)
 			var have: int = int(bag.get(potion_key, 0))
 			if have > 0:

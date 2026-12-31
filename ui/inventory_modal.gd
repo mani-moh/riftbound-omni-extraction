@@ -478,7 +478,7 @@ func _draw_actions() -> void:
 		_action("Drop",_discard,RED)
 
 func _usable(key: String) -> bool:
-	return key in ["Field Medkit","Nano-Shield Cell","Bandage Roll","Portable EMP Mine","Tactical Signal Flare","Combat Stim","Cryo Grenade Pack"] or GameState.is_meal_item(key) or GameState.is_potion_item(key) or RaidSession.AMMO_CRATE_GRANTS.has(key) or not GameState.get_drone_id_for_display_name(key).is_empty()
+	return key in ["Field Splint","Field Medkit","Nano-Shield Cell","Bandage Roll","Portable EMP Mine","Tactical Signal Flare","Combat Stim","Cryo Grenade Pack"] or GameState.is_meal_item(key) or GameState.is_potion_item(key) or RaidSession.AMMO_CRATE_GRANTS.has(key) or not GameState.get_drone_id_for_display_name(key).is_empty()
 
 func _error(text: String) -> void:
 	_feedback.text = text
@@ -723,6 +723,9 @@ func _discard() -> void:
 	if not GameState.session.can_use_field_items() or not is_instance_valid(_world): return
 	var key: String = selection.row.key
 	var bag := GameState.get_compartment_dict(selection.place)
+	if GameState.session.reserved(selection.place,key,_qty):
+		_error("Cancel treatment before dropping this supply.")
+		return
 	if int(bag.get(key,0)) < _qty: return
 	var dropped := {"name":key,"qty":_qty,"revealed":true,"rarity":Registry.get_item_rarity(key),"returned":true}
 	_world.drop_inventory_stack(dropped)
