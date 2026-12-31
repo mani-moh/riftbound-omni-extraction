@@ -288,11 +288,7 @@ func _physics_process(delta: float) -> void:
 		finish_raid_with_reason("KIA")
 		return
 
-	if bool(step["extracted_now"]):
-		finish_raid_with_reason("EXTRACTED")
-		return
-
-	if bool(step["spawn_wave"]):
+	if bool(step["spawn_wave"]) and enemies.size() <= 37:
 		var diff: Dictionary = Registry.DIFFICULTIES.get(GameState.get_active_difficulty(), Registry.DIFFICULTIES["Standard"])
 		var wave_archs: Array[String] = ["grunt", "rusher", "drone", "sniper"]
 		var wave_cnt: int = 3 if raid_loop.extract_type == "Loud" else 2
@@ -409,6 +405,14 @@ func _physics_process(delta: float) -> void:
 		finish_raid_with_reason("KIA")
 		return
 
+	if bool(step["extracted_now"]):
+		finish_raid_with_reason("EXTRACTED")
+		return
+	_survey(delta)
+	if raid_loop.extracting and raid_loop.pause_reason() != _previous_pause:
+		_previous_pause = raid_loop.pause_reason()
+		AudioManager.play_sfx("pickup_chime" if _previous_pause.is_empty() else "extract_siren")
+		if is_instance_valid(_boundary): _boundary.mesh.surface_get_material(0).albedo_color = UiTheme.ACCENT_GREEN if _previous_pause.is_empty() else UiTheme.ACCENT_AMBER
 	construction.update_preview(delta)
 	_update_best_interactable()
 	_machine_noise_timer -= delta
@@ -1735,53 +1739,198 @@ func _update_best_interactable() -> void:
 				if not hint_text.is_empty():
 					cands.append({"kind":"resource_hint","pos":rn.pos,"range":4.0,"hint":hint_text,"label":"[3] Multitool • " + hint_text})
 	best_interactable = StationEffects.with_status(InteractionEngine.resolve_best_target(player.global_position, cands))
+	if best_interactable.get("kind") == "extract":
+		var route: String = best_interactable.beacon_type
+		if route != _prompt_route or raid_loop.elapsed >= _prompt_time:
+			var row := route_preview(route)
+			_prompt_route = route
+			_prompt_time = raid_loop.elapsed+0.2
+			_prompt = "[E] %s • %.2fs • %s • %s" % ["Loud / Rift" if route=="Loud" else route,row.hold,row.mult_text,row.req_text]
+		best_interactable.label = _prompt
 
 
 func is_powered_extract_ready(extract_entry: Dictionary) -> bool:
 	return construction.can_extract(extract_entry)
 
 
+const ROUTES := ["Perimeter", "Powered", "Skiff", "Loud", "Rift"]
+const TOKEN := "Extraction Beacon Token"
+var waypoint_id := ""
+var waypoint := {}
+var personal_pin := {}
+var _survey_time := 0.0
+var _power_until := -1.0
+var _powered := false
+var _boundary: MeshInstance3D
+var _previous_pause := ""
+var _prompt_time := 0.0
+var _prompt_route := ""
+var _prompt := ""
+
+func invalidate_routes() -> void:
+	_prompt_route = ""
+	_power_until = -1.0
+
+func route_site(route: String) -> Dictionary:
+	for it in interactables:
+		if it.get("beacon_type") == ("Loud" if route == "Rift" else route): return it
+	return {}
+
+func route_preview(route: String, verify := false) -> Dictionary:
+	if route not in ROUTES: return {}
+	var site := route_site(route)
+	if site.is_empty(): return {}
+	var pos: Vector3 = site.pos
+	var spec: Dictionary = Registry.EXTRACTION_TYPES[route]
+	var stats := GameplayHooks.compute_effective_stats({"actor":"player","action":"extract"})
+	var scale_hold := float(GameState.get_active_rule_setting("extract_hold",12.0))/12.0
+	var hold := maxf(4.0,spec.hold*scale_hold/maxf(0.5,stats.extract_speed_mult))
+	var status := "READY"
+	var detail := "Free • quiet"
+	var active := raid_loop.extracting and raid_loop.extract_type == route
+	match route:
+		"Powered":
+			if verify or _power_until < raid_loop.elapsed:
+				_powered = is_powered_extract_ready(site)
+				_power_until = raid_loop.elapsed + 0.2
+			if not (_powered or site.breaker_flipped): status = "OFFLINE"
+			detail = "ONLINE • breaker" if site.breaker_flipped else ("ONLINE • 20 W" if _powered else "Supply 20 W within 24 m or flip noisy breaker")
+		"Skiff":
+			detail = "150 cr or 1 rig/bag token • no refund"
+			if GameState.credits < 150 and GameState.get_accessible_item_count(TOKEN,"field_skiff_token") < 1: status = "UNFUNDED"
+		"Loud": detail = "Siege • loud • frequent waves"
+		"Rift":
+			detail = "Siege • portal • frequent waves"
+			if not (GameState.raid_has_vault_core or GameState.raid_boss_defeated):
+				status = "LOCKED"
+				detail = "Open vault or defeat boss"
+	if active:
+		hold = raid_loop.extract_hold_time
+		status = "ACTIVE" if raid_loop.pause_reason().is_empty() else "PAUSED"
+		detail = "Hold within 12 m" if status == "ACTIVE" else raid_loop.pause_reason()
+	elif raid_loop.extracting:
+		status = "BUSY"
+		detail = "Cancel %s first" % raid_loop.extract_type
+	var delta_pos: Vector3 = pos-player.global_position
+	var distance := Vector2(delta_pos.x,delta_pos.z).length()
+	var speed: float = float(GameState.get_active_rule_setting("move_speed",8.5))*player.weather_speed_mult*float(stats.move_speed_mult)
+	var travel := maxf(0,distance-(12.0 if active else 0.0))/maxf(0.1,speed)
+	var arrival := raid_loop.storm_eta(pos)
+	var mode := GameState.get_active_raid_mode_spec()
+	var fee := RaidSession.compute_success_fee(GameState.raid_kills,GameState.raid_boss_defeated,route,mode.get("extract_credit_mult",1.0))
+	return {"id":route,"name":spec.label,"kind":"extract","beacon_type":route,"pos":pos,"dist":distance,
+		"status":status,"hold":hold,"fee":fee.total,"req_text":detail,"mult_text":"%.2fx" % (1.0+spec.bonus),
+		"color_hex":site.color_hex,"travel":travel,"arrival":arrival,"margin":arrival-travel-hold+(raid_loop.extract_progress if active else 0.0)}
+
 func get_extraction_status_list() -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	var ppos: Vector3 = player.global_position if is_instance_valid(player) else Vector3.ZERO
-	var has_key: bool = GameState.raid_has_vault_core or GameState.raid_boss_defeated
-	var has_token: bool = GameState.get_accessible_item_count("Extraction Beacon Token", "field_skiff_token") > 0
-	for it: Dictionary in interactables:
-		if str(it.get("kind", "")) != "extract":
-			continue
-		var btype: String = str(it.get("beacon_type", "Perimeter"))
-		var epos: Vector3 = it.get("pos", Vector3.ZERO)
-		var dist: float = ppos.distance_to(epos)
-		var status: String = "OPEN"
-		var req: String = str(it.get("req_text", "Always Open"))
-		var mult_s: String = str(it.get("mult_text", "1.0x"))
-		var col_hex: String = str(it.get("color_hex", "#4ade80"))
-		if raid_loop.extracting and raid_loop.extract_pos.distance_to(epos) <= 4.0:
-			status = "ACTIVE"
-		elif btype == "Powered":
-			var pwr_ok: bool = is_powered_extract_ready(it)
-			status = "POWERED" if pwr_ok else "UNPOWERED"
-			req = "Power Online (15s)" if pwr_ok else "Supply 20 W within 24 m or flip breaker"
-		elif btype == "Skiff":
-			var can_pay: bool = GameState.credits >= 150 or has_token
-			status = "READY" if can_pay else "NEED 150cr/TKN"
-			req = "1 Carried Token" if has_token else "150 Credits (10s Airlift)"
-		elif btype == "Loud":
-			status = "RIFT READY" if has_key else "LOUD OPEN"
-			mult_s = "1.80x" if has_key else "1.50x"
-			req = "Rift Portal (24s · 1.8x)" if has_key else "Loud Flare (32s · 1.5x) · Vault/Boss -> Rift"
-		out.append({
-			"id": str(it.get("id", "")),
-			"name": str(it.get("exfil_name", btype.to_upper() + " EXFIL")),
-			"beacon_type": btype,
-			"pos": epos,
-			"dist": dist,
-			"status": status,
-			"req_text": req,
-			"mult_text": mult_s,
-			"color_hex": col_hex,
-		})
-	return out
+	var rows: Array[Dictionary] = []
+	for route in ROUTES: rows.append(route_preview(route))
+	return rows
+
+func start_route(route: String, payment := "") -> Dictionary:
+	var invalid := {"ok":false,"reason":"Return to the beacon and check access or payment"}
+	if _raid_ended or not GameState.session.is_run_current(_run_id) or raid_loop.extracting: return invalid
+	if player.health <= 0 or player.build_mode or is_instance_valid(player.mounted_contraption): return invalid
+	var row := route_preview(route,true)
+	if row.is_empty() or row.status != "READY" or player.global_position.distance_to(row.pos)>route_site(route).range: return invalid
+	if route == "Skiff":
+		if payment == "credits":
+			if GameState.credits < 150: return invalid
+		elif payment == "token":
+			if GameState.get_accessible_item_count(TOKEN,"field_skiff_token") < 1: return invalid
+		else: return invalid
+	elif not payment.is_empty(): return invalid
+	var result := raid_loop.start_extraction(route,GameState.raid_has_vault_core or GameState.raid_boss_defeated,row.hold,row.pos)
+	if not result.ok: return result
+	if payment == "credits": GameState.credits -= 150
+	if payment == "token":
+		if not GameState.consume_materials({TOKEN:1},"field_skiff_token",false):
+			raid_loop.cancel()
+			return invalid
+		GameState.session.tokens_spent += 1
+		EventBus.inventory_changed.emit()
+	if route == "Powered":
+		construction.transit = route_site(route)
+		construction._solve(0,true)
+	track_target(route)
+	_previous_pause = ""
+	_prompt_route = ""
+	_spawn_extraction_flare(row.pos,route)
+	_draw_boundary(row.pos)
+	emit_noise(row.pos,155.0 if route in ["Loud","Rift"] else (90.0 if route=="Powered" else 45.0))
+	AudioManager.play_sfx("extract_siren")
+	AudioManager.set_music_track("aftershock")
+	EventBus.notification_pushed.emit("%s • hold 12 m zone for %.2f s" % [route,row.hold],"#fbbf24")
+	return result
+
+func cancel_extraction() -> void:
+	if not GameState.session.is_run_current(_run_id) or not raid_loop.extracting: return
+	raid_loop.cancel()
+	if not construction.transit.is_empty():
+		construction.transit = {}
+		construction.outage = false
+		construction._solve(0,true)
+	for node in [_boundary,_extract_flare_beam]:
+		if is_instance_valid(node): node.queue_free()
+	_prompt_route = ""
+	AudioManager.play_sfx("arcane_chime")
+	EventBus.notification_pushed.emit("Extraction cancelled • raid continues", "#fbbf24")
+
+func _draw_boundary(at: Vector3) -> void:
+	var mesh := ImmediateMesh.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = UiTheme.ACCENT_GREEN
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP,mat)
+	for i in 97:
+		var a := TAU*i/96.0
+		var p := at + Vector3(cos(a),0,sin(a))*raid_loop.extract_zone_radius
+		p.y = BiomeKits.get_terrain_height(p.x,p.z)+0.08
+		mesh.surface_add_vertex(p)
+		mesh.surface_add_vertex(p+Vector3.UP*0.28)
+	mesh.surface_end()
+	_boundary = MeshInstance3D.new()
+	_boundary.mesh = mesh
+	fx_container.add_child(_boundary)
+
+func navigation_points() -> Array[Dictionary]:
+	var points := get_extraction_status_list()
+	var jett := GameState.is_npc_passive_active("jett")
+	for it in interactables:
+		if it.get("used",false): continue
+		if it.kind == "extract_breaker": points.append({"id":it.id,"kind":"breaker","name":"Transit breaker • alarm","pos":it.pos})
+		elif it.kind in ["vault","lore"] and (it.get("surveyed",false) or (it.kind=="vault" and jett)):
+			points.append({"id":str(it.id),"kind":it.kind,"name":str(it.kind).capitalize(),"pos":it.pos})
+	for rn in resource_nodes:
+		if rn.alive and rn.get("surveyed",false): points.append({"id":"res:%s"%rn.id,"kind":"resource","name":rn.mat,"pos":rn.pos})
+	if is_instance_valid(boss) and boss.alive: points.append({"id":"boss","kind":"boss","name":boss.boss_spec.get("name","Boss"),"pos":boss.global_position})
+	for ev in raid_director.active_events:
+		if not ev.get("completed",false): points.append({"id":"event:%s"%ev.uid,"kind":"event","name":ev.title,"pos":ev.pos})
+	for v in contraptions:
+		if is_instance_valid(v): points.append({"id":"vehicle:%s"%v.contraption_id,"kind":"vehicle","name":v.blueprint_name,"pos":v.global_position})
+	if not personal_pin.is_empty(): points.append(personal_pin)
+	return points
+
+func track_target(id: String) -> void:
+	waypoint_id = id
+	waypoint = {}
+	if id.is_empty(): return
+	if id in ROUTES: waypoint = route_preview(id)
+	else:
+		for point in navigation_points():
+			if point.id == id: waypoint = point; break
+	if waypoint.is_empty(): waypoint_id = ""
+
+func _survey(delta: float) -> void:
+	_survey_time -= delta
+	if _survey_time > 0: return
+	_survey_time = 0.35
+	for rn in resource_nodes:
+		if rn.pos.distance_squared_to(player.global_position)<625: rn.surveyed = true
+	for it in interactables:
+		if it.kind in ["vault","lore"] and it.pos.distance_squared_to(player.global_position)<225: it.surveyed = true
+	if not waypoint_id.is_empty(): track_target(waypoint_id)
 
 
 func _on_player_interact() -> void:
@@ -1804,12 +1953,14 @@ func _on_player_interact() -> void:
 	var kind: String = str(best_interactable.get("kind", ""))
 	match kind:
 		"extract_breaker":
+			if best_interactable.get("used",false) or player.global_position.distance_to(best_interactable.pos)>best_interactable.range: return
 			best_interactable["used"] = true
 			var target_id: String = str(best_interactable.get("target_extract_id", "exfil_powered"))
 			for it: Dictionary in interactables:
 				if str(it.get("id", "")) == target_id:
 					it["breaker_flipped"] = true
-					it["label"] = "[E] Extract: Powered Transit (POWERED · 15s · 1.25x)"
+					construction._solve(0,true)
+					track_target("Powered")
 					break
 			var br_pos: Vector3 = best_interactable.get("pos", player.global_position)
 			emit_noise(br_pos, 130.0)
@@ -1818,59 +1969,12 @@ func _on_player_interact() -> void:
 			AudioManager.play_sfx("extract_siren")
 			EventBus.notification_pushed.emit("TRANSIT BREAKER FLIPPED! Powered Transit Exfil ONLINE — Alarm alerted nearby hostiles!", "#38bdf8")
 		"extract":
-			if raid_loop.extracting:
-				EventBus.notification_pushed.emit("Extraction already active! Hold the zone!", "#fbbf24")
-				return
-			var btype: String = str(best_interactable.get("beacon_type", "Perimeter"))
-			var bpos: Vector3 = best_interactable.get("pos", player.global_position)
-			var has_key: bool = GameState.raid_has_vault_core or GameState.raid_boss_defeated
-			var hold_override: float = 0.0
-			var eff_type: String = btype
-			var skiff_payment_method: String = ""
-
-			if btype == "Powered":
-				if not is_powered_extract_ready(best_interactable):
-					EventBus.notification_pushed.emit("Powered Transit Offline! Supply 20 W via a source or relay within 24 m, or flip the breaker!", "#fb7185")
-					return
-			elif btype == "Skiff":
-				if GameState.get_accessible_item_count("Extraction Beacon Token", "field_skiff_token") > 0:
-					skiff_payment_method = "token"
-				elif GameState.credits >= 150:
-					skiff_payment_method = "credits"
-				else:
-					EventBus.notification_pushed.emit("Paid Sky-Skiff requires 150 Credits OR 1 carried Extraction Beacon Token!", "#fb7185")
-					return
-			elif btype == "Loud":
-				eff_type = "Rift" if has_key else "Loud"
-			elif btype == "Stealth":
-				var has_token_s: bool = GameState.get_accessible_item_count("Extraction Beacon Token", "field_skiff_token") > 0
-				hold_override = 18.0 if (has_token_s or GameState.raid_vaults_hacked > 0) else 26.0
-
-			var eff_ex: Dictionary = GameplayHooks.compute_effective_stats({"actor": "player", "action": "extract"})
-			var ex_spd: float = maxf(0.5, float(eff_ex.get("extract_speed_mult", 1.0)))
-			var base_hold: float = hold_override if hold_override > 0.0 else float(Registry.EXTRACTION_TYPES.get(eff_type, Registry.EXTRACTION_TYPES["Loud"])["hold"])
-			var scaled_hold: float = maxf(4.0, base_hold / ex_spd)
-
-			var res: Dictionary = raid_loop.start_extraction(eff_type, has_key, scaled_hold, bpos)
-			if bool(res["ok"]):
-				if btype=="Powered":
-					construction.transit=best_interactable
-					construction._solve(0,true)
-				# Charge Skiff payment ONLY on confirmed extraction start
-				if skiff_payment_method == "token":
-					GameState.consume_materials({"Extraction Beacon Token": 1}, "field_skiff_token")
-					EventBus.notification_pushed.emit("Spent 1 carried Extraction Beacon Token for Rapid Sky-Skiff Airlift!", "#fbbf24")
-				elif skiff_payment_method == "credits":
-					GameState.credits -= 150
-					EventBus.notification_pushed.emit("Paid 150 Credits for Rapid Sky-Skiff Airlift!", "#fbbf24")
-				_spawn_extraction_flare(bpos, eff_type)
-				var noise_r: float = 155.0 if eff_type in ["Loud", "Rift"] else (90.0 if eff_type == "Powered" else 45.0)
-				emit_noise(bpos, noise_r)
-				AudioManager.play_sfx("extract_siren")
-				AudioManager.set_music_track("aftershock")
-				EventBus.notification_pushed.emit("Extraction Started (%s) — Hold perimeter for %.0fs!" % [eff_type, float(res["hold"])], "#fbbf24")
+			var route: String = best_interactable.beacon_type
+			if raid_loop.extracting or route in ["Skiff","Loud"] or route_preview(route,true).status != "READY":
+				get_tree().current_scene.open_modal("tactical_map@" + (raid_loop.extract_type if raid_loop.extracting else route))
 			else:
-				EventBus.notification_pushed.emit(str(res["reason"]), "#fb7185")
+				var result := start_route(route)
+				if not result.ok: EventBus.notification_pushed.emit(result.reason,"#fb7185")
 		"vault":
 			vault_hack_requested.emit(best_interactable)
 		"drop_pod", "crate", "loot_container":
@@ -2958,6 +3062,8 @@ func _on_contraption_destroyed(v: Node3D) -> void:
 		for key: String in v.cargo_storage:
 			contents.append({"name":key,"qty":v.cargo_storage[key],"revealed":true,"returned":true})
 		var wreck := _spawn_loot_satchel(v.global_position,"dropped",1,contents)
+		wreck.vehicle_cargo = true
+		v.cargo_storage.clear()
 		wreck.title = "Vehicle cargo"
 		wreck.label = "[E] Recover vehicle cargo"
 	vfx_pool.spawn_burst(v.global_position + Vector3(0.0, 1.0, 0.0), Color("#f97316"), 22, 12.0)
@@ -3056,13 +3162,21 @@ func finish_raid_with_reason(reason: String) -> void:
 			player.mounted_contraption = null
 		player.velocity = Vector3.ZERO
 
-	# Reconcile deployed vehicle Cargo Pod contents into Raid Bag before extraction snapshot
-	if reason == "EXTRACTED":
-		for cv: Node3D in contraptions:
-			if is_instance_valid(cv) and cv.has_method("return_cargo_to_player"):
-				cv.call("return_cargo_to_player", false)
-
+	var lost := {}
+	var recovered := {}
+	for cv in contraptions:
+		if not is_instance_valid(cv): continue
+		var inventory := recovered if reason == "EXTRACTED" else lost
+		for key in cv.cargo_storage:
+			inventory[key] = int(inventory.get(key,0))+int(cv.cargo_storage[key])
+		cv.cargo_storage.clear()
+	for it in interactables:
+		if it.get("vehicle_cargo",false):
+			for item in it.loot_items: lost[item.name] = int(lost.get(item.name,0))+int(item.qty)
+	for key in recovered:
+		GameState.raid_bag[key] = int(GameState.raid_bag.get(key,0))+int(recovered[key])
 	var summary: Dictionary = GameState.resolve_raid_outcome(reason, {
+		"cargo_lost":lost,"cargo_recovered":recovered,
 		"exit_type": raid_loop.extract_type if reason == "EXTRACTED" else "Perimeter",
 	})
 

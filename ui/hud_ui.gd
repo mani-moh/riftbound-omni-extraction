@@ -144,10 +144,7 @@ var _fracture_pill: PanelContainer
 var _med_panel: PanelContainer
 var _med_lbl: Label
 var _med_bar: ProgressBar
-var _exfils_panel: PanelContainer
-var _exfils_box: VBoxContainer
-var _exfils_open: bool = false
-var _exfils_refresh_cd: float = 0.0
+var _navigation: Label
 var _weight_lbl: Label
 
 
@@ -458,6 +455,10 @@ func _build_hud() -> void:
 
 	_storm_bar = _make_segmented_bar(UiTheme.BORDER_CYAN, 7, 6, false)
 	rv.add_child(_storm_bar)
+	_navigation = _hud_label("",12,UiTheme.ACCENT_AMBER,true)
+	_navigation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_navigation.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rv.add_child(_navigation)
 
 	_extract_bar_box = VBoxContainer.new()
 	_extract_bar_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -582,26 +583,6 @@ func _build_hud() -> void:
 	_next_goal = NEXT_GOAL_SCENE.instantiate()
 	_next_goal.size_flags_horizontal = Control.SIZE_SHRINK_END
 	right_top.add_child(_next_goal)
-
-	# Collapsible EXFILS [O] Status Panel (4 Conditional Tarkov Extractions)
-	_exfils_panel = PanelContainer.new()
-	_exfils_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_exfils_panel.visible = false
-	_exfils_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_exfils_panel.custom_minimum_size = Vector2(270, 0)
-	_exfils_panel.add_theme_stylebox_override("panel", UiTheme.make_hud_pill(UiTheme.ACCENT_GREEN, 10, 7, 3))
-	right_top.add_child(_exfils_panel)
-
-	var ex_root: VBoxContainer = VBoxContainer.new()
-	ex_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ex_root.add_theme_constant_override("separation", 4)
-	_exfils_panel.add_child(ex_root)
-	ex_root.add_child(_hud_label("SECTOR EXFILS [O] — 4 EXTRACTION POINTS", 10, UiTheme.ACCENT_GREEN, true))
-
-	_exfils_box = VBoxContainer.new()
-	_exfils_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_exfils_box.add_theme_constant_override("separation", 4)
-	ex_root.add_child(_exfils_box)
 
 	# ==================== MIDDLE: Toast Feed & Contextual [E] Prompt ====================
 	var mid_box: Control = Control.new()
@@ -1442,43 +1423,13 @@ func _close_vault_hack(restore_mouse: bool = true) -> void:
 
 
 func toggle_exfils_panel() -> void:
-	_exfils_open = not _exfils_open
-	if is_instance_valid(_exfils_panel):
-		_exfils_panel.visible = _exfils_open and GameState.in_raid
-	if _exfils_open and GameState.in_raid:
-		_refresh_exfils_panel()
-
-
-func _refresh_exfils_panel() -> void:
-	if not is_instance_valid(_exfils_box):
-		return
-	for c: Node in _exfils_box.get_children():
-		c.queue_free()
-	if not is_instance_valid(_world) or not _world.has_method("get_extraction_status_list"):
-		return
-	var exfils: Array = _world.call("get_extraction_status_list")
-	for ex: Dictionary in exfils:
-		var ecol: Color = Color.html(str(ex.get("color_hex", "#4ade80")))
-		var row_v: VBoxContainer = VBoxContainer.new()
-		row_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row_v.add_theme_constant_override("separation", 1)
-		_exfils_box.add_child(row_v)
-
-		var top_r: HBoxContainer = HBoxContainer.new()
-		top_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		top_r.add_theme_constant_override("separation", 6)
-		row_v.add_child(top_r)
-
-		var n_lbl: Label = _hud_label("%s (%.0fm)" % [str(ex["name"]), float(ex["dist"])], 10, ecol.lightened(0.15), true)
-		n_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		top_r.add_child(n_lbl)
-
-		var st_str: String = str(ex["status"])
-		var st_col: Color = UiTheme.ACCENT_RED if st_str in ["UNPOWERED", "NEED 150cr/TKN"] else (UiTheme.ACCENT_AMBER if st_str == "ACTIVE" else UiTheme.ACCENT_GREEN)
-		top_r.add_child(_hud_label("%s · %s" % [st_str, str(ex["mult_text"])], 9, st_col, true))
-
-		var req_l: Label = _hud_label(str(ex["req_text"]), 9, UiTheme.TEXT_SECONDARY, false)
-		row_v.add_child(req_l)
+	if not GameState.session.is_active(): return
+	var main := get_tree().current_scene
+	if main.active_modal == main.modals.TacticalMapModal:
+		main.close_active_modal()
+	elif not main.active_modal and not main.loot_container_modal.visible and not main.diagnostics_overlay.visible:
+		var route: String = _world.raid_loop.extract_type if _world.raid_loop.extracting else _world.waypoint_id
+		main.open_modal("tactical_map@" + (route if route in _world.ROUTES else "Perimeter"))
 
 
 func _input(event: InputEvent) -> void:
@@ -1610,6 +1561,12 @@ func _process(delta: float) -> void:
 	var hp_ratio: float = clampf(p.health / maxf(1.0, p.max_health), 0.0, 1.0)
 	if is_instance_valid(_reticle) and p.has_method("get_crosshair_state"):
 		var ch_state: Dictionary = p.call("get_crosshair_state")
+		if GameState.in_raid and not _world.waypoint.is_empty() and not p._inventory_open():
+			var cam: Camera3D = p.get_active_camera()
+			var at: Vector3 = _world.waypoint.pos+Vector3.UP*2.5
+			if cam.is_position_behind(at):
+				ch_state.pin = Vector2(-size.x if cam.to_local(at).x<0 else size.x*2,size.y*0.5)
+			else: ch_state.pin = cam.unproject_position(at)
 		_reticle.call("update_state", ch_state, delta, hp_ratio)
 
 	# Health, inventory, status text and target cards are perceptually current at
@@ -1656,6 +1613,9 @@ func _process(delta: float) -> void:
 					var ipos: Vector3 = it.get("pos", Vector3.ZERO)
 					var iv: Vector3 = ipos - p.global_position
 					cs.markers.append({"deg": fposmod(rad_to_deg(atan2(iv.x, -iv.z)), 360.0), "color": UiTheme.ACCENT_GREEN, "tag": "E"})
+			if not _world.waypoint.is_empty():
+				var diff: Vector3 = _world.waypoint.pos-p.global_position
+				cs.markers.append({"deg":fposmod(rad_to_deg(atan2(diff.x,-diff.z)),360.0),"color":UiTheme.ACCENT_AMBER,"tag":"W"})
 		cs.queue_redraw()
 
 	# Top-Left Status Pill & Top-Center Raid Telemetry
@@ -1713,30 +1673,30 @@ func _process(delta: float) -> void:
 				_event_ticker_pill.add_theme_stylebox_override("panel", UiTheme.make_hud_pill(UiTheme.BORDER_CYAN, 10, 5, 3))
 			_contract_ticker_lbl.visible = not active_contract_txt.is_empty()
 			_contract_ticker_lbl.text = active_contract_txt
-		if is_instance_valid(_exfils_panel):
-			_exfils_panel.visible = _exfils_open
-			if _exfils_open:
-				_exfils_refresh_cd -= delta
-				if _exfils_refresh_cd <= 0.0:
-					_exfils_refresh_cd = 0.35
-					_refresh_exfils_panel()
+		var target: Dictionary = _world.waypoint
+		_navigation.visible = not target.is_empty()
+		if _navigation.visible:
+			var offset: Vector3 = target.pos-p.global_position
+			var dist := Vector2(offset.x,offset.z).length()
+			var hint := str(target.get("status",""))
+			if hint in ["LOCKED","BUSY","OFFLINE","UNFUNDED"]: hint = target.req_text
+			if hint == "READY": hint = "Use beacon" if dist<5 else "Approach beacon"
+			_navigation.text = "%s • %.0fm  %s" % [target.id if target.kind=="extract" else target.name,dist,hint]
 		if rl != null:
 			var mins: int = int(rl.elapsed) / 60
 			var secs: int = int(rl.elapsed) % 60
 			_raid_timer_lbl.text = "%02d:%02d" % [mins, secs]
-			_storm_lbl.text = "STORM %.0fm" % rl.storm_radius
+			_storm_lbl.text = ("RING %.0fm • DMG OFF" if GameState.settings.get("disable_storm_damage",false) else "STORM %.0fm") % rl.storm_radius
 			_storm_bar.max_value = maxf(1.0, rl.storm_duration)
 			_storm_bar.value = clampf(rl.storm_duration - rl.elapsed, 0.0, rl.storm_duration)
 			_heat_lbl.text = "HEAT %.0f%%" % rl.heat
 			_heat_lbl.add_theme_color_override("font_color", UiTheme.ACCENT_RED if rl.heat >= 65.0 else (UiTheme.ACCENT_AMBER if rl.heat >= 30.0 else UiTheme.TEXT_SECONDARY))
 			_extract_bar_box.visible = rl.extracting
 			if rl.extracting:
-				if rl.extract_in_zone:
-					_extract_lbl.text = "EXTRACTING (%s) %.1f / %.0fs" % [rl.extract_type.to_upper(), rl.extract_progress, rl.extract_hold_time]
-					_extract_lbl.add_theme_color_override("font_color", UiTheme.ACCENT_GREEN)
-				else:
-					_extract_lbl.text = "RETURN TO EXTRACTION ZONE — PAUSED (%.1f / %.0fs)" % [rl.extract_progress, rl.extract_hold_time]
-					_extract_lbl.add_theme_color_override("font_color", UiTheme.ACCENT_RED)
+				var paused: String = rl.pause_reason()
+				var state := ("PAUSED • "+paused) if paused else (str(rl.extract_type).to_upper()+" • HOLD 12 m")
+				_extract_lbl.text = "%s  %.2f / %.2fs" % [state,rl.extract_progress,rl.extract_hold_time]
+				_extract_lbl.add_theme_color_override("font_color",UiTheme.ACCENT_RED if paused else UiTheme.ACCENT_GREEN)
 				_extract_bar.max_value = maxf(0.1, rl.extract_hold_time)
 				_extract_bar.value = rl.extract_progress
 	else:
@@ -1746,8 +1706,6 @@ func _process(delta: float) -> void:
 		_ess_lbl.text = "ESS %d" % GameState.essence
 		_tr_lbl.text = "TROPHIES %d/12" % GameState.earned_trophies.size()
 		_raid_panel.visible = false
-		if is_instance_valid(_exfils_panel):
-			_exfils_panel.visible = false
 		if is_instance_valid(_threat_pill):
 			_threat_pill.visible = false
 			_last_threat_tier = -1
@@ -1970,7 +1928,7 @@ func _process(delta: float) -> void:
 		_vehicle_bat_bar.value = bat
 		if is_instance_valid(_vehicle_cargo_btn):
 			var c_cap: int = v.call("get_cargo_slot_bonus") if v.has_method("get_cargo_slot_bonus") else 0
-			_vehicle_cargo_btn.visible = c_cap > 0
+			_vehicle_cargo_btn.visible = c_cap > 0 and GameState.session.is_active()
 			if c_cap > 0:
 				var c_used: int = (v.get("cargo_storage") as Dictionary).size() if v.get("cargo_storage") is Dictionary else 0
 				_vehicle_cargo_btn.text = "STASH TO CARGO (%d/%d)" % [c_used, c_cap]

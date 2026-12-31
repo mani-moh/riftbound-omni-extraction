@@ -28,6 +28,7 @@ const MENU_ACTIONS: Array[Array] = [
 ]
 
 var _world: Node3D = null
+var _pressed_buttons := {}
 var _move_touch_id: int = -1
 var _move_origin: Vector2 = Vector2.ZERO
 var _look_touch_id: int = -1
@@ -78,6 +79,7 @@ func _is_touch_gameplay_blocked() -> bool:
 
 
 func release_all_actions() -> void:
+	_pressed_buttons.clear()
 	for action: String in _bound_actions:
 		if Input.is_action_pressed(action):
 			Input.action_release(action)
@@ -220,7 +222,13 @@ func _add_action_button(parent: GridContainer, definition: Array, primary: bool)
 			event.pressed = true
 			if _world.construction.input(event):
 				return
-		Input.action_press(action)
+		if action in ["interact","reload","quick_heal"] or action.begins_with("ability_"):
+			var press := InputEventAction.new()
+			press.action = action
+			press.pressed = true
+			_world.player._unhandled_input(press)
+		else:
+			Input.action_press(action)
 	)
 	button.button_up.connect(func() -> void: Input.action_release(action))
 	parent.add_child(button)
@@ -282,6 +290,20 @@ func _point_is_on_action_ui(point: Vector2) -> bool:
 	return _control_contains_point(_primary_grid, point) or _control_contains_point(_secondary_panel, point)
 
 
+func _hit_button(parent: Control, at: Vector2) -> Button:
+	if not parent.is_visible_in_tree(): return null
+	if parent is Button and parent.get_global_rect().has_point(at): return parent
+	for child in parent.get_children():
+		if child is Control:
+			var hit := _hit_button(child,at)
+			if hit: return hit
+	return null
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT: release_all_actions()
+
+
 func _input(event: InputEvent) -> void:
 	if not visible or not is_instance_valid(_world):
 		return
@@ -293,6 +315,19 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch:
 		var touch: InputEventScreenTouch = event
+		# Native touch is independent of mouse emulation. Capture each button until that finger lifts.
+		var button: Button = _hit_button(self,touch.position) if touch.pressed else _pressed_buttons.get(touch.index)
+		if button:
+			get_viewport().set_input_as_handled()
+			if touch.pressed:
+				if button.disabled or button in _pressed_buttons.values(): return
+				_pressed_buttons[touch.index] = button
+				button.button_down.emit()
+			else:
+				_pressed_buttons.erase(touch.index)
+				button.button_up.emit()
+				if not touch.canceled and button.get_global_rect().has_point(touch.position): button.pressed.emit()
+			return
 		if touch.pressed:
 			if _point_is_on_action_ui(touch.position):
 				return

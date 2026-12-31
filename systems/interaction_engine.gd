@@ -4,6 +4,7 @@ extends RefCounted
 
 const PRIORITY_ORDER: Dictionary = {
 	"extract": 100,
+	"extract_breaker": 100,
 	"vault": 95,
 	"drop_pod": 90,
 	"vehicle": 85,

@@ -4,7 +4,12 @@ extends Node
 var schema_version: int = 2
 
 # Core progression
-var credits: int = 650
+var credits: int = 650:
+	set(value):
+		if session != null and session.is_active():
+			session.field_earnings += maxi(0,value-credits)
+			session.field_expenses += maxi(0,credits-value)
+		credits = value
 var essence: int = 120
 var xp: int = 0
 var level: int = 1
@@ -1150,6 +1155,12 @@ func unpack_item_to_home(source_comp: String, item_key: String, qty: int) -> Dic
 	var have: int = int(src_dict.get(item_key, 0))
 	if have < qty:
 		return {"ok": false, "error": "Not enough carried stock."}
+	if item_key.begins_with("part:") and Registry.ATTACHMENTS.has(item_key.trim_prefix("part:")):
+		src_dict[item_key] -= qty
+		if src_dict[item_key] == 0: src_dict.erase(item_key)
+		_return_item_to_home_once(item_key,qty,0)
+		EventBus.inventory_changed.emit()
+		return {"ok":true,"qty":qty,"dest":"unlocked_attachments"}
 	var smeta: Dictionary = resolve_supply_meta(item_key)
 	var home_store: String = str(smeta["home_store"])
 	var home_key: String = str(smeta["home_key"])
@@ -1458,6 +1469,11 @@ func quote_stash_sale(item_subset: Dictionary = {}, include_intel: bool = true) 
 		var base_val: int = int(meta.get("base_value", 100))
 		var stash_fir: int = clampi(int(stash_fir_items.get(item_name, 0)), 0, have)
 		var fir_qty: int = mini(qty, stash_fir)
+		if session.is_debrief() and not include_intel:
+			var awarded: Dictionary = session.get_committed_summary().get("fir_awarded",{})
+			fir_qty = mini(fir_qty,int(awarded.get(item_name,0)))
+			qty = mini(qty,have-stash_fir+fir_qty)
+			if qty == 0: continue
 		var non_fir_qty: int = qty - fir_qty
 		var unit_base: float = float(base_val) * val_mult
 		var unit_fir: float = unit_base * 1.35
@@ -1510,6 +1526,10 @@ func commit_stash_sale(item_subset: Dictionary = {}, expected_total: int = -1, i
 		return {"ok": false, "stale": true, "items_sold": 0, "credits_earned": 0, "fir_bonus": 0, "new_quote": quote}
 	if expected_total >= 0 and total_cr != expected_total:
 		return {"ok": false, "stale": true, "items_sold": 0, "credits_earned": 0, "fir_bonus": 0, "new_quote": quote}
+	var durable_sale := session.is_debrief()
+	if durable_sale and session.sale_complete: return {"ok":false}
+	var old_stash := stash.duplicate() if durable_sale else {}
+	var old_tags := stash_fir_items.duplicate() if durable_sale else {}
 	var sold_items: int = 0
 	var sold_fir: int = int(quote["total_fir_bonus"])
 	for e_v: Variant in quote.get("entries", []):
@@ -1531,6 +1551,13 @@ func commit_stash_sale(item_subset: Dictionary = {}, expected_total: int = -1, i
 			stash_fir_items[iname] = left_fir
 		sold_items += qty
 	credits += total_cr
+	if durable_sale:
+		if not SaveManager.save_game():
+			credits -= total_cr
+			stash = old_stash
+			stash_fir_items = old_tags
+			return {"ok":false,"save_failed":true}
+		session.sale_complete = true
 	EventBus.inventory_changed.emit()
 	return {"ok": true, "stale": false, "items_sold": sold_items, "credits_earned": total_cr, "fir_bonus": sold_fir}
 
@@ -1637,10 +1664,10 @@ func record_contract_event(event_type: String, amount: int = 1) -> Dictionary:
 			completed_contracts.append(cid)
 			var c_cr: int = int(c["credits"])
 			credits += c_cr
-			add_xp(int(c["xp"]), "Exploration")
+			var gained := add_xp(int(c["xp"]), "Exploration")
 			var fac: String = str(c["faction"])
 			faction_rep[fac] = int(faction_rep.get(fac, 0)) + int(c["rep"])
-			completed_now.append({"id": cid, "name": str(c["name"]), "credits": c_cr})
+			completed_now.append({"id": cid, "name": str(c["name"]), "credits": c_cr,"xp":gained})
 			EventBus.notification_pushed.emit("Contract Complete: %s (+%d cr)" % [str(c["name"]), c_cr], "#4ade80")
 		EventBus.contract_updated.emit(cid, mini(cur, tgt), tgt, done)
 	return {"completed": completed_now}
@@ -1848,6 +1875,9 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 	var success_fee_cr: int = 0
 	var duplicate_credits: int = 0
 	var duplicate_items: Array[String] = []
+	var contract_xp := 0
+	var returned_packed := {}
+	var fir_awarded := {}
 	var contract_credits: int = 0
 	var level_up_credits: int = 0
 	var unlocked_items: Array[String] = []
@@ -1886,7 +1916,8 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 			if kit.field_armor.has(worn_uid): combined_final["armor:" + worn_uid] = 1
 		var haul_calc: Dictionary = RaidSession.compute_new_haul_and_fir(combined_final, packed_totals, world_acq, fir_budget)
 		new_haul_items = haul_calc["new_haul"]
-		var fir_awarded: Dictionary = haul_calc["fir_awarded"]
+		fir_awarded = haul_calc["fir_awarded"]
+		returned_packed = haul_calc.returned_packed
 		new_haul_ref_value = InventoryEngine.compute_bag_value(new_haul_items)
 
 		var keys_sorted: Array = combined_final.keys()
@@ -1896,7 +1927,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 			var qty: int = int(combined_final[k])
 			var fir_q: int = int(fir_awarded.get(k, 0))
 			var pres: Dictionary = _return_item_to_home_once(k, qty, fir_q)
-			brought_home[PackGrid.label(k)] = qty
+			brought_home[PackGrid.label(k)] = int(brought_home.get(PackGrid.label(k),0))+qty
 			var ulabel: String = str(pres.get("unlocked_label", ""))
 			if not ulabel.is_empty():
 				unlocked_items.append(ulabel)
@@ -1924,10 +1955,13 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 
 		# Contracts: clean extract + c_loot_400 from new-haul reference value
 		var cr_pre_contract: int = credits
-		record_contract_event("extracts", 1)
+		var completed: Array = record_contract_event("extracts",1).completed
 		if new_haul_ref_value > 0:
-			record_contract_event("loot_value", new_haul_ref_value)
-		contract_credits = maxi(0, credits - cr_pre_contract)
+			completed.append_array(record_contract_event("loot_value",new_haul_ref_value).completed)
+		for reward in completed:
+			contract_credits += reward.credits
+			contract_xp += reward.xp
+		level_up_credits = credits - cr_pre_contract - contract_credits
 
 		# Progression, hydroponics & NPC yields once
 		raids_completed += 1
@@ -1947,7 +1981,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 		var base_xp: int = int(round(float(120 + raid_kills * 20 + (300 if raid_boss_defeated else 0)) * mult))
 		var cr_pre_xp: int = credits
 		xp_earned = add_xp(base_xp, "Exploration")
-		level_up_credits = maxi(0, credits - cr_pre_xp)
+		level_up_credits += maxi(0, credits - cr_pre_xp)
 	else:
 		# KIA or ABANDONED: zero success fee, zero pocket-value payout, zero duplicate salvage, zero crew/hydroponics
 		grade = "D"
@@ -2071,6 +2105,13 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 			xp_earned = add_xp(45, "Exploration")
 			level_up_credits = maxi(0, credits - cr_pre_kia_xp)
 
+	# Unrecovered wrecks and failed vehicle loads are outside backpack protection.
+	var cargo_lost: Dictionary = context.get("cargo_lost",{})
+	for key: String in cargo_lost:
+		var label := PackGrid.label(key)
+		if key.begins_with("gun:") or key.begins_with("armor:"):
+			if recovered_gear.has(label): continue
+		lost_items[label] = int(lost_items.get(label,0))+int(cargo_lost[key])
 	# Switch in_raid to false BEFORE publishing result & clear transient state
 	var kills_final: int = raid_kills
 	kit.finish_run(extracted, lost_items, brought_home)
@@ -2103,7 +2144,16 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 		"level_up_credits": level_up_credits,
 		"duplicate_credits": duplicate_credits,
 		"duplicate_items": duplicate_items,
-		"xp": xp_earned,
+		"xp": xp_earned + contract_xp,
+		"contract_xp":contract_xp,
+		"opening_balance":session.opening_balance,
+		"field_earnings":session.field_earnings,
+		"field_expenses":session.field_expenses,
+		"tokens_spent":session.tokens_spent,
+		"final_balance":credits,
+		"returned_packed":returned_packed,
+		"fir_awarded":fir_awarded,
+		"cargo_recovered":context.get("cargo_recovered",{}),
 		"loot_value": new_haul_ref_value,
 		"safe_value": safe_ref_value,
 		"brought_home": brought_home,

@@ -109,6 +109,7 @@ func get_cargo_pod_world_pos() -> Vector3:
 
 
 func toggle_cargo_transfer() -> Dictionary:
+	if not GameState.session.can_use_field_items(): return {"action":"empty","count":0}
 	var cap: int = get_cargo_slot_bonus()
 	if cap <= 0:
 		return {"action": "none", "count": 0}

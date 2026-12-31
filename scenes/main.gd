@@ -311,12 +311,15 @@ func close_active_modal() -> void:
 func _focus_modal_control(modal: Control) -> void:
 	if not is_instance_valid(modal) or not modal.visible:
 		return
+	if modal.has_method("focus_selection"):
+		modal.focus_selection()
+		return
 	var stack: Array[Node] = [modal]
 	while not stack.is_empty():
 		var current: Node = stack.pop_back()
 		if current is Control:
 			var control: Control = current as Control
-			if control is Button and control.visible and not control.disabled:
+			if control is Button and control.is_visible_in_tree() and not control.disabled:
 				control.focus_mode = Control.FOCUS_ALL
 				control.grab_focus()
 				return
@@ -376,7 +379,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		current_world.player.build_mode=false
 		close_active_modal()
 		return
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_BACK and GameState.session.is_active() and not active_modal and not loot_container_modal.visible and not diagnostics_overlay.visible:
+		open_modal("tactical_map")
+		return
 	if event.is_action_pressed("ui_cancel"):
+		if active_modal and active_modal.has_method("back_local") and active_modal.back_local(): return
 		if is_instance_valid(loot_container_modal) and loot_container_modal.visible:
 			loot_container_modal.call("close_drawer")
 		elif is_instance_valid(active_modal):

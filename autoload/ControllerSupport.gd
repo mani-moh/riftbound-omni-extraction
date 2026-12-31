@@ -4,8 +4,8 @@ extends Node
 ## gameplay actions while a modal is open, so one physical press has one context.
 
 const BUTTON_ACTIONS: Dictionary = {
-	JOY_BUTTON_A: ["jump"],
-	JOY_BUTTON_B: ["interact", "ui_accept"],
+	JOY_BUTTON_A: ["jump", "ui_accept"],
+	JOY_BUTTON_B: ["interact", "ui_cancel"],
 	JOY_BUTTON_X: ["reload"],
 	JOY_BUTTON_Y: ["inventory"],
 	JOY_BUTTON_LEFT_SHOULDER: ["weapon_prev", "previous_tab"],
@@ -17,7 +17,7 @@ const BUTTON_ACTIONS: Dictionary = {
 	JOY_BUTTON_DPAD_LEFT: ["ability_move", "ui_left"],
 	JOY_BUTTON_DPAD_RIGHT: ["ability_tactical", "ui_right"],
 	JOY_BUTTON_START: ["citadel_hub"],
-	JOY_BUTTON_BACK: ["ui_cancel"],
+	JOY_BUTTON_BACK: ["ui_cancel", "tactical_map"],
 	JOY_BUTTON_MISC1: ["quick_heal"],
 }
 
@@ -40,7 +40,18 @@ const ACTIONS: Array[String] = [
 ]
 
 
+func _connection_changed(_device: int, connected: bool) -> void:
+	if connected: return
+	for actions in BUTTON_ACTIONS.values():
+		for action in actions: Input.action_release(action)
+	for mapping in AXIS_ACTIONS: Input.action_release(mapping.action)
+
+
 func _enter_tree() -> void:
+	Input.joy_connection_changed.connect(_connection_changed)
+	for event in InputMap.action_get_events("ui_accept"):
+		if event is InputEventJoypadButton and event.button_index == JOY_BUTTON_B:
+			InputMap.action_erase_event("ui_accept",event)
 	for action: String in ACTIONS:
 		if not InputMap.has_action(action):
 			InputMap.add_action(action, 0.22)

@@ -109,6 +109,17 @@ func _draw() -> void:
 	var ads_blend: float = float(_state.get("ads_blend", 0.0))
 	var scoped: bool = bool(_state.get("scoped", false))
 
+	if _state.has("pin") and not scoped and _incoming_damage_timer<=0.0:
+		var pt: Vector2 = _state.pin
+		var safe := UiTheme.get_display_safe_rect(self,size)
+		var tip := pt.clamp(safe.position+safe.size*0.18,safe.end-safe.size*0.18)
+		if tip.distance_to(center)<44: tip.y = center.y-50
+		if not safe.has_point(pt):
+			var d := (pt-center).normalized()
+			draw_colored_polygon(PackedVector2Array([tip+d*12,tip-d*6+d.orthogonal()*7,tip-d*6-d.orthogonal()*7]),UiTheme.ACCENT_AMBER)
+		else:
+			draw_arc(tip,10,0,TAU,4,Color.BLACK,5,true)
+			draw_arc(tip,10,0,TAU,4,UiTheme.ACCENT_AMBER,2.5,true)
 	if scoped and can_aim:
 		var scope_alpha: float = clampf((ads_blend - 0.65) / 0.35, 0.0, 1.0)
 		_draw_scope_overlay(center, scope_alpha)

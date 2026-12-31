@@ -1093,7 +1093,11 @@ func _build_settings_tab() -> void:
 	_add_slider("Max Health", "max_health", 60.0, 300.0, 10.0, true)
 	_add_slider("Max Shield", "max_shield", 0.0, 240.0, 10.0, true)
 	_add_slider("Storm Collapse Duration (s)", "storm_duration", 120.0, 600.0, 30.0, true)
-	_add_slider("Extract Hold Duration (s)", "extract_hold", 6.0, 35.0, 1.0, true)
+	_add_slider("Extraction scale (12s = default)", "extract_hold", 6.0, 35.0, 1.0, true)
+	var hold_note := Label.new()
+	hold_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hold_note.text = "Previously inactive. Applies at deployment to every route before armor and mutator bonuses. At 35 s a Loud hold can take 93.33 s."
+	_tab_content.add_child(hold_note)
 	_add_slider("Master Volume", "master_vol", 0.0, 1.0, 0.05, false)
 	_add_slider("SFX Volume", "sfx_vol", 0.0, 1.0, 0.05, false)
 	_add_slider("Music Volume", "music_vol", 0.0, 1.0, 0.05, false)

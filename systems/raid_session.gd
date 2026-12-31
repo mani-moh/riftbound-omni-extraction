@@ -54,6 +54,11 @@ var _committed_summary: Dictionary = {}
 var _prev_run_number_before_commit: int = 1
 
 # Run-local provenance counters (world acquisitions & departure snapshot)
+var opening_balance := 0
+var field_earnings := 0
+var field_expenses := 0
+var tokens_spent := 0
+var sale_complete := false
 var world_acquired_counts: Dictionary = {}
 
 
@@ -207,6 +212,11 @@ func begin_commit(manifest: Dictionary, checkpoint_payload: Dictionary) -> Dicti
 func confirm_commit() -> bool:
 	if phase != Phase.COMMITTING:
 		return false
+	opening_balance = GameState.credits
+	field_earnings = 0
+	field_expenses = 0
+	tokens_spent = 0
+	sale_complete = false
 	phase = Phase.ACTIVE
 	outcome_locked = false
 	return true

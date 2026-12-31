@@ -16,9 +16,28 @@ var extract_pos: Vector3 = Vector3.ZERO
 var extract_zone_radius: float = 12.0
 var extract_in_zone: bool = true
 var wave_timer: float = 0.0
+var power_lost := false
+
+func pause_reason() -> String:
+	if not extracting: return ""
+	if not extract_in_zone: return "RETURN + RESTORE POWER" if power_lost else "RETURN TO ZONE"
+	return "RESTORE POWER" if power_lost else ""
+
+func cancel() -> void:
+	extracting = false
+	extract_progress = 0.0
+	wave_timer = 0.0
+	power_lost = false
+	extract_in_zone = true
+
+func storm_eta(at: Vector3) -> float:
+	var radius := Vector2(at.x-storm_center.x, at.z-storm_center.z).length()
+	if radius <= 36.0: return INF
+	return maxf(0,storm_duration*(Registry.MAP_HALF-radius)/(Registry.MAP_HALF-36.0)-elapsed)
 
 
 func reset(duration_sec: float, mutators: Array = []) -> void:
+	cancel()
 	elapsed = 0.0
 	var mult: float = 1.35 if (mutators.has("Fast Collapse") or mutators.has("shrinking_fast")) else 1.0
 	storm_duration = maxf(60.0, duration_sec / mult)
@@ -45,14 +64,16 @@ func step(delta: float, player_pos: Vector3, transit_power := true) -> Dictionar
 	if extracting:
 		var dist_zone: float = Vector2(player_pos.x - extract_pos.x, player_pos.z - extract_pos.z).length()
 		extract_in_zone = dist_zone <= extract_zone_radius
-		if extract_in_zone and (extract_type!="Powered" or transit_power):
+		power_lost = extract_type=="Powered" and not transit_power
+		if extract_in_zone and not power_lost:
 			extract_progress += delta
+			wave_timer += delta
 		var spec: Dictionary = Registry.EXTRACTION_TYPES.get(extract_type, Registry.EXTRACTION_TYPES["Loud"])
-		wave_timer += delta
 		if wave_timer >= float(spec["wave_interval"]):
 			wave_timer = 0.0
 			spawn_wave = true
 		if extract_progress >= extract_hold_time:
+			spawn_wave = false
 			extracted_now = true
 			extracting = false
 
@@ -67,6 +88,8 @@ func step(delta: float, player_pos: Vector3, transit_power := true) -> Dictionar
 
 
 func start_extraction(beacon_type: String, has_vault_or_boss: bool, custom_hold_override: float = 0.0, zone_pos: Vector3 = Vector3.ZERO) -> Dictionary:
+	if extracting or not Registry.EXTRACTION_TYPES.has(beacon_type): return {"ok":false,"reason":"Route unavailable"}
+	power_lost = false
 	var spec: Dictionary = Registry.EXTRACTION_TYPES.get(beacon_type, Registry.EXTRACTION_TYPES["Loud"])
 	if bool(spec.get("requires_key", false)) and not has_vault_or_boss:
 		return {"ok": false, "reason": "Rift Portal requires Vault Data Core or Sector Boss KO!"}

@@ -700,11 +700,12 @@ func add_look_delta(delta_xy: Vector2) -> void:
 
 func _inventory_open() -> bool:
 	var main := get_tree().current_scene
-	return main != null and main.has_node("UILayer/InventoryModal") and (is_instance_valid(main.get("active_modal")) or main.get_node("UILayer/LootContainerModal").visible)
+	return main != null and main.has_node("UILayer/InventoryModal") and (is_instance_valid(main.get("active_modal")) or main.get_node("UILayer/LootContainerModal").visible or main.diagnostics_overlay.visible or main.hud._hack_active)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _inventory_open(): return
+	if _inventory_open() or GameState.session.is_committing(): return
+	if event is InputEventJoypadButton and event.button_index == JOY_BUTTON_BACK and GameState.session.is_active(): return
 	if GameState.session.is_settling() or GameState.session.is_debrief():
 		return
 	if not is_instance_valid(mounted_contraption) and get_parent().construction.input(event):
@@ -715,7 +716,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_drag_looking = event.pressed
 		elif event is InputEventMouseMotion and _drag_looking:
 			add_look_delta(event.relative)
-		if not (DisplayServer.is_touchscreen_available() or bool(GameState.settings.get("show_touch_controls", false))):
+		if event is InputEventMouse and not (DisplayServer.is_touchscreen_available() or bool(GameState.settings.get("show_touch_controls", false))):
 			return
 	else:
 		_drag_looking = false
@@ -727,6 +728,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("camera_toggle"):
 		toggle_camera_view()
 	elif event.is_action_pressed("interact"):
+		get_viewport().set_input_as_handled()
 		interact_requested.emit()
 	elif event.is_action_pressed("quick_heal"):
 		use_quick_heal()

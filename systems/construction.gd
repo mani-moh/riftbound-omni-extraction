@@ -117,6 +117,7 @@ func can_extract(entry: Dictionary) -> bool:
 	return _network(engine.pieces.duplicate(true),0,entry).transit
 
 func _solve(dt: float, topology := false) -> void:
+	if field and topology and world.has_method("invalidate_routes"): world.invalidate_routes()
 	var before := {}
 	if not topology:
 		for id in engine.pieces: before[id]=engine.pieces[id].get("powered",false)
@@ -182,7 +183,7 @@ func _site_error(entry: Dictionary) -> String:
 		var d := actor-pos
 		if absf(d.x)<size.x*0.5+0.42 and absf(d.z)<size.z*0.5+0.42 and d.y<size.y+0.05 and d.y> -2: return "Player, companion or vehicle in the way"
 	for it in world.interactables:
-		if it.get("kind") not in ["station","portal","npc","vault","extract","breaker","fish_spot"]: continue
+		if it.get("kind") not in ["station","portal","npc","vault","extract","extract_breaker","fish_spot"]: continue
 		var d: Vector3=it.pos-pos
 		if absf(d.x)<size.x*0.5+1.3 and absf(d.z)<size.z*0.5+1.3 and absf(d.y)<size.y+2: return "Access to a facility must stay clear"
 	return ""

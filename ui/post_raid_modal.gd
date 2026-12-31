@@ -138,6 +138,8 @@ func _on_sell_all_contraband() -> void:
 			EventBus.notification_pushed.emit("Stock or quote changed — click again to confirm +%d cr." % _pending_contraband_val, "#fbbf24")
 		return
 	if not bool(res.get("ok", false)):
+		if res.get("save_failed",false):
+			_sell_contraband_btn.text = "SAVE FAILED • RETRY SALE (+%d cr)" % _pending_contraband_val
 		return
 	var sold_total: int = int(res.get("credits_earned", 0))
 	_pending_contraband.clear()
@@ -145,7 +147,7 @@ func _on_sell_all_contraband() -> void:
 	_sell_contraband_btn.disabled = true
 	_sell_contraband_btn.text = "CONTRABAND SOLD (+%d cr)" % sold_total
 	AudioManager.play_sfx("pickup_chime")
-	SaveManager.save_game()
+	_summary_label.text = _summary_label.text.get_slice("[color=#fbbf24][b]AVAILABLE TO SELL",0)+"[b]Optional sale: +%d cr • Balance: %d cr[/b]" % [sold_total,GameState.credits]
 
 
 func show_save_retry(s: Dictionary, err_msg: String) -> void:
@@ -201,6 +203,7 @@ func show_summary(s: Dictionary) -> void:
 		_sell_contraband_btn.visible = false
 
 	var sections: Array[String] = []
+	sections.append("[b]BALANCE[/b]   %d opening + %d field − %d expenses + %d settlement = %d cr\nTokens spent: %d • Contract XP: +%d" % [s.get("opening_balance",0),s.get("field_earnings",0),s.get("field_expenses",0),s.credits,s.get("final_balance",GameState.credits),s.get("tokens_spent",0),s.get("contract_xp",0)])
 
 	# 1. Paid Now (always clear arithmetic)
 	var paid_lines: Array[String] = []
@@ -208,8 +211,8 @@ func show_summary(s: Dictionary) -> void:
 	if extracted:
 		var sf_info: Dictionary = s.get("success_fee_info", {}) as Dictionary
 		var exit_t: String = str(sf_info.get("exit_type", s.get("exit_type", "Perimeter")))
-		var rf: float = float(sf_info.get("route_factor", 1.0))
-		paid_lines.append("Success Fee (%s · %.2fx route): +%d cr" % [exit_t, rf, sfee])
+		var rf: float = 1.0+float(sf_info.get("exit_bonus",0))
+		paid_lines.append("Success Fee (%s · %.2fx route × %.2fx mode): +%d cr" % [exit_t, rf, sf_info.get("mode_credit_mult",1.0),sfee])
 	var dup_cr: int = int(s.get("duplicate_credits", 0))
 	if dup_cr > 0:
 		var dup_arr: Array = s.get("duplicate_items", []) as Array
@@ -244,6 +247,9 @@ func show_summary(s: Dictionary) -> void:
 		var npc_y: Array = s.get("npc_yields", []) as Array
 		if not npc_y.is_empty():
 			bh_block += "\n • Citadel Yields: " + ", ".join(npc_y)
+		for key in ["new_haul_items","returned_packed","cargo_recovered","fir_awarded"]:
+			var stacks: Dictionary = s.get(key,{})
+			if not stacks.is_empty(): bh_block += "\n • %s: %s" % [key.capitalize(),UiTheme.format_mats(stacks)]
 		sections.append(bh_block)
 
 	# 3. Protected and Recovered
