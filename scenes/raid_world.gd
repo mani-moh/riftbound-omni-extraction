@@ -272,7 +272,15 @@ func _spawn_sector_boss() -> void:
 	boss = BOSS_SCENE.instantiate()
 	boss.position = Vector3(0.0, BiomeKits.get_terrain_height(0.0, 92.0) + 0.25, 92.0)
 	add_child(boss)
-	boss.setup_for_biome(biome, float(diff["hp_mult"]))
+	boss.setup_for_biome(biome, float(diff["hp_mult"]),float(diff["dmg_mult"]))
+	boss.stalker_requested.connect(_summon_stalker)
+
+
+func _summon_stalker(at: Vector3) -> void:
+	if _raid_ended or not GameState.session.is_run_current(_run_id): return
+	var diff: Dictionary = Registry.DIFFICULTIES[GameState.get_active_difficulty()]
+	var stalker := _spawn_enemy(at,"assassin","Cultists",diff.hp_mult,diff.dmg_mult,true)
+	if is_instance_valid(stalker): stalker.hear_noise(player.global_position,90.0)
 
 
 func _apply_performance_tier() -> void:
@@ -429,12 +437,12 @@ func _physics_process(delta: float) -> void:
 
 	# Tick Boss (also slowed by Bullet-Time)
 	if is_instance_valid(boss) and boss.alive:
-		var bdmg: float = boss.tick_boss(enemy_dt, player)
+		var bdmg: float = boss.tick_boss(enemy_dt, player, decoy_target)
 		if bdmg > 0.0:
 			if is_instance_valid(player.mounted_contraption) and player.mounted_contraption.has_method("take_damage"):
 				player.mounted_contraption.call("take_damage", bdmg)
 			else:
-				player.receive_impact(bdmg, (boss.global_position - player.global_position).normalized(),"melee")
+				player.receive_impact(bdmg, (boss.global_position - player.global_position).normalized(),boss.impact_channel,boss.impact_region)
 
 	# Tick Companion & Collector Drone
 	if is_instance_valid(companion):
@@ -2293,8 +2301,7 @@ func _on_player_fire(origin: Vector3, dir: Vector3, stats: Dictionary) -> void:
 
 		if hit_node != null:
 			if hit_node.has_method("apply_hit"):
-				var wp_height: float = 2.8 if hit_node == boss else 1.35
-				var is_wp: bool = end_pos.y > (hit_node as Node3D).global_position.y + wp_height
+				var is_wp: bool = boss.core_hit(end_pos) if hit_node == boss else end_pos.y > (hit_node as Node3D).global_position.y + 1.35
 				var is_crit_hit: bool = is_wp or (randf() < float(stats.get("crit_chance", 0.12)))
 				var res: Dictionary = hit_node.call("apply_weapon_hit", stats, origin.distance_to(end_pos), is_crit_hit, inf) if hit_node.has_method("apply_weapon_hit") else hit_node.call("apply_hit", dmg, elem, is_crit_hit, inf)
 				AudioManager.play_sfx("weakpoint_ping" if is_crit_hit else "hit_tick")
@@ -2922,7 +2929,9 @@ func _on_enemy_killed(_eid: int, _arch: String, _fac: String, world_pos: Vector3
 
 func _on_boss_defeated(_boss_id: String, _biome_id: String, trophy_id: String) -> void:
 	if _raid_ended or (not _is_direct_preview and not GameState.session.is_run_current(_run_id)): return
-	var bpos: Vector3 = boss.global_position if is_instance_valid(boss) else Vector3(0.0, 0.0, 92.0)
+	if not is_instance_valid(boss) or boss.alive or GameState.raid_boss_defeated: return
+	if boss.boss_spec.id != _boss_id or boss.biome_id != _biome_id or boss.boss_spec.trophy.id != trophy_id: return
+	var bpos: Vector3 = boss.global_position
 	boss = null
 	GameState.raid_boss_defeated = true
 	GameState.bosses_defeated_count += 1

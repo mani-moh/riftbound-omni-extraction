@@ -15,6 +15,11 @@ var primed_element: String = ""
 var attack_timer: float = 2.0
 var attack_idx: int = 0
 var alive: bool = true
+var arena_origin := Vector3.ZERO
+var damage_mult := 1.0
+var impact_channel := "explosive"
+var impact_region := "torso"
+signal stalker_requested(at: Vector3)
 var active_hazards: Array[Dictionary] = []
 
 var _rig_root: Node3D
@@ -29,7 +34,9 @@ var slow_timer: float = 0.0
 var slow_amount: float = 0.0
 
 
-func setup_for_biome(biome: Dictionary, diff_hp_mult: float) -> void:
+func setup_for_biome(biome: Dictionary, diff_hp_mult: float, diff_damage := 1.0) -> void:
+	arena_origin = global_position
+	damage_mult = diff_damage
 	biome_id = str(biome["id"])
 	boss_spec = biome["boss"]
 	max_hp = float(boss_spec.get("hp", 1800.0)) * diff_hp_mult
@@ -416,7 +423,9 @@ func apply_weapon_hit(stats: Dictionary, distance: float, is_weakpoint := false,
 	EventBus.damage_dealt.emit(entity_id, float(res.get("actual_damage", 0.0)), str(stats.get("element", "Kinetic")), bool(res["is_crit"]), global_position + Vector3(0, 4.2, 0), false)
 
 	var next_phase: int = BossBehaviors.get_phase(hp, max_hp)
-	if next_phase != phase:
+	if hp > 0.0 and next_phase != phase:
+		_clear_hazards()
+		attack_timer = 2.0
 		phase = next_phase
 		AudioManager.play_sfx("boss_roar")
 		EventBus.boss_phase_changed.emit(str(boss_spec["id"]), phase, hp / maxf(1.0, max_hp))
@@ -424,10 +433,7 @@ func apply_weapon_hit(stats: Dictionary, distance: float, is_weakpoint := false,
 
 	if hp <= 0.0 and alive:
 		alive = false
-		for h: Dictionary in active_hazards:
-			if h.has("visual") and is_instance_valid(h["visual"]):
-				(h["visual"] as Node).queue_free()
-		active_hazards.clear()
+		_clear_hazards()
 		var trophy_id: String = str(boss_spec["trophy"]["id"])
 		AudioManager.play_sfx("boss_roar")
 		EventBus.enemy_killed.emit(entity_id, "boss", "Boss", global_position, true)
@@ -436,7 +442,17 @@ func apply_weapon_hit(stats: Dictionary, distance: float, is_weakpoint := false,
 	return res
 
 
-func tick_boss(delta: float, player: Node3D) -> float:
+func _clear_hazards() -> void:
+	for h in active_hazards:
+		if is_instance_valid(h.get("visual")): h.visual.queue_free()
+	active_hazards.clear()
+
+
+func core_hit(at: Vector3) -> bool:
+	return is_instance_valid(_weakpoint_core) and _weakpoint_core.global_position.distance_squared_to(at) <= 0.95*0.95
+
+
+func tick_boss(delta: float, player: Node3D, lure: Node3D = null) -> float:
 	if not alive or not is_instance_valid(player):
 		return 0.0
 	if slow_timer > 0.0:
@@ -446,13 +462,26 @@ func tick_boss(delta: float, player: Node3D) -> float:
 	var to_p: Vector3 = player.global_position - global_position
 	to_p.y = 0.0
 	var dist: float = to_p.length()
-	if dist > 85.0:
-		return 0.0
+	var home := arena_origin-global_position
+	home.y = 0
+	var away := player.global_position-arena_origin
+	away.y = 0
+	if away.length() > 85.0 or dist > 85.0:
+		# An already imminent local hit precedes both disengagement and extraction.
+		var final_hit := _step_hazards(delta,player) if dist <= 14.0 else 0.0
+		_clear_hazards()
+		attack_timer = 2.0
+		velocity = Vector3.ZERO
+		if home.length() > 2.0:
+			velocity = home.normalized()*5.0
+			velocity.y = -4.0
+			move_and_slide()
+		return final_hit
 
 	if dist > 0.5:
 		rotation.y = lerp_angle(rotation.y, atan2(to_p.x, to_p.z), minf(1.0, delta * 4.5))
 
-	if dist > 14.0:
+	if dist > 14.0 and (home.length() < 55.0 or to_p.dot(home) > 0.0):
 		var dir: Vector3 = to_p / maxf(0.01, dist)
 		var move_mult: float = 1.0 - slow_amount * 0.5 if slow_timer > 0.0 else 1.0
 		velocity.x = dir.x * (4.2 + float(phase) * 0.9) * move_mult
@@ -467,43 +496,82 @@ func tick_boss(delta: float, player: Node3D) -> float:
 		velocity.y = 0.0
 	move_and_slide()
 
+	var damage := _step_hazards(delta,player)
 	attack_timer -= delta
 	if attack_timer <= 0.0:
 		attack_timer = maxf(1.8, 3.8 - float(phase) * 0.6)
 		var attacks: Array = boss_spec.get("attacks", ["mortar_salvo"])
 		var atk_id: String = str(attacks[attack_idx % attacks.size()])
 		attack_idx += 1
-		var spawned: Array[Dictionary] = BossBehaviors.generate_attack_hazards(atk_id, global_position, player.global_position, phase, active_hazards.size())
+		var aim: Vector3 = lure.global_position if is_instance_valid(lure) and global_position.distance_to(lure.global_position) <= 35.0 else player.global_position
+		var spawned: Array[Dictionary] = BossBehaviors.generate_attack_hazards(atk_id, global_position, aim, phase, active_hazards.size())
 		_ensure_telegraph_container()
 		for h: Dictionary in spawned:
+			h.dmg *= damage_mult
 			h["max_telegraph"] = maxf(0.1, float(h.get("telegraph", 1.0)))
 			h["visual"] = _spawn_telegraph_visual(h)
 			active_hazards.append(h)
 		AudioManager.play_sfx_3d("boss_attack", global_position)
 
-	# Step active telegraphed hazards + update ground telegraph decals/rings
-	var player_dmg: float = 0.0
+	return damage
+
+
+func _step_hazards(delta: float, player: Node3D) -> float:
+	if active_hazards.is_empty(): return 0.0
+	var damage := 0.0
 	var keep: Array[Dictionary] = []
-	for h: Dictionary in active_hazards:
-		h["telegraph"] = float(h["telegraph"]) - delta
-		var rem: float = float(h["telegraph"])
-		var max_t: float = float(h.get("max_telegraph", 1.0))
-		if h.has("visual") and is_instance_valid(h["visual"]):
-			var vis: Node3D = h["visual"]
-			var frac: float = clampf(1.0 - rem / max_t, 0.0, 1.0)
-			var pulse_s: float = 0.85 + frac * 0.25
-			vis.scale = Vector3(pulse_s, 1.0, pulse_s)
-		if rem <= 0.0:
-			var hpos: Vector3 = h["pos"]
-			var hrad: float = float(h.get("radius", 3.2))
-			if player.global_position.distance_to(hpos) <= hrad:
-				player_dmg += float(h.get("dmg", 24.0))
-			if h.has("visual") and is_instance_valid(h["visual"]):
-				(h["visual"] as Node).queue_free()
-		else:
+	for h in active_hazards:
+		var dt := maxf(0.0,delta-maxf(0.0,h.telegraph))
+		h.telegraph -= delta
+		if h.telegraph > 0:
 			keep.append(h)
+			continue
+		var hit := false
+		var persist := false
+		var shape: String = h.get("shape","ring")
+		match shape:
+			"summon":
+				stalker_requested.emit(h.pos)
+			"projectile":
+				var from: Vector3 = h.pos
+				var chest := player.global_position+Vector3.UP*1.15
+				if h.get("attack") == "homing_torpedoes" and h.telegraph > -0.75:
+					var speed: float = h.vel.length()
+					h.vel = h.vel.lerp(from.direction_to(chest)*speed,minf(dt*1.3,1.0)).normalized()*speed
+				var end: Vector3 = from+h.vel*dt
+				var ray := PhysicsRayQueryParameters3D.create(from,end)
+				ray.exclude = [get_rid()]
+				var obstacle := get_world_3d().direct_space_state.intersect_ray(ray) if dt > 0 else {}
+				if not obstacle.is_empty():
+					hit = obstacle.collider == player or obstacle.collider == player.get("mounted_contraption")
+				else:
+					hit = Geometry3D.get_closest_point_to_segment(chest,from,end).distance_to(chest) <= h.radius if dt > 0 else false
+					persist = not hit and h.telegraph > -3.2
+				h.pos = end
+				if is_instance_valid(h.get("visual")): h.visual.global_position = end
+			"pool":
+				persist = -h.telegraph < h.duration
+				var age: float = -h.telegraph
+				if persist and age >= h.get("next_tick",0.0) and BossBehaviors.inside(h,player.global_position):
+					hit = true
+					h.next_tick = age+1.0
+			"vortex":
+				if BossBehaviors.inside(h,player.global_position):
+					hit = true
+					var pull: Vector3 = h.pos-player.global_position
+					pull.y = 0
+					if player is CharacterBody3D and not is_instance_valid(player.get("mounted_contraption")):
+						player.velocity += pull.normalized()*float(h.pull)
+			_:
+				hit = BossBehaviors.inside(h,player.global_position)
+		if hit and h.dmg > damage:
+			damage = h.dmg
+			impact_channel = "energy" if shape in ["lane","projectile","vortex"] else "explosive"
+			impact_region = "lower" if shape == "pool" else "torso"
+		if persist: keep.append(h)
+		elif is_instance_valid(h.get("visual")): h.visual.queue_free()
 	active_hazards = keep
-	return player_dmg
+	return damage
 
 
 func _spawn_telegraph_visual(h: Dictionary) -> Node3D:
@@ -520,12 +588,21 @@ func _spawn_telegraph_visual(h: Dictionary) -> Node3D:
 	root.position = Vector3(hpos.x, gy, hpos.z)
 	_telegraph_container.add_child(root)
 
-	if shape_type == "lane":
+	if shape_type == "projectile":
+		root.position = hpos
+		var bolt := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = rad*0.45
+		sphere.height = sphere.radius*2.0
+		bolt.mesh = sphere
+		bolt.material_override = mat
+		root.add_child(bolt)
+	elif shape_type == "lane":
 		var length: float = float(h.get("length", 24.0))
 		var lane_dir: Vector3 = h.get("dir", Vector3.FORWARD)
 		var mi: MeshInstance3D = MeshInstance3D.new()
 		var bm: BoxMesh = BoxMesh.new()
-		bm.size = Vector3(rad * 1.6, 0.08, length)
+		bm.size = Vector3(rad * 2.0, 0.08, length)
 		mi.mesh = bm
 		mi.material_override = mat
 		root.rotation.y = atan2(lane_dir.x, lane_dir.z)

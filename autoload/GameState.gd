@@ -2163,6 +2163,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 		"multiplier": snappedf(mult, 0.01),
 		"kills": kills_final,
 		"boss_ko": boss_final,
+		"boss_trophy": biome_data.boss.trophy.duplicate() if boss_final else {},
 		"credits": total_paid_now,
 		"success_fee": success_fee_cr,
 		"success_fee_info": success_fee_info,

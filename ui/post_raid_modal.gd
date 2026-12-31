@@ -227,6 +227,9 @@ func show_summary(s: Dictionary) -> void:
 		paid_lines.append("+0 cr (no extraction payout on %s)" % reason)
 	sections.append("[color=#4ade80][b]PAID NOW (+%d cr · +%d XP):[/b][/color]\n • %s" % [int(s.get("credits", 0)), int(s.get("xp", 0)), "\n • ".join(paid_lines)])
 
+	var trophy: Dictionary = s.get("boss_trophy",{})
+	if not trophy.is_empty():
+		sections.append("[b]APEX DEFEATED[/b] • Trophy retained: %s • %s (unique perk)" % [trophy.name,trophy.perk])
 	var jobs: Array[String] = []
 	for job: Dictionary in s.get("contracts",[]):
 		var line := "%s • %s %d/%d" % [ContractBoard.sponsor_name(job.faction),job.name,job.progress,job.target]

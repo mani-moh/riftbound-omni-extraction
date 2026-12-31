@@ -32,7 +32,7 @@ static func generate_attack_hazards(attack_id: String, boss_pos: Vector3, player
 		"mortar_salvo", "lava_meteors", "starfall_volley", "boulder_slam":
 			for i: int in range(count):
 				var angle: float = float(i) * (TAU / float(maxi(1, count)))
-				var r: float = 4.0 + float(i % 3) * 4.5
+				var r: float = 0.0 if i == 0 else 4.0 + float(i % 3) * 4.5
 				var target: Vector3 = player_pos + Vector3(cos(angle) * r, 0.0, sin(angle) * r)
 				hazards.append({"shape": "ring", "pos": target, "radius": 3.4, "telegraph": 1.15, "dmg": 28.0 + phase * 6.0, "attack": attack_id})
 		"cyber_laser_sweep", "solar_beams", "flame_breath_cone", "ramming_charge":
@@ -49,10 +49,22 @@ static func generate_attack_hazards(attack_id: String, boss_pos: Vector3, player
 			for i: int in range(count):
 				var off: Vector3 = Vector3(cos(float(i) * 1.7) * 8.0, 0.0, sin(float(i) * 1.7) * 8.0)
 				hazards.append({"shape": "pool", "pos": player_pos + off, "radius": 3.8, "telegraph": 0.9, "dmg": 18.0 + phase * 4.0, "duration": 4.5, "attack": attack_id})
+		"stalker_summon":
+			hazards.append({"shape":"summon","pos":boss_pos-dir*8.0,"radius":2.0,"telegraph":1.5,"dmg":0.0,"attack":attack_id})
 		_:
-			# shoulder_burst, thorn_volley, homing_torpedoes, flak_shrapnel, stalker_summon, saw_gear_wave
+			# Burst, thorn, torpedo, flak and saw volleys.
 			for i: int in range(count):
 				var ang: float = (float(i) - float(count) * 0.5) * 0.25
 				var pdir: Vector3 = dir.rotated(Vector3.UP, ang)
-				hazards.append({"shape": "projectile", "pos": boss_pos + Vector3(0, 2.2, 0), "vel": pdir * (22.0 + phase * 4.0), "radius": 1.6, "telegraph": 0.35, "dmg": 24.0 + phase * 5.0, "attack": attack_id})
+				hazards.append({"shape": "projectile", "pos": boss_pos + Vector3.UP*1.35, "vel": Vector3(pdir.x,clampf((player_pos.y-boss_pos.y)/maxf(1.0,player_pos.distance_to(boss_pos)),-0.6,0.6),pdir.z).normalized() * (22.0 + phase * 4.0), "radius": 1.6, "telegraph": 0.35, "dmg": 24.0 + phase * 5.0, "attack": attack_id})
 	return hazards
+
+
+static func inside(h: Dictionary, point: Vector3) -> bool:
+	var offset: Vector3 = point-h.pos
+	offset.y = 0.0
+	var radius: float = h.get("radius",3.2)
+	if h.get("shape") == "lane":
+		var axis: Vector3 = h.dir
+		return absf(offset.dot(axis)) <= h.length*0.5 and absf(offset.dot(axis.cross(Vector3.UP))) <= radius
+	return offset.length_squared() <= radius*radius
