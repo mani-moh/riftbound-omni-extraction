@@ -238,6 +238,7 @@ func _initialize() -> void:
 	await load("res://tests/extraction_checks.gd").new().run(main,gs,expect)
 	await load("res://tests/armor_checks.gd").new().run(main,gs,expect)
 	load("res://tests/armor_checks.gd").new().matrix(gs,expect)
+	await load("res://tests/armor_checks.gd").new().outcomes(main,gs,expect)
 	main.queue_free()
 	await process_frame
 	print("PASS mechanics: " if failures == 0 else "FAILED mechanics: ", checks - failures, "/", checks)

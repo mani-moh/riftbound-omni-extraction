@@ -149,3 +149,60 @@ func stress(gs,expect: Callable) -> void:
 	data.unlocked_armor["future_Chest~99"]=true
 	gs.hydrate(data)
 	expect.call(gs.serialize().equipment_kit.armor_extensions==data.equipment_kit.armor_extensions and gs.unlocked_armor.has("future_Chest~99"),"unavailable expansion copy retained")
+
+func outcomes(main,gs,expect: Callable) -> void:
+	var tree=main.get_tree()
+	for reason in ["EXTRACTED","ABANDONED"]:
+		gs.reset_to_fresh_defaults()
+		var original: String=gs.kit.issue_armor("vanguard_Chest")
+		gs.kit.wear(original)
+		gs.armor_durability.Chest=40
+		gs.purchase_insurance()
+		main.load_raid()
+		await tree.process_frame
+		var w=main.current_world
+		var p=w.player
+		p._invuln_timer=0
+		p.shield=0
+		var event: Dictionary=p.receive_impact(10,Vector3.LEFT,"kinetic","head")
+		expect.call(event.slot=="Helm" and gs.armor_durability.Helm==99 and gs.armor_durability.Chest==40,"only helmet worn")
+		var found: String=gs.kit.found_armor(LootEngine.get_item_meta("armor_vanguard_chest"))
+		gs.raid_bag[found]=1
+		expect.call(gs.kit.swap_armor(found)=="",reason+" swap")
+		if reason=="EXTRACTED":
+			SaveManager.simulate_local_write_failure=true
+			w._finish_raid(true)
+			var frozen: Dictionary=gs.session.get_pending_summary()
+			expect.call(frozen.armor_report.size()==4 and p.receive_impact(10,Vector3.ZERO,"kinetic").is_empty(),"freeze four exact pieces")
+			SaveManager.simulate_local_write_failure=false
+			main.post_raid_modal._on_retry_save()
+			expect.call(gs.session.get_committed_summary().armor_report==frozen.armor_report,"identical retry")
+		else: w.request_abandon_raid()
+		expect.call(main.post_raid_modal._summary_label.text.contains("ARMOR REPORT"),reason+" visible receipt")
+		main._on_debrief_return_citadel()
+		SaveManager.load_game()
+		expect.call(gs.kit.armor_condition(original)==40 and gs.unlocked_armor.has(found.trim_prefix("armor:"))==(reason=="EXTRACTED"),reason+" original kept and field copy settled")
+	gs.reset_to_fresh_defaults()
+	var uid: String=gs.kit.issue_armor("hazmat_Helm")
+	gs.kit.stored_condition[uid]=50.0
+	main.open_modal("loom_tailor")
+	await tree.process_frame
+	var modal=main.active_modal
+	modal._switch("Service")
+	var quote: Dictionary={}
+	for row in modal._rows:
+		if row.data.id=="specialist:armor:"+uid: quote=row.data
+	gs.kit.stored_condition[uid]=10.0
+	modal._apply(quote)
+	expect.call(gs.credits==650 and gs.kit.armor_condition(uid)==10.0,"stale quote cannot increase debit")
+	main.close_all_modals()
+	gs.reset_to_fresh_defaults()
+	for i in 80: gs.kit.issue_armor("hazmat_Helm")
+	main.open_modal("loom_tailor")
+	await tree.process_frame
+	modal=main.active_modal
+	modal._switch("Service")
+	await tree.process_frame
+	expect.call(modal._list.get_child_count()<=51,"service list has bounded page length")
+	main.close_all_modals()
+	gs.reset_to_fresh_defaults()

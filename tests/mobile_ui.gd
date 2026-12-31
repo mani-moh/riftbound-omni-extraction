@@ -130,6 +130,8 @@ func _run() -> void:
 		expect(bounds_map.encloses(view*map.track.get_global_rect()) and (view*map.track.get_global_rect()).size.y>=38,"Track fits "+str(dims))
 		expect(bounds_map.encloses(view*map._radar.get_global_rect()) and map._radar.size.y>140,"visible radar "+str(dims))
 		expect(map._scroll.size.y>=44,"route list accessible "+str(dims))
+		var armor= _main.hud.get_node_or_null("%ArmorStatus")
+		expect(armor!=null and armor.visible and bounds_map.encloses(view*armor.get_global_rect()),"armor HUD within screen "+str(dims))
 		if not capture_path.is_empty():
 			await RenderingServer.frame_post_draw
 			root.get_texture().get_image().save_png(capture_path+"-%d.png"%dims.x)
