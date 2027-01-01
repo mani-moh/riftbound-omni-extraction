@@ -201,8 +201,8 @@ targets = {
     "linux-arm32": "Riftbound-Linux-arm32.zip",
     "macos-universal": "Riftbound-macOS-universal.zip",
     "web": "Riftbound-Web.zip",
-    "android-arm64": "Riftbound-Android-arm64.apk",
-    "android-universal": "Riftbound-Android-universal.apk",
+    "android-arm64": "unsigned-arm64.apk",
+    "android-universal": "unsigned-universal.apk",
     "ios-xcode": "Riftbound-iOS-Xcode.zip",
     "visionos-xcode": "Riftbound-visionOS-Xcode.zip",
 }

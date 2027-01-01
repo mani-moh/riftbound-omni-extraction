@@ -23,6 +23,8 @@ jobs:
           persist-credentials: false
       - name: Check release numbering
         run: bash tests/release-version.sh
+      - name: Test platform verification status handoff
+        run: bash tests/platform_status.sh
       - name: Select Early Access version
         env:
           GH_TOKEN: ${{ github.token }}

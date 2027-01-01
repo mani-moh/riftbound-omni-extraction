@@ -31,7 +31,7 @@ The final local mechanics run passed **30,752/30,752**, including F9 Home/Raid *
 | Scene ready (same rendered sample) | Citadel 1,221 ms; raid 2,722 ms, including software-renderer startup/ready work |
 | 12 biome terrain build samples | 212–950 ms under llvmpipe; Sunken Coral Atoll produced the 950 ms sample |
 | Ten-minute active-raid soak | 36,000 physics frames; 40-enemy roster; 19 map reopens; 60 checkpoints; 611.0 s wall time; static memory 103.0 to 107.3 MiB peak; +2 nodes; +0 resources; particles peak 69/192 and ended 7/192; other pools stayed at 0 |
-| Harness and release-number checks | The final `tests/performance_soak.sh` run passed; platform-report fixture, shell/Python syntax, release-version checks and `git diff --check` passed |
+| Harness and release-number checks | The final `tests/performance_soak.sh` run and `tests/platform_status.sh` signed-APK handoff fixture passed; shell/Python syntax, release-version checks and `git diff --check` passed |
 
 The rendered environment was Linux X11, GL Compatibility, llvmpipe at 640×360; changing V-Sync was unsupported. Its absolute timing does not represent a physical handset. The soak’s frame count corresponds to ten minutes at 60 Hz simulation; wall time was 611.0 seconds. The soak warned about the known intermittent Godot ObjectDB shutdown leak, but reported bounded node/resource growth.
 
