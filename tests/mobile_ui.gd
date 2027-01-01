@@ -26,6 +26,7 @@ func _run() -> void:
 	_main = packed.instantiate()
 	root.add_child(_main)
 	current_scene = _main
+	game_state=root.get_node("GameState")
 	await _frames(8)
 	var touch: Control = _main.touch_controls
 	touch.size = Vector2(390.0, 844.0)
@@ -161,6 +162,28 @@ func _run() -> void:
 			var progression_box := root.get_final_transform() * progression_button.get_global_rect()
 			expect(progression_box.size.y >= 43.9, "progression action is touch sized " + control_name)
 	_main.close_active_modal()
+	_main.open_modal("hub_command")
+	var crew_hub=_main.active_modal
+	crew_hub.select_tab("Crew & Endgame")
+	await _frames(3)
+	var crew_scroll: ScrollContainer=crew_hub._body.get_parent()
+	var crew_names := ["VEX", "KORA", "MIREL", "TARK", "SORA", "JETT", "NYX", "ORIN"]
+	for crew_name: String in crew_names:
+		expect(_tree_text_contains(crew_hub,crew_name),"Crew tab exposes founding resident "+crew_name)
+	var kora_duty: Button=lookup.button(crew_hub,"COMMISSION Batch Kitchen")
+	expect(kora_duty!=null,"Crew tab exposes Kora duty order")
+	if kora_duty:
+		crew_scroll.ensure_control_visible(kora_duty)
+		await _frames(1)
+		var duty_box := root.get_final_transform()*kora_duty.get_global_rect()
+		expect(duty_box.size.y>=43.9,"Crew duty commissioning action is touch sized")
+	expect(_tree_text_contains(crew_hub,"TROPHY RECORD"),"Crew tab exposes trophy record heading")
+	var trophy_count: int=game_state.earned_trophies.size()
+	var displayed := 0
+	for row: Dictionary in game_state.get_trophy_record().rows:
+		if row.earned: displayed += 1
+	expect(displayed == trophy_count, "trophy record stays readable in Crew tab")
+	_main.close_active_modal()
 	_main.open_modal("contraption_garage")
 	var garage = _main.active_modal
 	garage._active_tab = "hangar"
@@ -275,3 +298,11 @@ func _run() -> void:
 func _frames(count: int) -> void:
 	for _i: int in range(count):
 		await process_frame
+
+
+func _tree_text_contains(node: Node, needle: String) -> bool:
+	if node is Label and str((node as Label).text).contains(needle): return true
+	if node is Button and str((node as Button).text).contains(needle): return true
+	for child: Node in node.get_children():
+		if not child.is_queued_for_deletion() and _tree_text_contains(child,needle): return true
+	return false

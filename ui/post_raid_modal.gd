@@ -226,6 +226,13 @@ func show_summary(s: Dictionary) -> void:
 	if paid_lines.is_empty():
 		paid_lines.append("+0 cr (no extraction payout on %s)" % reason)
 	sections.append("[color=#4ade80][b]PAID NOW (+%d cr · +%d XP):[/b][/color]\n • %s" % [int(s.get("credits", 0)), int(s.get("xp", 0)), "\n • ".join(paid_lines)])
+	var crew_snapshot: Dictionary=s.get("crew_duties",{})
+	if not crew_snapshot.is_empty():
+		var duty_names: Array[String]=[]
+		for slot: String in crew_snapshot:
+			var duty: Dictionary=CrewEngine.DUTIES.get(str(crew_snapshot[slot]),{})
+			if not duty.is_empty(): duty_names.append("%s • %s" % [str(duty.npc_id).capitalize(),str(duty.name)])
+		if not duty_names.is_empty(): sections.append("[b]CITADEL DUTY SNAPSHOT[/b] • "+", ".join(duty_names))
 
 	if not s.get("events",[]).is_empty(): sections.append("[b]SECTOR EVENTS[/b]\n"+"\n".join(s.events))
 	var trophy: Dictionary = s.get("boss_trophy",{})

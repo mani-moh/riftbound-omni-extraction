@@ -202,10 +202,11 @@ func _build_active_fleet_tab(fleet: Array[Node3D]) -> void:
 		var v_ref: Node3D = v
 
 		# 1. REPAIR
-		var repair_cost: Dictionary = {"Iron": 2} if GameState.in_raid else {}
+		var field_repair_iron: int=GameState.get_field_vehicle_repair_iron_cost()
+		var repair_cost: Dictionary = {"Iron": field_repair_iron} if GameState.in_raid else {}
 		var needs_repair: bool = cur_hp < m_hp - 0.5 or bat_pct < 99.0
 		var rep_btn: Button = Button.new()
-		rep_btn.text = "REPAIR (FREE)" if not GameState.in_raid else "REPAIR (2 Iron)"
+		rep_btn.text = "REPAIR (FREE)" if not GameState.in_raid else "REPAIR (%d Iron)" % field_repair_iron
 		rep_btn.disabled = not needs_repair or (GameState.in_raid and not GameState.has_materials(repair_cost))
 		UiTheme.style_button_accent(rep_btn, UiTheme.ACCENT_GREEN, needs_repair)
 		_size_action(rep_btn)
@@ -220,7 +221,7 @@ func _build_active_fleet_tab(fleet: Array[Node3D]) -> void:
 				refresh_ui()
 				return
 			if GameState.in_raid and not GameState.consume_materials(repair_cost):
-				EventBus.notification_pushed.emit("Need 2 Iron to repair in Raid!", "#fb7185")
+				EventBus.notification_pushed.emit("Need %d Iron to repair in Raid!" % field_repair_iron, "#fb7185")
 				return
 			v_ref.call("repair_full")
 			AudioManager.play_sfx("garage_action")

@@ -39,10 +39,10 @@ Proposed initial bounded duties:
 | Vex • Precision Service | Vex's existing Anvil / exact-copy repair | One selected equipment service receives a visible 5% quote reduction; existing armory discount composes to a total cap of 15% |
 | Kora • Batch Kitchen | Existing Campfire recipe queue | One selected home meal recipe receives a visible 5% queue-time reduction; no item is minted and no materials are bypassed |
 | Mirel • Prepared Clinic | Existing Brewing Lab | One selected home potion recipe receives 5% shorter queue time, capped with the existing industrial/power rules |
-| Tark • Field Engineering | Existing Garage and turret service | Existing garage action receives one disclosed 5% material quote discount, with no effect on power, durability or vehicle identity |
+| Tark • Field Engineering | Existing Garage field repair | A Garage field repair consumes 1 Iron instead of 2, with no effect on hull, battery, power or vehicle identity |
 | Orin • Relic Appraisal | Existing Arcane Table / trophy records | Show one additional equipment comparison line and the chosen trophy's exact aggregate contribution; no stat is created by display |
 
-These effects are proposal defaults for the first release of the duty catalog. The implementation must keep their definitions separate from code branches, and it must not alter the current NPC founding charter.
+These effects are proposal defaults for the first release of the duty catalog. The implementation must keep their definitions separate from code branches, and it must not alter the current NPC founding charter. One integration decision changed Tark's listed effect after the audit: the Garage has a direct 2-Iron field repair action rather than a 5% cost quote, so the duty reduces that existing bill by exactly one Iron. This is a bounded 50% bill reduction for that one action, not a global repair or construction discount; the Garage UI and test use the same authoritative one-Iron quote.
 
 Crew orders have a one-time Citadel commissioning cost in credits and one existing material. They are not consumed on raids and never produce an item directly. Their operation applies only at the declared home station. Duty feedback names the staff member, operation, modifier, prerequisite and next action. Before commissioning, preview the exact bill. A failed save restores credits, stock and the previous assignment.
 

@@ -44,7 +44,7 @@ func running(key: String) -> bool:
 	return Jobs.processing(state(key),key.begins_with("blast_furnace"))
 
 func status(key: String) -> String:
-	return Jobs.status(state(key),key.begins_with("blast_furnace"))
+	return Jobs.status(state(key),key.begins_with("blast_furnace"),key.get_slice("@",0),GameState.session.is_active() and field.has(key))
 
 func register_piece(rec: Dictionary) -> String:
 	if rec.type not in STATIONS: return ""
@@ -318,11 +318,11 @@ func tick(delta: float) -> void:
 		for key: String in store:
 			var s: Dictionary = store[key]
 			var furnace := key.begins_with("blast_furnace")
+			var local := is_same(store,field)
 			if not Jobs.processing(s,furnace): continue
 			if bonus < 0: bonus = GameplayHooks.workshop_yield()
-			var local := is_same(store,field)
 			if not local: active = true
-			if Jobs.advance(s,furnace,delta,bonus) == 0: continue
+			if Jobs.advance(s,furnace,delta,bonus,key.get_slice("@",0),local) == 0: continue
 			changed = true
 			if s.auto and GameState.session.can_edit_home(): _collect(s,"")
 			if GameState.session.is_active()==local: EventBus.station_produced.emit(key)

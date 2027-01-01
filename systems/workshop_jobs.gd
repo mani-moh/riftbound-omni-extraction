@@ -33,8 +33,9 @@ static func processing(s: Dictionary, furnace: bool) -> bool:
 	if s.queue.is_empty() or tray_count(s) >= TRAY_LIMIT: return false
 	return not furnace or burn_index(s,s.queue[0].high_temp) >= 0
 
-static func speed(s: Dictionary) -> float:
-	return GameState.get_queue_speed_mult() * (1.0 + 0.12 * (int(s.tier)-1)) * (Registry.OVERCLOCK_BONUS_MULT if s.powered else 1.0) * (1.1 if s.get("industrial",false) and s.powered else 1.0)
+static func speed(s: Dictionary, station: String="", field: bool=false) -> float:
+	var duty: float=GameState.get_crew_modifier("queue_speed",station) if not field else 0.0
+	return GameState.get_queue_speed_mult() * (1.0 + 0.12 * (int(s.tier)-1)) * (Registry.OVERCLOCK_BONUS_MULT if s.powered else 1.0) * (1.1 if s.get("industrial",false) and s.powered else 1.0) * (1.0+duty)
 
 static func valid_number(value: Variant, lo: float, hi: float, whole := false) -> bool:
 	if not (value is float or value is int): return false
@@ -97,24 +98,24 @@ static func valid_save(data: Dictionary, recipes: Dictionary) -> bool:
 				if not valid_number(j.get("fir",{}).get(k,0),0,int(r.mats[k])*int(j.qty),true): return false
 	return true
 
-static func status(s: Dictionary, furnace: bool) -> String:
+static func status(s: Dictionary, furnace: bool, station: String="", field: bool=false) -> String:
 	var ready := tray_count(s)
 	var prefix := "T%d • " % s.tier
 	if ready: prefix += "%d ready • " % ready
 	if s.queue.is_empty(): return prefix + "Idle"
 	if ready >= TRAY_LIMIT: return prefix + "Tray full"
 	var first: Dictionary = s.queue[0]
-	var rate := speed(s)
+	var rate := speed(s,station,field)
 	if furnace:
 		var idx := burn_index(s,first.high_temp)
 		if idx < 0: return prefix + ("Needs high heat" if first.high_temp else "Needs fuel")
 		rate *= float(s.fuels[idx].speed)
 	return prefix + "%s ×%d • %.1fs next" % [first.name,first.qty,(first.duration-first.progress)/rate]
 
-static func advance(s: Dictionary, furnace: bool, delta: float, bonus: float) -> int:
+static func advance(s: Dictionary, furnace: bool, delta: float, bonus: float, station: String="", field: bool=false) -> int:
 	var finished := 0
 	var room := TRAY_LIMIT - tray_count(s)
-	var base := speed(s)
+	var base := speed(s,station,field)
 	while delta > 0.000001 and not s.queue.is_empty() and room > 0:
 		var rate := base
 		var dt := delta

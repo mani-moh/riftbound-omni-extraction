@@ -63,6 +63,16 @@ Two consecutive KIA or abandoned raids unlock one bounded Recovery Cache in the 
 
 [Sprint 15 progression rules](docs/releases/sprint-15.plan.md) · [Verification and limits](docs/releases/sprint-15.tdd.md)
 
+## Citadel crew and endgame
+
+Open **K → Crew & Endgame** to see the eight founding residents, their unchanged charter benefits and optional Duty Orders. A duty shows its commissioning credits/materials and its exact existing service effect before payment. Orders are stable save data, one per resident and service slot. Clearing an order returns no commissioning cost. If a save fails, stock, credits and assignments roll back together.
+
+The founding charter remains active for existing profiles. Jett still reveals vault locations, Nyx still discounts mystery crates, and Kora, Mirel and Sora retain their successful-extraction yields. Optional duties improve only their named service. The Garage panel shows Tark's one-Iron field repair quote after his order is commissioned.
+
+The Trophy Record lists earned and missing boss trophies and their existing aggregate bonuses. Trophy shelf mounts remain cosmetic. Estate Mastery displays the next existing tier's raid, credit and material requirements, active specialist rooms and one available home goal. No new NPC, gear tier or faction campaign is required.
+
+[Sprint 16 Citadel and endgame rules](docs/releases/sprint-16.plan.md) · [Verification and limits](docs/releases/sprint-16.tdd.md)
+
 ## Exploring a sector
 
 Check **Deploy** for the selected sector’s landmark, local guards, cache type and weather. Each of the 12 sectors has a supply crate about 19 metres from arrival in the green zone. Open the tactical map and use **Track** on the named landmark to approach a guarded cache. Survey nearby crates to reveal their type and threat tier. Search them to see the contents.

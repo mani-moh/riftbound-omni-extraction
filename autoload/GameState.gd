@@ -18,6 +18,7 @@ var skill_xp: Dictionary = {
 	"Engineering": 0, "Tech": 0, "Exploration": 0,
 }
 var progression_state: Dictionary = ProgressionEngine.default_state()
+var crew_duties: Dictionary = {}
 var faction_rep: Dictionary = {
 	"vanguard": 0, "synth_guild": 0, "wildkeepers": 0,
 	"black_market": 0, "chrono_order": 0,
@@ -592,7 +593,17 @@ func get_armor_repair_cost() -> int:
 
 func specialist_price(missing: float) -> int:
 	var price := armor_repair_price(missing)
-	return roundi(price*0.9) if estate_rooms.get("armory",false) else price
+	var discount: float = 0.10 if estate_rooms.get("armory",false) else 0.0
+	if not get_crew_duty("armory").is_empty(): discount=minf(0.15,discount+0.05)
+	return roundi(float(price)*(1.0-discount))
+
+
+func get_crew_duty(slot: String) -> Dictionary:
+	return CrewEngine.duty_for_slot(get_active_crew_duties(),slot)
+
+
+func get_field_vehicle_repair_iron_cost() -> int:
+	return maxi(1,2-int(round(get_crew_modifier("field_repair_iron_cost","contraption_garage"))))
 
 func armor_repair_price(missing: float) -> int:
 	if missing <= 0.1:
@@ -897,6 +908,66 @@ func has_mutator(mut_id: String) -> bool:
 func get_skill_level(skill_name: String) -> int:
 	var sxp: int = maxi(0, int(skill_xp.get(skill_name, 0)))
 	return mini(20, sxp / 150)
+
+
+func get_active_crew_duties() -> Dictionary:
+	if session.is_active() or session.is_settling():
+		var manifest: Dictionary=session.get_departure_manifest()
+		if manifest.get("crew_duties") is Dictionary: return CrewEngine.normalize(manifest.crew_duties)
+	return CrewEngine.normalize(crew_duties)
+
+
+func get_crew_modifier(effect: String, station: String="") -> float:
+	return CrewEngine.modifier(self,effect,station)
+
+
+func get_crew_roster() -> Array[Dictionary]:
+	return CrewEngine.roster(self)
+
+
+func preview_crew_duty(duty_id: String) -> Dictionary:
+	return CrewEngine.preview(self,duty_id)
+
+
+func commission_crew_duty(duty_id: String, expected: Dictionary) -> Dictionary:
+	var quote: Dictionary=CrewEngine.preview(self,duty_id)
+	if not quote.get("ok",false): return quote
+	if expected!=quote: return {"ok":false,"error":"Crew terms changed. Review the current commissioning bill."}
+	if credits<int(quote.cost): return {"ok":false,"error":"Need %d more credits." % (int(quote.cost)-credits)}
+	for item: String in quote.mats:
+		if int(stash.get(item,0))<int(quote.mats[item]): return {"ok":false,"error":"Need %s in Citadel stash." % item}
+	var before:=CitadelMarket.snapshot(["credits","stash","crew_duties"])
+	credits-=int(quote.cost)
+	for item: String in quote.mats:
+		stash[item]=int(stash[item])-int(quote.mats[item])
+		if stash[item]<=0: stash.erase(item)
+	if not str(quote.replaces).is_empty(): crew_duties.erase(str(quote.slot))
+	crew_duties[str(quote.slot)]=duty_id
+	if not SaveManager.save_game():
+		for key in before: set(key,before[key])
+		return {"ok":false,"error":"Commission save failed. Credits, materials and staff were restored."}
+	EventBus.inventory_changed.emit()
+	return {"ok":true,"duty_id":duty_id,"station":quote.station,"cost":quote.cost,"mats":quote.mats}
+
+
+func preview_clear_crew_duty(slot: String) -> Dictionary:
+	return CrewEngine.clear_preview(self,slot)
+
+
+func clear_crew_duty(slot: String, expected: Dictionary) -> Dictionary:
+	var quote:=CrewEngine.clear_preview(self,slot)
+	if not quote.get("ok",false): return quote
+	if expected!=quote: return {"ok":false,"error":"Duty changed. Review before clearing."}
+	var before:=CitadelMarket.snapshot(["crew_duties"])
+	crew_duties.erase(slot)
+	if not SaveManager.save_game():
+		crew_duties=before.crew_duties
+		return {"ok":false,"error":"Clear failed. Previous assignment restored."}
+	return {"ok":true,"refund":0}
+
+
+func get_trophy_record() -> Dictionary:
+	return CrewEngine.trophy_record(self)
 
 
 func get_progression_snapshot() -> Dictionary:
@@ -1923,6 +1994,7 @@ func build_departure_manifest(validated_cfg: Dictionary) -> Dictionary:
 		"risk_points": int(validated_cfg.get("risk_points", 0)),
 		"specialization": progression_state.selected_specialization,
 		"nodes":progression_state.equipped_nodes.duplicate(),
+		"crew_duties":crew_duties.duplicate(true),
 		"rule_settings": rule_snap,
 		"equipped_companion": equipped_companion,
 		"equipped_abilities": equipped_abilities.duplicate(true),
@@ -2353,6 +2425,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 		"cache_ready":progression_state.recovery_cache.available,
 		"account_level":level,"account_xp":xp,"next_xp":level*250,
 		"s_ranks":progression_state.s_rank_extractions,
+		"crew_duties":(manifest.get("crew_duties",{}) as Dictionary).duplicate(true),
 		"exit_type": actual_exit,
 		"grade": grade,
 		"multiplier": snappedf(mult, 0.01),
@@ -2415,6 +2488,7 @@ func reset_to_fresh_defaults() -> void:
 		"Engineering": 0, "Tech": 0, "Exploration": 0,
 	}
 	progression_state = ProgressionEngine.default_state()
+	crew_duties = {}
 	faction_rep = {
 		"vanguard": 0, "synth_guild": 0, "wildkeepers": 0,
 		"black_market": 0, "chrono_order": 0,
@@ -2524,6 +2598,7 @@ func serialize() -> Dictionary:
 		"level": level,
 		"skill_xp": skill_xp.duplicate(true),
 		"progression_state": progression_state.duplicate(true),
+		"crew_duties": crew_duties.duplicate(true),
 		"faction_rep": faction_rep.duplicate(true),
 		"market_stock":market_stock.duplicate(true),
 		"backpack_level": backpack_level,
@@ -2599,6 +2674,7 @@ func hydrate(data: Dictionary) -> void:
 	var had_progression_state: bool = data.has("progression_state")
 	progression_state = ProgressionEngine.normalize_state(data.get("progression_state", {}))
 	progression_state.total_xp = ProgressionEngine.account_total_xp(level,xp)
+	crew_duties = CrewEngine.normalize(data.get("crew_duties", {}))
 	if data.get("skill_xp") is Dictionary:
 		for k: String in skill_xp.keys():
 			skill_xp[k] = maxi(0, int(data["skill_xp"].get(k, 0)))

@@ -41,7 +41,7 @@ func _ready() -> void:
 	previous_tab_button.pressed.connect(previous_tab)
 	_tab_bar.add_child(previous_tab_button)
 
-	for tname: String in ["Deploy", "Armory", "Abilities", "Upgrades", "Market & Contracts", "Settings & Save"]:
+	for tname: String in ["Deploy", "Armory", "Abilities", "Upgrades", "Crew & Endgame", "Market & Contracts", "Settings & Save"]:
 		var btn: Button = Button.new()
 		btn.text = tname.to_upper()
 		btn.focus_mode = Control.FOCUS_NONE
@@ -121,6 +121,7 @@ func refresh_ui() -> void:
 		"Armory": _build_armory_tab()
 		"Abilities": _build_abilities_tab()
 		"Upgrades": _build_upgrades_tab()
+		"Crew & Endgame": _build_crew_tab()
 		"Market & Contracts": _build_market_tab()
 		"Settings & Save": _build_settings_tab()
 
@@ -964,6 +965,85 @@ func _build_progression_panel() -> void:
 			_trade_feedback(str(result.get("error", "")), "Recovery Cache claimed.")
 		)
 		actions.add_child(recovery)
+
+
+func _build_crew_tab() -> void:
+	_tab_content.add_child(UiTheme.make_section_header("Citadel Crew • Founding Charter & Optional Duties", UiTheme.ACCENT_PURPLE))
+	_contract_label(_tab_content, "All eight founding residents keep their existing passive benefits. Duty Orders improve one existing home service; commissioning never adds free items or changes raid settlement.", UiTheme.TEXT_SECONDARY)
+	var roster: Array[Dictionary]=GameState.get_crew_roster()
+	for resident: Dictionary in roster:
+		var card:=UiTheme.make_card(UiTheme.BORDER_MUTED)
+		card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		_tab_content.add_child(card)
+		var body:=VBoxContainer.new()
+		body.add_theme_constant_override("separation",5)
+		card.add_child(body)
+		_contract_label(body, "%s • %s" % [str(resident.name).to_upper(),str(resident.role)], UiTheme.ACCENT_AMBER)
+		_contract_label(body, "%s • %s" % [str(resident.station).replace("_"," ").capitalize(),str(resident.description)], UiTheme.TEXT_SECONDARY)
+		var active: Dictionary=resident.get("duty",{})
+		_contract_label(body, "FOUNDING CHARTER • ACTIVE" if resident.get("charter_active",false) else "Charter unavailable", UiTheme.ACCENT_GREEN if resident.get("charter_active",false) else UiTheme.ACCENT_RED)
+		if not active.is_empty():
+			_contract_label(body, "DUTY • %s • %s" % [str(active.name),str(active.detail)], UiTheme.ACCENT_TEAL)
+			var clear_quote: Dictionary=GameState.preview_clear_crew_duty(str(active.slot))
+			var clear:=Button.new()
+			clear.text="CLEAR DUTY • NO REFUND"
+			clear.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			UiTheme.style_button_accent(clear,UiTheme.ACCENT_AMBER,false)
+			_size_trade_button(clear)
+			var clear_slot:=str(active.slot)
+			clear.pressed.connect(func() -> void:
+				var result: Dictionary=GameState.clear_crew_duty(clear_slot,clear_quote)
+				_trade_feedback(str(result.get("error","")),"Crew duty cleared.")
+			)
+			body.add_child(clear)
+		else:
+			for duty_id: String in CrewEngine.DUTIES.keys():
+				var duty: Dictionary=CrewEngine.DUTIES[duty_id]
+				if str(duty.npc_id)!=str(resident.npc_id): continue
+				var quote: Dictionary=GameState.preview_crew_duty(duty_id)
+				var btn:=Button.new()
+				btn.name="CrewDuty_"+duty_id
+				btn.text="COMMISSION %s • %d cr + %s\n%s" % [str(duty.name),int(duty.cost),UiTheme.format_mats(duty.mats),str(duty.detail)]
+				btn.disabled=not bool(quote.get("ok",false)) or GameState.credits<int(duty.cost) or not GameState.has_materials(duty.mats)
+				btn.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+				UiTheme.style_button_accent(btn,UiTheme.BORDER_CYAN,bool(quote.get("ok",false)))
+				_size_trade_button(btn)
+				var chosen_duty:=duty_id
+				btn.pressed.connect(func() -> void:
+					var result: Dictionary=GameState.commission_crew_duty(chosen_duty,quote)
+					_trade_feedback(str(result.get("error","")),"Duty commissioned for "+str(resident.name)+".")
+				)
+				body.add_child(btn)
+
+	_tab_content.add_child(UiTheme.make_section_header("Trophy Record • Global Bonuses Stay Active", UiTheme.BORDER_CYAN))
+	var record: Dictionary=GameState.get_trophy_record()
+	_contract_label(_tab_content,"%d / %d distinct trophies • displayed mounts are cosmetic" % [int(record.earned),int(record.total)],UiTheme.ACCENT_GREEN)
+	var perks: Dictionary=record.perks
+	_contract_label(_tab_content,"Shield %.0f%% • Crit %.0f%% • Weapon %.0f%% • Move %.0f%% • Loot %.0f%% • Extract XP %.0f%%" % [(float(perks.max_shield_mult)-1.0)*100.0,float(perks.crit_bonus)*100.0,(float(perks.weapon_dmg_mult)-1.0)*100.0,(float(perks.move_speed_mult)-1.0)*100.0,(float(perks.loot_value_mult)-1.0)*100.0,(float(perks.extract_xp_mult)-1.0)*100.0],UiTheme.TEXT_SECONDARY)
+	if not GameState.get_crew_duty("arcane_table").is_empty():
+		for trophy: Dictionary in record.rows:
+			_contract_label(_tab_content,"%s • %s • %s" % ["OWNED" if trophy.earned else "LOCKED",trophy.name,trophy.perk],UiTheme.ACCENT_GREEN if trophy.earned else UiTheme.TEXT_MUTED)
+
+	_tab_content.add_child(UiTheme.make_section_header("Estate Mastery",UiTheme.ACCENT_AMBER))
+	var level:=clampi(GameState.estate.level,1,EstateData.LEVELS.size())
+	var current: Dictionary=EstateData.LEVELS[level-1]
+	_contract_label(_tab_content,"%s • Tier %d/5 • %d successful raids" % [str(current.name),level,GameState.raids_completed],UiTheme.TEXT_PRIMARY)
+	if level<EstateData.LEVELS.size():
+		var next: Dictionary=EstateData.LEVELS[level]
+		var mats: Dictionary=next.mats
+		var gaps: Array[String]=[]
+		for item: String in mats:
+			var missing:=maxi(0,int(mats[item])-int(GameState.stash.get(item,0)))
+			if missing>0: gaps.append("%s %d" % [item,missing])
+		_contract_label(_tab_content,"NEXT %s • raids %d/%d • credits %d/%d • missing %s" % [str(next.name),mini(GameState.raids_completed,int(next.raids)),int(next.raids),min(GameState.credits,int(next.cost)),int(next.cost),", ".join(gaps) if not gaps.is_empty() else "None"],UiTheme.ACCENT_TEAL)
+	else:
+		_contract_label(_tab_content,"All four estate wings are open. Continue with existing contracts, trophies and pinned workshop projects.",UiTheme.ACCENT_GREEN)
+	var goal: Dictionary=CrewEngine.endgame_goal(GameState)
+	_contract_label(_tab_content,"NEXT HOME GOAL • %s • %s • %s" % [str(goal.get("title","Citadel operations")),str(goal.get("progress","")),str(goal.get("detail",""))],UiTheme.ACCENT_PURPLE)
+	var room_names: Array[String]=[]
+	for room: Dictionary in GameState.estate_rooms.get("rooms",[]):
+		if room.enclosed and str(room.name)!="Enclosed room": room_names.append("%s • %s" % [room.name,room.effect])
+	_contract_label(_tab_content,"ACTIVE ROOMS • %s" % ("; ".join(room_names) if not room_names.is_empty() else "No specialist rooms commissioned"),UiTheme.TEXT_SECONDARY)
 
 
 func _add_tier_upgrade(label_txt: String, cur_lv: int, tiers: Array[Dictionary], level_key: String) -> void:
