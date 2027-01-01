@@ -1,4 +1,5 @@
 extends CharacterBody3D
+const PresentationCatalog=preload("res://systems/presentation_catalog.gd")
 ## Multi-Phase Apex Boss controller for all 12 biome bosses with unique towering multi-part silhouettes,
 ## glowing weakpoint cores, rotating weapon pods, and 3D ground telegraph rings/lanes for every attack.
 
@@ -379,22 +380,23 @@ func _process(delta: float) -> void:
 	if not alive:
 		return
 	_anim_t += delta
+	var motion_scale: float=PresentationCatalog.motion_multiplier(GameState.accessibility,"boss")
 	var spin_mult: float = 1.0 + float(phase - 1) * 0.65
 	for i: int in range(_rotating_pods.size()):
 		var pod: Node3D = _rotating_pods[i]
 		if is_instance_valid(pod):
-			pod.rotation.y += delta * (1.1 if i % 2 == 0 else -1.5) * spin_mult
+			pod.rotation.y += delta * (1.1 if i % 2 == 0 else -1.5) * spin_mult * motion_scale
 	for j: int in range(_pulsing_parts.size()):
 		var pp: Node3D = _pulsing_parts[j]
 		if is_instance_valid(pp):
-			var ps: float = 1.0 + sin(_anim_t * 3.8 + float(j) * 0.85) * 0.14
+			var ps: float = 1.0 + sin(_anim_t * 3.8 + float(j) * 0.85) * 0.14 * motion_scale
 			pp.scale = Vector3(ps, ps, ps)
 	if is_instance_valid(_weakpoint_core):
-		var pulse: float = 1.0 + sin(_anim_t * (4.5 + float(phase) * 1.5)) * 0.1
+		var pulse: float = 1.0 + sin(_anim_t * (4.5 + float(phase) * 1.5)) * 0.1 * motion_scale
 		_weakpoint_core.scale = Vector3(pulse, pulse, pulse)
 	if _hit_flash_t > 0.0 and _primary_mat != null:
 		_hit_flash_t = maxf(0.0, _hit_flash_t - delta)
-		_primary_mat.emission_energy_multiplier = 0.22 + (_hit_flash_t / 0.12) * 1.8
+		_primary_mat.emission_energy_multiplier = 0.22 + ((_hit_flash_t / 0.12) * 1.8 if PresentationCatalog.flash_enabled(GameState.accessibility,"boss") else 0.0)
 
 
 func apply_hit(amount: float, element: String, is_weakpoint: bool = false, infusion: Dictionary = {}) -> Dictionary:

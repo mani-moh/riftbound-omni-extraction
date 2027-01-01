@@ -7,6 +7,9 @@ const SAMPLE_RATE: float = 22050.0
 const SFX_POOL_SIZE: int = 16
 const SFX_3D_POOL_SIZE: int = 12
 const MIN_CUE_INTERVAL_MS: int = 28
+const SAFE_UNKNOWN_CUE: String="hit_tick"
+const MAX_INVALID_CUE_IDS: int=64
+const MUSIC_CROSSFADE_SECONDS: float=0.72
 
 var _sfx_players: Array[AudioStreamPlayer] = []
 var _sfx_idx: int = 0
@@ -14,14 +17,20 @@ var _sfx_3d_players: Array[AudioStreamPlayer3D] = []
 var _sfx_3d_idx: int = 0
 var _sfx_cache: Dictionary = {}
 var _cue_last_ms: Dictionary = {}
+var _invalid_cue_count: int=0
+var _invalid_cue_ids: Dictionary={}
 
 var _music_player: AudioStreamPlayer
+var _music_secondary: AudioStreamPlayer
+var _music_transition: Tween
+var _music_target_db: float=0.0
 var _music_cache: Dictionary = {}
 var _music_track: String = "high_orbit"
 var _audio_unlocked: bool = false
 var _music_ready: bool = false
 
 const CUE_DEFS: Dictionary = {
+	"ui_click": {"f0": 720.0, "f1": 460.0, "dur": 0.032, "wave": "sine", "gain": 0.12},
 	"fire_rifle": {"f0": 320.0, "f1": 90.0, "dur": 0.09, "wave": "noise_saw", "gain": 0.32},
 	"fire_pistol": {"f0": 460.0, "f1": 140.0, "dur": 0.07, "wave": "square", "gain": 0.28},
 	"fire_smg": {"f0": 520.0, "f1": 180.0, "dur": 0.055, "wave": "noise_saw", "gain": 0.26},
@@ -120,7 +129,12 @@ func _ready() -> void:
 
 	_music_player = AudioStreamPlayer.new()
 	_music_player.autoplay = false
+	_music_player.volume_db=-80.0
 	add_child(_music_player)
+	_music_secondary=AudioStreamPlayer.new()
+	_music_secondary.autoplay=false
+	_music_secondary.volume_db=-80.0
+	add_child(_music_secondary)
 
 	EventBus.settings_changed.connect(_apply_volumes)
 	_apply_volumes()
@@ -164,12 +178,18 @@ func _apply_volumes() -> void:
 	var music: float = clampf(float(GameState.settings.get("music_vol", 0.55)), 0.0, 1.0) * master
 	var sfx_db: float = -80.0 if sfx <= 0.0005 else linear_to_db(sfx)
 	var music_db: float = -80.0 if music <= 0.0005 else linear_to_db(music)
+	_music_target_db=music_db
 	for p: AudioStreamPlayer in _sfx_players:
 		if is_instance_valid(p):
 			p.volume_db = sfx_db
 	for p3d: AudioStreamPlayer3D in _sfx_3d_players:
 		if is_instance_valid(p3d):
 			p3d.volume_db = sfx_db
+	if _music_transition!=null and _music_transition.is_running():
+		_music_transition.kill()
+	if is_instance_valid(_music_secondary):
+		if _music_secondary.playing: _music_secondary.stop()
+		_music_secondary.volume_db=-80.0
 	if is_instance_valid(_music_player):
 		_music_player.volume_db = music_db
 		if muted and _music_player.playing:
@@ -189,14 +209,47 @@ func set_music_track(track_name: String) -> void:
 
 
 func _start_or_switch_music(track_name: String, force_restart: bool) -> void:
-	if not is_instance_valid(_music_player) or not is_inside_tree():
+	if not is_instance_valid(_music_player) or not is_instance_valid(_music_secondary) or not is_inside_tree():
 		return
 	var stream: AudioStreamWAV = _get_or_build_music_loop(track_name)
 	if stream == null:
 		return
-	if _music_player.stream != stream or force_restart or not _music_player.playing:
-		_music_player.stream = stream
-		_music_player.play()
+	if _music_player.stream==stream and _music_player.playing and not force_restart:
+		return
+	if _music_transition!=null and _music_transition.is_running(): _music_transition.kill()
+	if _music_secondary.playing: _music_secondary.stop()
+	var outgoing: AudioStreamPlayer=_music_player
+	var incoming: AudioStreamPlayer=_music_secondary
+	if not outgoing.playing or outgoing.stream==null:
+		incoming=outgoing
+		outgoing=_music_secondary
+		incoming.stream=stream
+		incoming.volume_db=_music_target_db
+		incoming.play()
+		outgoing.volume_db=-80.0
+		_music_player=incoming
+		_music_secondary=outgoing
+		_music_transition=null
+		return
+	incoming.stream=stream
+	incoming.volume_db=-80.0
+	incoming.play()
+	_music_player=incoming
+	_music_secondary=outgoing
+	_music_transition=create_tween()
+	_music_transition.set_parallel(true)
+	_music_transition.tween_property(outgoing,"volume_db",-80.0,MUSIC_CROSSFADE_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_music_transition.tween_property(incoming,"volume_db",_music_target_db,MUSIC_CROSSFADE_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_music_transition.finished.connect(func() -> void:
+		if is_instance_valid(outgoing) and outgoing.playing:
+			outgoing.stop()
+			outgoing.volume_db=-80.0
+		_music_transition=null
+	)
+
+
+func get_music_transition_state() -> Dictionary:
+	return {"track":_music_track,"crossfading":_music_transition!=null and _music_transition.is_running(),"player_count":2,"duration":MUSIC_CROSSFADE_SECONDS}
 
 
 func _is_cue_rate_limited(cue_id: String) -> bool:
@@ -270,7 +323,8 @@ func play_sfx_3d(cue_id: String, world_pos: Vector3, pitch_jitter: float = 0.05)
 func _get_or_build_cue(cue_id: String) -> AudioStreamWAV:
 	if _sfx_cache.has(cue_id):
 		return _sfx_cache[cue_id]
-	var def: Dictionary = CUE_DEFS.get(cue_id, CUE_DEFS["hit_tick"])
+	var resolution: Dictionary=resolve_cue(cue_id)
+	var def: Dictionary=CUE_DEFS[str(resolution["resolved_id"])]
 	var dur: float = float(def["dur"])
 	var f0: float = float(def["f0"])
 	var f1: float = float(def["f1"])
@@ -322,6 +376,26 @@ func _get_or_build_cue(cue_id: String) -> AudioStreamWAV:
 	wav.data = bytes
 	_sfx_cache[cue_id] = wav
 	return wav
+
+
+func resolve_cue(cue_id: String) -> Dictionary:
+	if CUE_DEFS.has(cue_id): return {"valid":true,"requested_id":cue_id,"resolved_id":cue_id}
+	_invalid_cue_count+=1
+	if _invalid_cue_ids.has(cue_id):
+		_invalid_cue_ids[cue_id]=int(_invalid_cue_ids[cue_id])+1
+	elif _invalid_cue_ids.size()<MAX_INVALID_CUE_IDS-1:
+		_invalid_cue_ids[cue_id]=1
+	else:
+		_invalid_cue_ids["__other__"]=int(_invalid_cue_ids.get("__other__",0))+1
+	return {"valid":false,"requested_id":cue_id,"resolved_id":SAFE_UNKNOWN_CUE}
+
+
+func get_invalid_cue_count() -> int:
+	return _invalid_cue_count
+
+
+func get_invalid_cue_report() -> Dictionary:
+	return _invalid_cue_ids.duplicate(true)
 
 
 func _get_or_build_music_loop(track_name: String) -> AudioStreamWAV:

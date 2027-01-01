@@ -1,5 +1,6 @@
 class_name CitadelHubKit
 extends RefCounted
+const PresentationCatalog=preload("res://systems/presentation_catalog.gd")
 ## Builds the multi-tiered sci-fi sky-sanctuary Home Citadel:
 ## - Layered metallic deck plates with recessed trim, glowing energy conduits, and central medallion
 ## - Overhead structural gantry arches, perimeter stanchions with holographic energy railings
@@ -450,41 +451,42 @@ static func tick_citadel_animations(parent: Node3D, delta: float) -> void:
 	var anim: Dictionary = parent.get_meta("citadel_anim")
 	var t: float = float(anim["time"]) + delta
 	anim["time"] = t
+	var motion_scale: float=PresentationCatalog.motion_multiplier(GameState.accessibility,"citadel")
 
 	for item: Dictionary in anim["spin_z"]:
 		var n: Variant = item["node"]
 		if is_instance_valid(n):
-			(n as Node3D).rotation.z += delta * float(item["speed"])
+			(n as Node3D).rotation.z += delta * float(item["speed"]) * motion_scale
 	for item: Dictionary in anim["spin_y"]:
 		var n: Variant = item["node"]
 		if is_instance_valid(n):
-			(n as Node3D).rotation.y += delta * float(item["speed"])
+			(n as Node3D).rotation.y += delta * float(item["speed"]) * motion_scale
 	for item: Dictionary in anim["spin_x"]:
 		var n: Variant = item["node"]
 		if is_instance_valid(n):
-			(n as Node3D).rotation.x += delta * float(item["speed"])
+			(n as Node3D).rotation.x += delta * float(item["speed"]) * motion_scale
 	for item: Dictionary in anim["bob"]:
 		var n: Variant = item["node"]
 		if is_instance_valid(n):
 			var nd: Node3D = n
-			nd.position.y = float(item["base_y"]) + sin(t * float(item["freq"]) + float(item["phase"])) * float(item["amp"])
+			nd.position.y = float(item["base_y"]) + sin(t * float(item["freq"]) + float(item["phase"])) * float(item["amp"]) * motion_scale
 	for item: Dictionary in anim["pulse_scale"]:
 		var n: Variant = item["node"]
 		if is_instance_valid(n):
-			var s: float = 1.0 + sin(t * float(item["freq"]) + float(item["phase"])) * float(item["amp"])
+			var s: float = 1.0 + sin(t * float(item["freq"]) + float(item["phase"])) * float(item["amp"]) * motion_scale
 			(n as Node3D).scale = Vector3(s, s, s)
 	for item: Dictionary in anim["npcs"]:
 		var torso: Variant = item["torso"]
 		var head: Variant = item["head"]
 		var ph: float = float(item["phase"])
 		if is_instance_valid(torso):
-			(torso as Node3D).position.y = float(item["base_y"]) + sin(t * 2.1 + ph) * 0.025
+			(torso as Node3D).position.y = float(item["base_y"]) + sin(t * 2.1 + ph) * 0.025 * motion_scale
 		if is_instance_valid(head):
-			(head as Node3D).rotation.y = sin(t * 0.75 + ph) * 0.28
+			(head as Node3D).rotation.y = sin(t * 0.75 + ph) * 0.28 * motion_scale
 	for item: Dictionary in anim["orbit"]:
 		var n: Variant = item["node"]
 		if is_instance_valid(n):
-			var ang: float = float(item["angle"]) + delta * float(item["speed"])
+			var ang: float = float(item["angle"]) + delta * float(item["speed"]) * motion_scale
 			item["angle"] = ang
 			var rad: float = float(item["radius"])
 			var nd: Node3D = n

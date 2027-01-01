@@ -23,6 +23,14 @@ Download **[Android ARM64](https://github.com/mani-moh/riftbound-omni-extraction
 
 See [Sprint 17 audit and verification](docs/releases/sprint-17.tdd.md) for save compatibility, supported controls and platform limits.
 
+## Sprint 18 • Presentation, sound and immersion
+
+- Existing procedural sound cues now have stable checked IDs, including a distinct UI click. Unknown IDs keep a safe fallback and appear in F9 diagnostics. The three existing Citadel/raid/result loops crossfade; no music or licensed asset pack was added.
+- Reduced motion/flashes now cover player viewmodel, enemy/boss hit presentation, station effects and Citadel decoration without changing simulation, attacks, damage or extraction timing. Decorative bursts are capped by accessibility and the existing mobile/max-FPS tiers.
+- Presentation checks cover weapon-class cues, workshop sound mappings, biome profiles, bounded effect rings and render/performance smoke results.
+
+See [Sprint 18 audit and verification](docs/releases/sprint-18.tdd.md) for the exact cue and performance checks, and for audio/device validation limits.
+
 ## Trading at the Citadel
 
 Open **K → Market & Contracts**. Selling exchanges all listed contraband and intel for credits. Donating transfers those goods to the selected faction for reputation. Check the recipient and totals first. Only Found-in-Raid units get the 35% premium. To sell fewer, select a stack and quantity in Inventory.

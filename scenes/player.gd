@@ -1,4 +1,5 @@
 extends CharacterBody3D
+const PresentationCatalog=preload("res://systems/presentation_catalog.gd")
 ## Player controller: 1st/3rd person camera, parkour (sprint, slide, double-jump, glide),
 ## detailed multi-part 3D WeaponViewmodel for all 11 classes, articulated 3rd-person armor PlayerModel,
 ## 4 abilities (including animated shader Aegis Dome), quick-heal, build mode, and vehicle mounting.
@@ -1679,7 +1680,7 @@ func _try_fire_weapon() -> void:
 	GameState.weapon_durability[wid] = DurabilityEngine.apply_shot_wear(cur_d, unb)
 
 	var cls: String = cls_raw.to_lower()
-	var cue: String = "fire_melee" if is_melee else ("fire_%s" % cls if AudioManager.CUE_DEFS.has("fire_%s" % cls) else "fire_rifle")
+	var cue: String=PresentationCatalog.weapon_fire_cue(cls)
 	if special == "sticky_detonate":
 		AudioManager.play_sfx("fire_bow", 0.03)
 	else:
@@ -1723,7 +1724,7 @@ func _update_viewmodel(delta: float, move_mag: float) -> void:
 		head.position.y = lerpf(head.position.y, target_head_y, minf(1.0, delta * 12.0))
 
 	# Smooth camera recoil kick recovery (applied to camera so crosshair center matches bullet ray)
-	var view_motion_scale: float=0.0 if bool(GameState.accessibility.get("reduced_motion",false)) else 1.0
+	var view_motion_scale: float=PresentationCatalog.motion_multiplier(GameState.accessibility,"player")
 	_cam_recoil_pitch = lerpf(_cam_recoil_pitch, 0.0, minf(1.0, delta * 11.0))
 	if is_instance_valid(fp_camera):
 		fp_camera.rotation.x = _cam_recoil_pitch*view_motion_scale
@@ -1793,9 +1794,9 @@ func _update_viewmodel(delta: float, move_mag: float) -> void:
 	if is_instance_valid(muzzle_light):
 		if muzzle_timer > 0.0:
 			muzzle_timer -= delta
-			muzzle_light.light_energy = 0.0 if bool(GameState.accessibility.get("reduced_flashes",false)) else 1.75
+			muzzle_light.light_energy = 0.0 if not PresentationCatalog.flash_enabled(GameState.accessibility,"player") else 1.75
 			if is_instance_valid(_muzzle_flash_mesh):
-				_muzzle_flash_mesh.visible = weapon_pivot.visible and not bool(GameState.accessibility.get("reduced_flashes",false))
+				_muzzle_flash_mesh.visible = weapon_pivot.visible and PresentationCatalog.flash_enabled(GameState.accessibility,"player")
 				_muzzle_flash_mesh.rotation.z += delta * 45.0
 		else:
 			muzzle_light.light_energy = 0.0

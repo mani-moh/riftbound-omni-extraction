@@ -86,7 +86,8 @@ func _process(_delta: float) -> void:
 		var sg: SpatialGrid = _world.get("spatial_grid")
 		if sg != null:
 			sg_txt = str(sg.get_stats())
-	_metrics_label.text = "LOD Director: %s\nVFX Pools: %s\nSpatial Grid: %s" % [lod_txt, vfx_txt, sg_txt]
+	var invalid_cues: Dictionary=AudioManager.get_invalid_cue_report()
+	_metrics_label.text = "LOD Director: %s\nVFX Pools: %s\nSpatial Grid: %s\nInvalid Audio Cues: %d %s" % [lod_txt, vfx_txt, sg_txt,AudioManager.get_invalid_cue_count(),str(invalid_cues)]
 
 
 func run_all_sanity_checks() -> Dictionary:

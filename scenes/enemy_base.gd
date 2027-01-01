@@ -1,4 +1,5 @@
 extends CharacterBody3D
+const PresentationCatalog=preload("res://systems/presentation_catalog.gd")
 ## Enemy AI supporting all 8 archetypes, 6 factions, shields, elemental priming, slow, LOD throttling,
 ## articulated multi-part 3D rigs, procedural walk-bob/aim/rotor animation, hit-flash, and death dissolve.
 
@@ -319,7 +320,7 @@ func _process(delta: float) -> void:
 
 	if _hit_flash_t > 0.0:
 		_hit_flash_t = maxf(0.0, _hit_flash_t - delta)
-		var f: float = _hit_flash_t / 0.12
+		var f: float = _hit_flash_t / 0.12 if PresentationCatalog.flash_enabled(GameState.accessibility,"enemy") else 0.0
 		for i: int in range(_armor_mats.size()):
 			var m: StandardMaterial3D = _armor_mats[i]
 			if f > 0.01:
@@ -333,17 +334,18 @@ func _process(delta: float) -> void:
 
 	var horiz_spd: float = Vector2(velocity.x, velocity.z).length()
 	_anim_t += delta * (7.5 if horiz_spd > 0.4 else 2.0)
+	var motion_scale: float=PresentationCatalog.motion_multiplier(GameState.accessibility,"enemy")
 
 	for r: Node3D in _rotors:
 		if is_instance_valid(r):
-			r.rotation.y += delta * (22.0 if archetype == "drone" else 2.6)
+			r.rotation.y += delta * (22.0 if archetype == "drone" else 2.6) * motion_scale
 
 	if is_instance_valid(_torso):
 		if archetype == "drone":
-			_torso.position.y = 1.85 + sin(_anim_t * 1.8) * 0.18
+			_torso.position.y = 1.85 + sin(_anim_t * 1.8) * 0.18 * motion_scale
 			_torso.rotation.x = clampf(horiz_spd * 0.035, 0.0, 0.28)
 		else:
-			var stride: float = sin(_anim_t) * clampf(horiz_spd * 0.12, 0.0, 0.65)
+			var stride: float = sin(_anim_t) * clampf(horiz_spd * 0.12, 0.0, 0.65) * motion_scale
 			if is_instance_valid(_leg_l):
 				_leg_l.rotation.x = stride
 			if is_instance_valid(_leg_r):
@@ -357,7 +359,7 @@ func _process(delta: float) -> void:
 			if is_instance_valid(_arm_r):
 				_arm_r.rotation.x = stride * 0.35
 			if is_instance_valid(_rig_root):
-				_rig_root.position.y = absf(sin(_anim_t)) * (0.07 if horiz_spd > 0.4 else 0.015)
+				_rig_root.position.y = absf(sin(_anim_t)) * (0.07 if horiz_spd > 0.4 else 0.015) * motion_scale
 
 
 func _build_tactical_indicators() -> void:

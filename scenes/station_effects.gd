@@ -1,4 +1,5 @@
 extends Node3D
+const PresentationCatalog=preload("res://systems/presentation_catalog.gd")
 ## Mounted on each workshop model. Replacing the model never modifies the station's jobs.
 
 var _key: String
@@ -93,16 +94,19 @@ func _process(delta: float) -> void:
 		_refresh_in = 0.2
 		_refresh()
 	if _running:
-		_phase += delta * 5.0
-		_chamber.rotation.y += delta * 3.5
-		_chamber.position.y = 0.48 + sin(_phase) * 0.07
-		_lamp.emission_energy_multiplier = 1.1 + sin(_phase) * 0.7
+		var motion_scale: float=PresentationCatalog.motion_multiplier(GameState.accessibility,"station")
+		_phase += delta * 5.0 * motion_scale
+		_chamber.rotation.y += delta * 3.5 * motion_scale
+		_chamber.position.y = 0.48 + sin(_phase) * 0.07 * motion_scale
+		_lamp.emission_energy_multiplier = 1.1 + sin(_phase) * 0.7 * motion_scale
 	if _pulse > 0:
 		_pulse = maxf(0.0,_pulse-delta)
+		if not PresentationCatalog.flash_enabled(GameState.accessibility,"station"):
+			_pulse=0.0
 		for i in _sparks.size():
 			var angle := TAU*i/6.0 + _pulse*2.0
 			var radius := 0.15 + (0.9-_pulse)*0.43
-			_sparks[i].visible = _pulse>0.0
+			_sparks[i].visible = _pulse>0.0 and PresentationCatalog.flash_enabled(GameState.accessibility,"station")
 			_sparks[i].position = Vector3(cos(angle)*radius,1.3-_pulse,sin(angle)*radius)
 			_sparks[i].scale = Vector3.ONE*maxf(0.01,_pulse*1.6)
 
