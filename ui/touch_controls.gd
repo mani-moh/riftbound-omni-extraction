@@ -18,6 +18,7 @@ const SECONDARY_ACTIONS: Array[Array] = [
 	["Q · TAC", "ability_tactical", UiTheme.BORDER_CYAN],
 	["F · UTIL", "ability_utility", UiTheme.ACCENT_TEAL],
 	["G · ULT", "ability_ultimate", UiTheme.ACCENT_ORANGE],
+	["SUPPORT", "companion_command", UiTheme.ACCENT_PURPLE],
 ]
 const MENU_ACTIONS: Array[Array] = [
 	["BAG", "@inventory", UiTheme.ACCENT_AMBER],
@@ -223,7 +224,10 @@ func _add_action_button(parent: GridContainer, definition: Array, primary: bool)
 			event.pressed = true
 			if _world.construction.input(event):
 				return
-		if action in ["interact","reload","quick_heal"] or action.begins_with("ability_"):
+		if action == "companion_command" and is_instance_valid(_world) and _world.has_method("cycle_companion_command"):
+			_world.cycle_companion_command()
+			return
+		if action in ["interact","reload","quick_heal","companion_command"] or action.begins_with("ability_"):
 			var press := InputEventAction.new()
 			press.action = action
 			press.pressed = true

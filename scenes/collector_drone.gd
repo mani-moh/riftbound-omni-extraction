@@ -29,6 +29,9 @@ func deploy(drone_id: String, start_pos: Vector3) -> void:
 
 
 func tick_drone(delta: float, player: Node3D, resource_nodes: Array, salvage_props: Array) -> void:
+	var world := get_parent()
+	if is_instance_valid(world) and world.has_method("tick_drone_pings"):
+		world.tick_drone_pings(delta)
 	if runtime_state.is_empty() or not visible or not is_instance_valid(player):
 		return
 	_angle += delta * 2.1
@@ -43,7 +46,9 @@ func tick_drone(delta: float, player: Node3D, resource_nodes: Array, salvage_pro
 		return
 
 	if bool(step["do_vault_ping"]):
-		EventBus.notification_pushed.emit("MK-III Drone: Vault signal pinged on Tactical Map!", "#22d3ee")
+		if is_instance_valid(world) and world.has_method("register_drone_ping"):
+			world.register_drone_ping(global_position, float(runtime_state["radius"]))
+		runtime_state["pinged"] = true
 
 	if bool(step["do_harvest"]):
 		var rad: float = float(runtime_state["radius"])
@@ -75,6 +80,9 @@ func tick_drone(delta: float, player: Node3D, resource_nodes: Array, salvage_pro
 				if not (sp is Dictionary) or not bool(sp.get("alive", false)):
 					continue
 				if player.global_position.distance_to(sp["pos"]) <= rad:
+					var source_tier := int(sp.get("source_tier", SalvageEngine.get_source_info(str(sp.get("arch", "supply_crate"))).get("source_tier", 1)))
+					if source_tier > max_t:
+						continue
 					if not sp.has("pending_drops"):
 						sp["pending_drops"] = SalvageEngine.apply_damage(str(sp["arch"]), 1.0, 999.0, double_loot).drops
 					if not GameState.collect_salvage(sp.pending_drops):

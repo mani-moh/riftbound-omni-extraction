@@ -67,6 +67,8 @@ var _weather_vfx_timer: float = 0.0
 var _weather_hazard_timer: float = 0.0
 var _meteor_spawn_timer: float = 4.0
 var _active_meteors: Array[Dictionary] = []
+var _drone_pings: Array[Dictionary] = []
+var _drone_ping_serial: int = 0
 
 signal vault_hack_requested(vault_entry: Dictionary)
 
@@ -1990,8 +1992,49 @@ func navigation_points() -> Array[Dictionary]:
 		if not ev.get("completed",false): points.append({"id":"event:%s"%ev.uid,"kind":"event","name":ev.title,"pos":ev.pos,"status":"%s • %ds" % [ev.get("status","ACTIVE"),ceili(ev.get("ttl",120.0))]})
 	for v in contraptions:
 		if is_instance_valid(v): points.append({"id":"vehicle:%s"%v.contraption_id,"kind":"vehicle","name":v.blueprint_name,"pos":v.global_position})
+	for ping: Dictionary in _drone_pings:
+		points.append(ping)
 	if not personal_pin.is_empty(): points.append(personal_pin)
 	return points
+
+
+func register_drone_ping(origin: Vector3, radius: float) -> void:
+	var nearest: Dictionary = {}
+	var nearest_distance := radius
+	for it: Variant in interactables:
+		if not it is Dictionary or str(it.get("kind", "")) != "vault" or bool(it.get("used", false)):
+			continue
+		var pos: Vector3 = it.get("pos", Vector3.ZERO)
+		var distance := origin.distance_to(pos)
+		if distance <= nearest_distance:
+			nearest_distance = distance
+			nearest = it
+	if nearest.is_empty():
+		return
+	var vault_id := str(nearest.get("id", ""))
+	for existing: Dictionary in _drone_pings:
+		if str(existing.get("vault_id", "")) == vault_id:
+			return
+	_drone_ping_serial += 1
+	_drone_pings.append({
+		"id": "drone_ping:%d" % _drone_ping_serial,
+		"kind": "drone_ping",
+		"name": "DRONE PING • T%d VAULT" % int(nearest.get("threat_tier", 3)),
+		"pos": nearest.get("pos", Vector3.ZERO),
+		"status": "SIGNAL • 6s",
+		"vault_id": vault_id,
+		"ttl": 6.0,
+	})
+	EventBus.notification_pushed.emit("MK-III Drone: Vault signal pinged on Tactical Map!", "#22d3ee")
+
+
+func tick_drone_pings(delta: float) -> void:
+	for ping: Dictionary in _drone_pings.duplicate():
+		ping["ttl"] = float(ping.get("ttl", 0.0)) - delta
+		if float(ping["ttl"]) <= 0.0:
+			_drone_pings.erase(ping)
+			if waypoint_id == str(ping.get("id", "")):
+				track_target("")
 
 func track_target(id: String) -> void:
 	waypoint_id = id
@@ -3055,6 +3098,9 @@ func _emit_machine_noise() -> void:
 func deploy_collector_drone(drone_id: String) -> void:
 	if _raid_ended or not GameState.session.can_use_field_items():
 		return
+	if is_instance_valid(drone) and not drone.runtime_state.is_empty() and drone.visible:
+		EventBus.notification_pushed.emit("A collector drone is already active.", "#fbbf24")
+		return
 	if not GameState.consume_drone(drone_id):
 		EventBus.notification_pushed.emit("No carried %s in Backpack!" % GameState.get_drone_display_name(drone_id), "#fb7185")
 		return
@@ -3062,6 +3108,13 @@ func deploy_collector_drone(drone_id: String) -> void:
 		drone.deploy(drone_id, player.global_position)
 		GameState.add_xp(30, "Tech")
 		EventBus.notification_pushed.emit("Deployed %s!" % str(Registry.COLLECTOR_DRONES[drone_id]["name"]), "#22d3ee")
+
+
+func cycle_companion_command() -> void:
+	if _raid_ended or not GameState.session.can_use_field_items() or not is_instance_valid(companion):
+		return
+	var mode: String = companion.cycle_command()
+	EventBus.notification_pushed.emit("Companion command: %s" % mode.to_upper(), "#c084fc")
 
 
 func _recompute_vehicle_cargo_bonus() -> void:

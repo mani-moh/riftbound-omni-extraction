@@ -26,6 +26,8 @@ var _ess_lbl: Label
 var _tr_lbl: Label
 var _drone_pill: PanelContainer
 var _drone_lbl: Label
+var _companion_pill: PanelContainer
+var _companion_lbl: Label
 var _threat_pill: PanelContainer
 var _threat_lbl: Label
 var _haul_lbl: Label
@@ -377,6 +379,15 @@ func _build_hud() -> void:
 	_drone_lbl = _hud_label("", 11, UiTheme.ACCENT_TEAL, true)
 	_drone_pill.add_child(_drone_lbl)
 	left_top.add_child(_drone_pill)
+
+	_companion_pill = PanelContainer.new()
+	_companion_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_companion_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_companion_pill.visible = false
+	_companion_pill.add_theme_stylebox_override("panel", UiTheme.make_hud_pill(UiTheme.ACCENT_PURPLE, 10, 4, 3))
+	_companion_lbl = _hud_label("", 11, UiTheme.ACCENT_PURPLE, true)
+	_companion_pill.add_child(_companion_lbl)
+	left_top.add_child(_companion_pill)
 
 	_threat_pill = PanelContainer.new()
 	_threat_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1825,6 +1836,16 @@ func _process(delta: float) -> void:
 		_drone_lbl.text = "DRONE: %s | %.0fs | +%d LOOT" % [str(dr_var.runtime_state["name"]), float(dr_var.runtime_state["battery"]), int(dr_var.runtime_state["items_collected"])]
 	else:
 		_drone_pill.visible = false
+
+	# Companion condition and command are run-local support telemetry.
+	var comp_var: Variant = _world.get("companion")
+	if is_instance_valid(comp_var) and str(comp_var.get("companion_id")) != "none":
+		_companion_pill.visible = true
+		var comp_name: String = str(Registry.COMPANIONS.get(str(comp_var.get("companion_id")), {}).get("name", "COMPANION"))
+		var comp_state: String = "DOWNED" if bool(comp_var.get("downed")) else "%d%%" % roundi(100.0 * float(comp_var.get("health")) / maxf(1.0, float(comp_var.get("max_health"))))
+		_companion_lbl.text = "COMPANION: %s | %s | %s" % [comp_name, comp_state, str(comp_var.command_mode).to_upper()]
+	else:
+		_companion_pill.visible = false
 
 	# Boss Health Bar
 	var boss_var: Variant = _world.get("boss")

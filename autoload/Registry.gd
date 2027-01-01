@@ -332,11 +332,11 @@ const ABILITIES: Dictionary = {
 
 const COMPANIONS: Dictionary = {
 	"none": {"id": "none", "name": "None", "cost": 0, "desc": "Deploy solo.", "color": "#94a3b8"},
-	"robo_dog": {"id": "robo_dog", "name": "Robo-Dog", "cost": 0, "desc": "Fires pulse bolts at hostiles.", "color": "#38bdf8", "dmg": 18.0, "range": 26.0},
-	"mini_drone": {"id": "mini_drone", "name": "Mini-Drone", "cost": 450, "desc": "Auto-shields & pings threats.", "color": "#22d3ee", "dmg": 12.0, "range": 30.0, "shield_regen": 6.0},
-	"crystal_fox": {"id": "crystal_fox", "name": "Crystal Fox", "cost": 650, "desc": "Boosts loot luck & elemental arcs.", "color": "#c084fc", "dmg": 22.0, "range": 24.0, "loot_bonus": 0.12},
-	"hover_cat": {"id": "hover_cat", "name": "Hover-Cat", "cost": 550, "desc": "Fast energy claws.", "color": "#fbbf24", "dmg": 26.0, "range": 14.0},
-	"wolf": {"id": "wolf", "name": "Wolf", "cost": 500, "desc": "Fierce melee companion.", "color": "#f97316", "dmg": 32.0, "range": 10.0},
+	"robo_dog": {"id": "robo_dog", "name": "Robo-Dog", "cost": 0, "desc": "Fires pulse bolts at hostiles.", "color": "#38bdf8", "dmg": 18.0, "range": 26.0, "support_health": 100.0},
+	"mini_drone": {"id": "mini_drone", "name": "Mini-Drone", "cost": 450, "desc": "Auto-shields & pings threats.", "color": "#22d3ee", "dmg": 12.0, "range": 30.0, "shield_regen": 6.0, "support_health": 70.0},
+	"crystal_fox": {"id": "crystal_fox", "name": "Crystal Fox", "cost": 650, "desc": "Boosts loot luck & elemental arcs.", "color": "#c084fc", "dmg": 22.0, "range": 24.0, "loot_bonus": 0.12, "support_health": 80.0},
+	"hover_cat": {"id": "hover_cat", "name": "Hover-Cat", "cost": 550, "desc": "Fast energy claws.", "color": "#fbbf24", "dmg": 26.0, "range": 14.0, "support_health": 80.0},
+	"wolf": {"id": "wolf", "name": "Wolf", "cost": 500, "desc": "Fierce melee companion.", "color": "#f97316", "dmg": 32.0, "range": 10.0, "support_health": 110.0},
 }
 
 const SKILL_TRACKS: Array[String] = ["Combat", "Survival", "Crafting", "Engineering", "Tech", "Exploration"]

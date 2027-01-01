@@ -17,6 +17,7 @@ static func create_runtime_state(drone_id: String) -> Dictionary:
 		"auto_smelt": bool(spec["auto_smelt"]),
 		"vault_ping": float(spec["vault_ping"]),
 		"ping_timer": 0.0,
+		"pinged": false,
 		"harvest_timer": 0.0,
 		"items_collected": 0,
 	}
@@ -36,7 +37,7 @@ static func step_drone(state: Dictionary, delta: float) -> Dictionary:
 		state["harvest_timer"] = 0.0
 		out["do_harvest"] = true
 	var vp: float = float(state.get("vault_ping", 0.0))
-	if vp > 0.0:
+	if vp > 0.0 and not bool(state.get("pinged", false)):
 		state["ping_timer"] = float(state.get("ping_timer", 0.0)) + delta
 		if float(state["ping_timer"]) >= vp:
 			state["ping_timer"] = 0.0

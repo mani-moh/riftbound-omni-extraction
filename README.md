@@ -37,6 +37,14 @@ Use Tark's Contraption Garage to test the seven starter rigs, inspect their mate
 
 [Sprint 14 vehicle rules](docs/releases/sprint-14.plan.md) · [Verification and limits](docs/releases/sprint-14.tdd.md)
 
+## Drones and companions
+
+Pack one collector drone and deploy it in a raid. A second deployment is rejected without consuming the carried unit. MK-II refuses salvage above source tier 4; MK-III can process tier 6 material and emits one short-lived, trackable vault signal without revealing its contents. Full storage leaves a resource or salvage source in the world for a later attempt.
+
+The equipped companion reports condition and command state on the HUD. Use **C** or the touch **SUPPORT** action to cycle **FOLLOW**, **HOLD** and **FOCUS**. Companions require line of sight, skip friendly or hacked hostiles, stop while downed and recover after eight seconds at 35% condition. Support state is run-local and does not add a repair or durability economy.
+
+[Sprint 14.5 support rules](docs/releases/sprint-14.5.plan.md) · [Verification and limits](docs/releases/sprint-14.5.tdd.md)
+
 ## Exploring a sector
 
 Check **Deploy** for the selected sector’s landmark, local guards, cache type and weather. Each of the 12 sectors has a supply crate about 19 metres from arrival in the green zone. Open the tactical map and use **Track** on the named landmark to approach a guarded cache. Survey nearby crates to reveal their type and threat tier. Search them to see the contents.

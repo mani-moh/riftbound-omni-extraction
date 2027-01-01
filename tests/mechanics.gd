@@ -249,6 +249,7 @@ func _initialize() -> void:
 	await load("res://tests/apex_checks.gd").new().run(main,gs,expect)
 	await load("res://tests/event_checks.gd").new().run(main,gs,expect)
 	await load("res://tests/vehicle_checks.gd").new().run(main,gs,expect)
+	await load("res://tests/support_checks.gd").new().run(main,gs,expect)
 	main.queue_free()
 	await process_frame
 	print("PASS mechanics: " if failures == 0 else "FAILED mechanics: ", checks - failures, "/", checks)

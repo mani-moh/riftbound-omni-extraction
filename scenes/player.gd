@@ -750,6 +750,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		trigger_ability("Utility")
 	elif event.is_action_pressed("ability_ultimate"):
 		trigger_ability("Ultimate")
+	elif event.is_action_pressed("companion_command"):
+		if get_parent().has_method("cycle_companion_command"):
+			get_parent().cycle_companion_command()
 	elif event.is_action_pressed("vehicle_lights") and is_instance_valid(mounted_contraption):
 		if mounted_contraption.has_method("toggle_headlights"):
 			mounted_contraption.call("toggle_headlights")
