@@ -3,12 +3,105 @@ extends RefCounted
 ## Definitions and event index are shared. Profile state lives in GameState;
 ## preliminary progress belongs to the current expedition only.
 const FIELD_EVENTS := ["kills","harvests","builds","bosses","vaults","lore"]
+const ROUTE_OWNERS: Dictionary = {
+	"kills":"field", "harvests":"field", "builds":"field", "bosses":"field", "vaults":"field", "lore":"field",
+	"extracts":"settlement", "loot_value":"settlement", "splints":"home",
+}
 static var by_id := {}
 static var by_event := {}
 static var next_stage := {}
 
+
+func validate_catalog(definitions: Array = Registry.CONTRACTS) -> Dictionary:
+	var errors: Array[Dictionary] = []
+	var ids := {}
+	var edges := {}
+	var factions := {}
+	for faction: Dictionary in Registry.FACTIONS:
+		factions[str(faction.get("id", ""))] = true
+	for row_index: int in definitions.size():
+		var raw: Variant = definitions[row_index]
+		if not raw is Dictionary:
+			errors.append({"code":"invalid_row", "row":row_index})
+			continue
+		var job: Dictionary = raw as Dictionary
+		var id_value: Variant = job.get("id", null)
+		var id: String = str(id_value) if id_value is String else ""
+		if id.is_empty() or id.length() > 64:
+			errors.append({"code":"invalid_id", "row":row_index})
+		elif ids.has(id):
+			errors.append({"code":"duplicate_id", "id":id})
+		else:
+			ids[id] = true
+		var event_value: Variant = job.get("type", null)
+		var event: String = str(event_value) if event_value is String else ""
+		if not ROUTE_OWNERS.has(event): errors.append({"code":"unknown_type", "id":id, "type":event})
+		var faction_value: Variant = job.get("faction", null)
+		var faction: String = str(faction_value) if faction_value is String else ""
+		if not factions.has(faction): errors.append({"code":"unknown_faction", "id":id, "faction":faction})
+		var target: Variant = job.get("target", null)
+		if typeof(target) != TYPE_INT or int(target) <= 0: errors.append({"code":"invalid_target", "id":id})
+		for reward_key: String in ["credits", "xp", "rep"]:
+			var reward: Variant = job.get(reward_key, null)
+			if typeof(reward) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(reward)) or float(reward) < 0.0:
+				errors.append({"code":"invalid_reward", "id":id, "field":reward_key})
+		if job.has("requires"):
+			var prerequisite_value: Variant = job["requires"]
+			var prerequisite: String = str(prerequisite_value) if prerequisite_value is String else ""
+			if prerequisite.is_empty():
+				errors.append({"code":"invalid_prerequisite", "id":id})
+			elif prerequisite == id:
+				errors.append({"code":"self_prerequisite", "id":id})
+			else:
+				edges[id] = prerequisite
+	for id: String in edges:
+		if not ids.has(edges[id]): errors.append({"code":"missing_prerequisite", "id":id, "requires":edges[id]})
+	var sponsor_jobs := {}
+	for offer: Dictionary in CitadelMarket.EXTRA:
+		if not offer.has("job"): continue
+		var offer_id := str(offer.get("id", ""))
+		var job_id := str(offer.get("job", ""))
+		if not ids.has(job_id):
+			errors.append({"code":"unknown_sponsor_job", "offer":offer_id, "job":job_id})
+			continue
+		if str(offer.get("sponsor", "")) != str(definitions.filter(func(row: Variant) -> bool: return row is Dictionary and str(row.get("id", "")) == job_id)[0].get("faction", "")):
+			errors.append({"code":"sponsor_faction_mismatch", "offer":offer_id, "job":job_id})
+		sponsor_jobs[job_id] = true
+
+	var indegree := {}
+	var children := {}
+	var depth := {}
+	for id: String in ids.keys(): indegree[id] = 0
+	for id: String in edges:
+		var prerequisite: String = str(edges[id])
+		if ids.has(prerequisite):
+			indegree[id] = int(indegree[id]) + 1
+			if not children.has(prerequisite): children[prerequisite] = []
+			(children[prerequisite] as Array).append(id)
+	var ready: Array[String] = []
+	for id: String in indegree:
+		if int(indegree[id]) == 0:
+			ready.append(id)
+			depth[id]=0
+	var visited := 0
+	var max_depth := 0
+	while not ready.is_empty():
+		var current: String = ready.pop_back()
+		visited += 1
+		max_depth=maxi(max_depth,int(depth.get(current,0)))
+		for child: String in children.get(current, []):
+			indegree[child] = int(indegree[child]) - 1
+			depth[child]=maxi(int(depth.get(child,0)),int(depth[current])+1)
+			if int(indegree[child]) == 0: ready.append(child)
+	if visited < ids.size(): errors.append({"code":"dependency_cycle"})
+	return {"ok":errors.is_empty(), "errors":errors, "route_owners":ROUTE_OWNERS.duplicate(true), "count":definitions.size(), "dependency_count":edges.size(), "max_depth":max_depth, "sponsor_job_count":sponsor_jobs.size()}
+
 static func prepare() -> void:
 	if not by_id.is_empty(): return
+	var validation: Dictionary = ContractBoard.new().validate_catalog()
+	if not bool(validation.get("ok", false)):
+		push_error("Invalid contract catalog: %s" % str(validation.get("errors", [])))
+		return
 	for job: Dictionary in Registry.CONTRACTS:
 		assert(not by_id.has(job.id))
 		by_id[job.id] = job

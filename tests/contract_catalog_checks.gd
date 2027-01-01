@@ -17,6 +17,8 @@ func run(expect: Callable) -> void:
 		return
 	var valid: Dictionary = board.call("validate_catalog")
 	expect.call(valid.get("ok", false), "current 12-contract catalog validates")
+	expect.call(int(valid.get("max_depth", -1))==2, "catalog graph has three levels at maximum depth")
+	expect.call(int(valid.get("sponsor_job_count",0))==5, "all five sponsor references validate")
 	var ids: Array[String] = []
 	var edges := {}
 	for job: Dictionary in Registry.CONTRACTS:
