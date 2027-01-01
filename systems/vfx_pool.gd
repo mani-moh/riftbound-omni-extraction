@@ -114,6 +114,9 @@ func spawn_particle(pos: Vector3, vel: Vector3, color: Color, life: float = 0.45
 
 
 func spawn_burst(pos: Vector3, color: Color, count: int = 8, speed: float = 6.0) -> void:
+	if bool(GameState.accessibility.get("reduced_flashes",false)):
+		count=mini(count,3)
+		speed*=0.55
 	for _i: int in range(count):
 		var v: Vector3 = Vector3(randf_range(-1.0, 1.0), randf_range(0.2, 1.2), randf_range(-1.0, 1.0)).normalized() * speed
 		spawn_particle(pos, v, color, randf_range(0.25, 0.55))

@@ -157,8 +157,8 @@ func _draw_incoming_damage_direction() -> void:
 	if font != null:
 		var label: String = "HEALTH HIT" if is_health_hit else "SHIELD HIT"
 		var label_pos: Vector2 = tip + inward * 36.0 + Vector2(-36.0, 0.0)
-		draw_string(font, label_pos + Vector2(1.0, 1.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, Color(0.0, 0.0, 0.0, life))
-		draw_string(font, label_pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, color)
+		draw_string(font, label_pos + Vector2(1.0, 1.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, UiTheme.font_size(12), Color(0.0, 0.0, 0.0, life))
+		draw_string(font, label_pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, UiTheme.font_size(12), color)
 
 
 func _draw_damage_vignette() -> void:
@@ -325,8 +325,8 @@ func _draw_scope_overlay(center: Vector2, alpha: float) -> void:
 		var dist_m: float = float(_state.get("aim_distance", 0.0))
 		var tag: String = "THERMAL 3x  |  %.1fm" % dist_m if style == "thermal" else ("DMR 2.2x  |  %.1fm" % dist_m if style == "dmr" else "RAIL 3.5x  |  %.1fm" % dist_m)
 		var txt_pos: Vector2 = center + Vector2(radius * 0.18, radius * 0.62)
-		draw_string(font, txt_pos + Vector2(1.0, 1.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.0, 0.0, 0.0, 0.85 * alpha))
-		draw_string(font, txt_pos, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, accent)
+		draw_string(font, txt_pos + Vector2(1.0, 1.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, UiTheme.font_size(14), Color(0.0, 0.0, 0.0, 0.85 * alpha))
+		draw_string(font, txt_pos, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, UiTheme.font_size(14), accent)
 
 
 func _draw_hitmarker(center: Vector2) -> void:

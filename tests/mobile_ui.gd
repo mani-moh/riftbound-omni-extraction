@@ -28,6 +28,11 @@ func _run() -> void:
 	current_scene = _main
 	game_state=root.get_node("GameState")
 	await _frames(8)
+	var tutorial_buttons: Array[Node]=_main.tutorial_overlay.find_children("*","Button",true,false)
+	expect(_main.tutorial_overlay.visible and tutorial_buttons.size()==4,"fresh phone profile offers the skippable first-session guide")
+	for tutorial_node: Node in tutorial_buttons:
+		var tutorial_rect:=root.get_final_transform()*(tutorial_node as Button).get_global_rect()
+		expect(tutorial_rect.size.y>=43.9,"tutorial action meets the 44 display-pixel target")
 	var touch: Control = _main.touch_controls
 	touch.size = Vector2(390.0, 844.0)
 	_main.hud.size = Vector2(390.0, 844.0)
@@ -43,7 +48,7 @@ func _run() -> void:
 	var secondary_panel: Control = touch.get_node("MoreActionsPanel")
 	expect(touch.visible, "touch controls can be previewed without a touch device")
 	expect(primary.get_child_count() == 6, "five primary actions and one More control")
-	expect(secondary.get_child_count() == 15 and not secondary_panel.visible, "combat and menu actions start grouped and closed")
+	expect(secondary.get_child_count() == 17 and not secondary_panel.visible, "combat and menu actions start grouped and closed")
 	var bounds: Rect2 = primary.get_global_rect()
 	expect(bounds.position.x >= 0.0 and bounds.end.x <= 390.0 and bounds.end.y <= 844.0, "primary controls remain in portrait viewport")
 	for child: Node in primary.get_children():
@@ -63,8 +68,13 @@ func _run() -> void:
 	expect(not secondary_panel.visible, "secondary actions close again")
 	var menu_tab: Button = touch.get_node("MoreActionsPanel/Content/Tabs/MenuTab")
 	menu_tab.pressed.emit()
-	expect(secondary.get_child(9).visible and not secondary.get_child(0).visible, "menu tab exposes bag, map and hub shortcuts")
+	expect(secondary.get_child(10).visible and not secondary.get_child(0).visible, "menu tab exposes goal, guide, bag, map and hub shortcuts")
+	(secondary.get_child(10) as Button).pressed.emit()
+	expect(_main.hud._next_goal.visible,"touch GOAL shortcut exposes the objective card")
 	(secondary.get_child(9) as Button).pressed.emit()
+	expect(_main.active_modal==_main.modals["HubCommandModal"] and _main.active_modal._active_tab=="Controls & Guide","touch HELP opens the in-game guide")
+	_main.close_active_modal()
+	(secondary.get_child(11) as Button).pressed.emit()
 	expect(_main.active_modal == _main.modals["InventoryModal"], "Bag shortcut opens inventory from the touch menu")
 	_main.close_active_modal()
 
@@ -183,6 +193,27 @@ func _run() -> void:
 	for row: Dictionary in game_state.get_trophy_record().rows:
 		if row.earned: displayed += 1
 	expect(displayed == trophy_count, "trophy record stays readable in Crew tab")
+	_main.close_active_modal()
+	_main.open_modal("hub_command")
+	var control_hub=_main.active_modal
+	control_hub.select_tab("Controls & Guide")
+	await _frames(5)
+	expect(_tree_text_contains(control_hub,"Text size") and _tree_text_contains(control_hub,"High contrast") and _tree_placeholder_contains(control_hub,"Search controls"),"Controls & Guide exposes accessibility and searchable help")
+	var defaults_button: Button=lookup.button(control_hub,"RESTORE DEFAULT CONTROLS")
+	expect(defaults_button!=null,"Control page exposes restore defaults")
+	if defaults_button:
+		var cscroll: Node=defaults_button
+		while cscroll!=null and not cscroll is ScrollContainer: cscroll=cscroll.get_parent()
+		if cscroll is ScrollContainer: (cscroll as ScrollContainer).ensure_control_visible(defaults_button)
+		await _frames(2)
+		var controls_rect:=root.get_final_transform()*defaults_button.get_global_rect()
+		expect(controls_rect.size.y>=43.9,"restore controls action is touch sized")
+	game_state.update_accessibility({"text_scale":1.3,"touch_scale":1.2,"touch_opacity":0.62,"touch_handedness":"left"})
+	_main.touch_controls._layout_controls()
+	var fire_px: int=(_main.touch_controls.get_node("PrimaryActions/Action_fire") as Button).get_theme_font_size("font_size")
+	expect(fire_px==16 and int(_main.call("accessible_font_size",12))==16 and _main.touch_controls._primary_grid.position.x<root.size.x*0.5,"text scaling and left-handed touch placement apply to themed and canvas-drawn UI")
+	game_state.update_accessibility({"text_scale":1.0,"touch_scale":1.0,"touch_opacity":0.82,"touch_handedness":"right"})
+	root.size=Vector2i(390,844); DisplayServer.window_set_size(Vector2i(390,844)); _main.touch_controls._layout_controls()
 	_main.close_active_modal()
 	_main.open_modal("contraption_garage")
 	var garage = _main.active_modal
@@ -305,4 +336,11 @@ func _tree_text_contains(node: Node, needle: String) -> bool:
 	if node is Button and str((node as Button).text).contains(needle): return true
 	for child: Node in node.get_children():
 		if not child.is_queued_for_deletion() and _tree_text_contains(child,needle): return true
+	return false
+
+
+func _tree_placeholder_contains(node: Node,needle: String) -> bool:
+	if node is LineEdit and str((node as LineEdit).placeholder_text).contains(needle): return true
+	for child: Node in node.get_children():
+		if not child.is_queued_for_deletion() and _tree_placeholder_contains(child,needle): return true
 	return false

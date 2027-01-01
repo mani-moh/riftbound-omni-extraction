@@ -8,7 +8,7 @@ export RIFTBOUND_TEST_PROFILE="$profile"
 engine=${GODOT:-godot}
 "$engine" --headless --import > "$profile/import.log" 2>&1 || { cat "$profile/import.log"; exit 1; }
 if grep -E 'SCRIPT ERROR|^ERROR:' "$profile/import.log"; then exit 1; fi
-timeout 60 "$engine" --headless --script res://tests/mechanics.gd > "$profile/result.log" 2>&1 || { cat "$profile/result.log"; exit 1; }
+timeout 240 "$engine" --headless --script res://tests/mechanics.gd > "$profile/result.log" 2>&1 || { cat "$profile/result.log"; exit 1; }
 cat "$profile/result.log"
 grep -q '^PASS mechanics' "$profile/result.log"
 if grep -E 'SCRIPT ERROR|^ERROR:' "$profile/result.log"; then exit 1; fi

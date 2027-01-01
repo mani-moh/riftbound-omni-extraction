@@ -221,7 +221,7 @@ class CompassStrip extends Control:
 				col.a = edge_fade
 				draw_line(Vector2(x, h - 9.0), Vector2(x, h - 3.0), col, 1.8 if is_main else 1.2)
 				if font != null:
-					var fsz: int = 12 if is_main else 10
+					var fsz: int = UiTheme.font_size(12 if is_main else 10)
 					var tw: float = font.get_string_size(label_s, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
 					draw_string(font, Vector2(x - tw * 0.5, 13.0), label_s, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, col)
 			else:
@@ -1581,8 +1581,8 @@ func _draw_protection() -> void:
 		var x := 22.0+width*i
 		var label := ["HD","CH","BT"][i] as String
 		if width>=56: label=slot.to_upper()
-		c.draw_string(c.get_theme_default_font(),Vector2(x,11),(">" if hit else "")+label,HORIZONTAL_ALIGNMENT_CENTER,width,10,color)
-		c.draw_string(c.get_theme_default_font(),Vector2(x,25),"OUT" if value<=0 else "%d%%" % ceili(value),HORIZONTAL_ALIGNMENT_CENTER,width,11,Color.WHITE)
+		c.draw_string(c.get_theme_default_font(),Vector2(x,11),(">" if hit else "")+label,HORIZONTAL_ALIGNMENT_CENTER,width,UiTheme.font_size(10),color)
+		c.draw_string(c.get_theme_default_font(),Vector2(x,25),"OUT" if value<=0 else "%d%%" % ceili(value),HORIZONTAL_ALIGNMENT_CENTER,width,UiTheme.font_size(11),Color.WHITE)
 
 func _process(delta: float) -> void:
 	if _armor_flash>0:

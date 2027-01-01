@@ -32,6 +32,7 @@ const TEXT_MUTED := Color("#64748b")
 static var _cached_theme: Theme = null
 static var _body_font: Font = null
 static var _bold_font: Font = null
+static var _accessibility_text_scale: float=1.0
 
 
 static func get_body_font() -> Font:
@@ -163,6 +164,14 @@ static func get_theme() -> Theme:
 
 	_cached_theme = t
 	return t
+
+
+static func font_size(base_px: int) -> int:
+	return maxi(8,roundi(float(base_px)*_accessibility_text_scale))
+
+
+static func set_accessibility_text_scale(value: float) -> void:
+	_accessibility_text_scale=clampf(value,0.85,1.5)
 
 
 static func _make_font(path: String) -> Font:

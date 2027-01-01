@@ -213,7 +213,7 @@ func _draw_map() -> void:
 	var you:=_screen(pos)
 	var heading: float=-ctl.world.player.rotation.y
 	map.draw_colored_polygon(PackedVector2Array([you+Vector2(0,-10).rotated(heading),you+Vector2(-6,6).rotated(heading),you+Vector2(6,6).rotated(heading)]),Color.WHITE)
-	map.draw_string(UiTheme.get_bold_font(),Vector2(9,19),"N   /   8 m",HORIZONTAL_ALIGNMENT_LEFT,-1,12,DIM)
+	map.draw_string(UiTheme.get_bold_font(),Vector2(9,19),"N   /   8 m",HORIZONTAL_ALIGNMENT_LEFT,-1,UiTheme.font_size(12),DIM)
 
 func _click(event: InputEvent) -> void:
 	if not event is InputEventMouseButton or not event.pressed or event.button_index!=MOUSE_BUTTON_LEFT: return

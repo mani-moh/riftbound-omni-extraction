@@ -14,6 +14,15 @@ Starting with Sprint 11, releases use **v0.11.0**, **v0.11.1**, and so on. The m
 
 Download **[Android ARM64](https://github.com/mani-moh/riftbound-omni-extraction/releases/latest/download/Riftbound-Android-arm64.apk)** for most recent phones. For 32-bit ARM or Intel devices, or if unsure, use **[Android universal](https://github.com/mani-moh/riftbound-omni-extraction/releases/latest/download/Riftbound-Android-universal.apk)**. Each download is a complete APK. Both use the same app ID and signing certificate. Install one, and choose **Update** if prompted. Keep your existing install and export a save backup before updating. Android 7.0 or later and OpenGL ES 3.0 are required.
 
+## First expedition, controls and accessibility
+
+- A new profile can follow a skippable Citadel-to-extraction guide. It pauses behind menus and the debrief; **I KNOW THIS** advances a lesson, **PAUSE** keeps it for later and **SKIP GUIDE** dismisses the first-session sequence. Open **K → Controls & Guide** to replay it.
+- **K → Controls & Guide** lists movement, combat, interface and engineering bindings. Choose **REBIND** and press a keyboard key, mouse button or controller input. Conflicts identify the occupied action and offer a safe swap. **RESTORE DEFAULT CONTROLS** returns the project layout.
+- The same page includes searchable explanations, text size, high contrast, reduced motion/flashes, touch scale and opacity, left/right touch layout and a switch for showing touch controls on a desktop.
+- On a phone, **MORE → GOAL** exposes the next objective and **MORE → HELP** opens the guide. Touch changes affect layout/input only; reduced effects do not change damage, movement rules, telegraphs or extraction timers.
+
+See [Sprint 17 audit and verification](docs/releases/sprint-17.tdd.md) for save compatibility, supported controls and platform limits.
+
 ## Trading at the Citadel
 
 Open **K → Market & Contracts**. Selling exchanges all listed contraband and intel for credits. Donating transfers those goods to the selected faction for reputation. Check the recipient and totals first. Only Found-in-Raid units get the 35% premium. To sell fewer, select a stack and quantity in Inventory.

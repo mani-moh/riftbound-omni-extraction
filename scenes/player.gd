@@ -1723,11 +1723,12 @@ func _update_viewmodel(delta: float, move_mag: float) -> void:
 		head.position.y = lerpf(head.position.y, target_head_y, minf(1.0, delta * 12.0))
 
 	# Smooth camera recoil kick recovery (applied to camera so crosshair center matches bullet ray)
+	var view_motion_scale: float=0.0 if bool(GameState.accessibility.get("reduced_motion",false)) else 1.0
 	_cam_recoil_pitch = lerpf(_cam_recoil_pitch, 0.0, minf(1.0, delta * 11.0))
 	if is_instance_valid(fp_camera):
-		fp_camera.rotation.x = _cam_recoil_pitch
+		fp_camera.rotation.x = _cam_recoil_pitch*view_motion_scale
 	if is_instance_valid(tp_spring):
-		tp_spring.rotation.x = _cam_recoil_pitch
+		tp_spring.rotation.x = _cam_recoil_pitch*view_motion_scale
 
 	# Spread bloom recovery
 	spread_bloom = maxf(0.0, spread_bloom - delta * 0.065)
@@ -1755,11 +1756,12 @@ func _update_viewmodel(delta: float, move_mag: float) -> void:
 	var hip_pos: Vector3 = Vector3(0.24, -0.20, -0.36)
 	var base_pos: Vector3 = hip_pos.lerp(_ads_pos, ads_blend)
 	var bob_scale: float = lerpf(1.0, 0.16, ads_blend)
-	var bob_x: float = cos(bob_t) * (0.014 if move_mag > 0.1 else 0.002) * bob_scale
-	var bob_y: float = sin(bob_t * 2.0) * (0.016 if move_mag > 0.1 else 0.0035) * bob_scale
+	var bob_x: float = cos(bob_t) * (0.014 if move_mag > 0.1 else 0.002) * bob_scale * view_motion_scale
+	var bob_y: float = sin(bob_t * 2.0) * (0.016 if move_mag > 0.1 else 0.0035) * bob_scale * view_motion_scale
 	var sway_scale: float = lerpf(1.0, 0.22, ads_blend)
 	var reload_drop: float = 0.0
 	var target_rot: Vector3 = Vector3(recoil_pitch + _look_sway.y * 0.06 * sway_scale, -_look_sway.x * 0.08 * sway_scale, -_look_sway.x * 0.05 * sway_scale)
+	var rest_pos: Vector3=base_pos
 
 	if reload_timer > 0.0:
 		var rp: float = 1.0 - (reload_timer / maxf(0.1, reload_duration))
@@ -1783,16 +1785,17 @@ func _update_viewmodel(delta: float, move_mag: float) -> void:
 		var ip: float = sin((1.0 - inspect_timer / 1.25) * PI)
 		target_rot = Vector3(0.18 * ip, 0.85 * ip, -0.32 * ip)
 
-	var sway_off: Vector3 = Vector3(-_look_sway.x * 0.018 * sway_scale, _look_sway.y * 0.014 * sway_scale, 0.0)
-	weapon_pivot.position = weapon_pivot.position.lerp(base_pos + sway_off + Vector3(bob_x, bob_y + reload_drop, recoil_offset), minf(1.0, delta * 18.0))
-	weapon_pivot.rotation = weapon_pivot.rotation.lerp(target_rot, minf(1.0, delta * 14.0))
+	var sway_off: Vector3 = Vector3(-_look_sway.x * 0.018 * sway_scale, _look_sway.y * 0.014 * sway_scale, 0.0)*view_motion_scale
+	var desired_pos: Vector3=rest_pos.lerp(base_pos,view_motion_scale)+sway_off+Vector3(bob_x,bob_y+reload_drop*view_motion_scale,recoil_offset*view_motion_scale)
+	weapon_pivot.position = weapon_pivot.position.lerp(desired_pos, minf(1.0, delta * 18.0))
+	weapon_pivot.rotation = weapon_pivot.rotation.lerp(target_rot*view_motion_scale, minf(1.0, delta * 14.0))
 
 	if is_instance_valid(muzzle_light):
 		if muzzle_timer > 0.0:
 			muzzle_timer -= delta
-			muzzle_light.light_energy = 1.75
+			muzzle_light.light_energy = 0.0 if bool(GameState.accessibility.get("reduced_flashes",false)) else 1.75
 			if is_instance_valid(_muzzle_flash_mesh):
-				_muzzle_flash_mesh.visible = weapon_pivot.visible
+				_muzzle_flash_mesh.visible = weapon_pivot.visible and not bool(GameState.accessibility.get("reduced_flashes",false))
 				_muzzle_flash_mesh.rotation.z += delta * 45.0
 		else:
 			muzzle_light.light_energy = 0.0

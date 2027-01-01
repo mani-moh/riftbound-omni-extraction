@@ -1,4 +1,5 @@
 extends Node
+const TutorialEngine=preload("res://systems/tutorial_engine.gd")
 ## Single source of truth for Riftbound: Omni-Extraction player progression, inventory, stations, and raid state.
 
 var schema_version: int = 2
@@ -166,6 +167,9 @@ var settings: Dictionary = {
 	"touch_auto_sprint": true,
 	"toggle_sprint": false,
 }
+var onboarding_state: Dictionary={"status":"not_started","step_id":"citadel_interact","completed_steps":[],"eligible":true}
+var accessibility: Dictionary={"text_scale":1.0,"high_contrast":false,"reduced_motion":false,"reduced_flashes":false,"touch_scale":1.0,"touch_opacity":0.82,"touch_handedness":"right"}
+var control_bindings: Dictionary={}
 
 
 func get_active_weapon_id() -> String:
@@ -2584,6 +2588,9 @@ func reset_to_fresh_defaults() -> void:
 		"touch_auto_sprint": true,
 		"toggle_sprint": false,
 	}
+	onboarding_state={"status":"not_started","step_id":"citadel_interact","completed_steps":[],"eligible":true}
+	accessibility={"text_scale":1.0,"high_contrast":false,"reduced_motion":false,"reduced_flashes":false,"touch_scale":1.0,"touch_opacity":0.82,"touch_handedness":"right"}
+	control_bindings={}
 	reset_raid_transient_state()
 	session.reset_to_home(1)
 
@@ -2657,6 +2664,9 @@ func serialize() -> Dictionary:
 		"raids_completed": raids_completed,
 		"bosses_defeated_count": bosses_defeated_count,
 		"settings": settings.duplicate(true),
+		"onboarding_state": onboarding_state.duplicate(true),
+		"accessibility": accessibility.duplicate(true),
+		"control_bindings": control_bindings.duplicate(true),
 	}
 
 
@@ -2848,6 +2858,9 @@ func hydrate(data: Dictionary) -> void:
 		for sk: String in settings.keys():
 			if data["settings"].has(sk):
 				settings[sk] = data["settings"][sk]
+	onboarding_state=TutorialEngine.normalize_state(data.get("onboarding_state",{}))
+	accessibility=_normalize_accessibility(data.get("accessibility",{}))
+	control_bindings=_normalize_control_bindings(data.get("control_bindings",{}))
 
 	kit.restore(data.get("equipment_kit", {}) if data.get("equipment_kit") is Dictionary else {})
 	estate = EstateData.restore(data)
@@ -2855,3 +2868,132 @@ func hydrate(data: Dictionary) -> void:
 	repair_loadout_invariants()
 	EventBus.settings_changed.emit()
 	EventBus.inventory_changed.emit()
+
+
+func get_tutorial_snapshot() -> Dictionary:
+	return TutorialEngine.normalize_state(onboarding_state)
+
+
+func _commit_tutorial_state(next_state: Dictionary) -> Dictionary:
+	var previous: Dictionary=onboarding_state.duplicate(true)
+	onboarding_state=TutorialEngine.normalize_state(next_state)
+	if not SaveManager.save_game():
+		onboarding_state=previous
+		return {"ok":false,"error":SaveManager.last_error}
+	return {"ok":true,"state":onboarding_state.duplicate(true)}
+
+
+func start_tutorial() -> Dictionary:
+	var next: Dictionary=get_tutorial_snapshot()
+	if not bool(next.get("eligible",false)): return {"ok":false,"error":"The first-session guide is unavailable for this profile."}
+	if str(next.status)=="skipped" or str(next.status)=="complete": return {"ok":false,"error":"Replay the guide from the Guidebook."}
+	if str(next.status)=="not_started":
+		next.status="active"
+		onboarding_state=next
+		return {"ok":true,"state":next.duplicate(true)}
+	elif str(next.status)=="paused": next.status="active"
+	return _commit_tutorial_state(next)
+
+
+func complete_tutorial_step(step_id: String) -> Dictionary:
+	var next: Dictionary=get_tutorial_snapshot()
+	if str(next.status)!="active" or str(next.step_id)!=step_id or TutorialEngine.definition(step_id).is_empty():
+		return {"ok":false,"error":"That lesson is no longer current."}
+	var completed: Array=next.completed_steps
+	if not completed.has(step_id): completed.append(step_id)
+	var definitions: Array[Dictionary]=TutorialEngine.definitions()
+	var index: int=-1
+	for i: int in definitions.size():
+		if str(definitions[i].id)==step_id: index=i; break
+	if index<0 or index+1>=definitions.size():
+		next.status="complete"
+		next.step_id=""
+	else:
+		next.step_id=str(definitions[index+1].id)
+	return _commit_tutorial_state(next)
+
+
+func skip_tutorial() -> Dictionary:
+	var next: Dictionary=get_tutorial_snapshot()
+	if not bool(next.get("eligible",false)) or str(next.status) in ["skipped","complete"]:
+		return {"ok":false,"error":"There is no active first-session guide to skip."}
+	next.status="skipped"
+	next.step_id=""
+	return _commit_tutorial_state(next)
+
+
+func pause_tutorial() -> Dictionary:
+	var next: Dictionary=get_tutorial_snapshot()
+	if str(next.status)!="active": return {"ok":false,"error":"No lesson is active."}
+	next.status="paused"
+	return _commit_tutorial_state(next)
+
+
+func replay_tutorial() -> Dictionary:
+	var next: Dictionary=get_tutorial_snapshot()
+	next.eligible=true
+	next.status="active"
+	next.step_id="citadel_interact"
+	next.completed_steps=[]
+	return _commit_tutorial_state(next)
+
+
+func update_accessibility(changes: Dictionary) -> Dictionary:
+	var next: Dictionary=accessibility.duplicate(true)
+	for key: Variant in changes.keys():
+		var value: Variant=changes[key]
+		match str(key):
+			"text_scale":
+				if not (value is float or value is int) or float(value)<0.85 or float(value)>1.5: return {"ok":false,"error":"Text scale must be between 85% and 150%."}
+			"touch_scale":
+				if not (value is float or value is int) or float(value)<0.85 or float(value)>1.4: return {"ok":false,"error":"Touch scale must be between 85% and 140%."}
+			"touch_opacity":
+				if not (value is float or value is int) or float(value)<0.35 or float(value)>1.0: return {"ok":false,"error":"Touch opacity must be between 35% and 100%."}
+			"high_contrast","reduced_motion","reduced_flashes":
+				if not (value is bool): return {"ok":false,"error":"Accessibility switches need a true or false value."}
+			"touch_handedness":
+				if not (value is String) or str(value) not in ["left","right"]: return {"ok":false,"error":"Choose left- or right-handed touch controls."}
+			_:
+				return {"ok":false,"error":"Unknown accessibility setting: "+str(key)}
+		next[str(key)]=value
+	var previous: Dictionary=accessibility.duplicate(true)
+	accessibility=next
+	if not SaveManager.save_game():
+		accessibility=previous
+		return {"ok":false,"error":SaveManager.last_error}
+	EventBus.settings_changed.emit()
+	return {"ok":true,"settings":accessibility.duplicate(true)}
+
+
+func _normalize_accessibility(value: Variant) -> Dictionary:
+	var out: Dictionary={"text_scale":1.0,"high_contrast":false,"reduced_motion":false,"reduced_flashes":false,"touch_scale":1.0,"touch_opacity":0.82,"touch_handedness":"right"}
+	if not (value is Dictionary): return out
+	var source: Dictionary=value
+	for key: Variant in source.keys():
+		var name: String=str(key)
+		if out.has(name) or name.is_empty() or name.length()>64: continue
+		var raw: Variant=source[key]
+		if raw is String or raw is bool or raw is int or raw is float or raw is Array or raw is Dictionary:
+			out[name]=raw.duplicate(true) if raw is Array or raw is Dictionary else raw
+	out.text_scale=clampf(float(source.get("text_scale",1.0)),0.85,1.5)
+	out.high_contrast=bool(source.get("high_contrast",false))
+	out.reduced_motion=bool(source.get("reduced_motion",false))
+	out.reduced_flashes=bool(source.get("reduced_flashes",false))
+	out.touch_scale=clampf(float(source.get("touch_scale",1.0)),0.85,1.4)
+	out.touch_opacity=clampf(float(source.get("touch_opacity",0.82)),0.35,1.0)
+	var handed: String=str(source.get("touch_handedness","right"))
+	out.touch_handedness=handed if handed in ["left","right"] else "right"
+	return out
+
+
+func _normalize_control_bindings(value: Variant) -> Dictionary:
+	var out: Dictionary={}
+	if not (value is Dictionary): return out
+	for action: Variant in value.keys():
+		var encoded: Variant=value[action]
+		if encoded is Array:
+			var valid: Array=[]
+			for row: Variant in encoded:
+				if row is Dictionary and valid.size()<4: valid.append(row.duplicate(true))
+			if not valid.is_empty(): out[str(action)]=valid
+	return out

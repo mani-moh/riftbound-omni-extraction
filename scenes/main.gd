@@ -1,4 +1,5 @@
 extends Node
+const TutorialEngine=preload("res://systems/tutorial_engine.gd")
 ## Root scene orchestrator: manages HomeCitadel / RaidWorld transitions, single CanvasLayer UI,
 ## modal cursor hygiene, Esc handling, F9 diagnostics, and background station queues.
 
@@ -17,11 +18,16 @@ var current_world: Node3D = null
 var active_modal: Control = null
 var modals: Dictionary = {}
 var _modal_history: Array[String] = []
+var _control_catalog: RefCounted=preload("res://systems/control_catalog.gd").new()
+var _accessibility_presenter: RefCounted=preload("res://systems/accessibility_presenter.gd").new()
+var tutorial_overlay: Control
 
 
 func _enter_tree() -> void:
 	# A project-level font is loaded before its TTFs are imported on a clean checkout.
 	ThemeDB.fallback_font = load("res://assets/fonts/default_font.tres")
+	_control_catalog.ensure_actions()
+	_control_catalog.apply_saved_overrides(GameState.control_bindings)
 
 
 func _ready() -> void:
@@ -31,12 +37,27 @@ func _ready() -> void:
 	var console=preload("res://ui/estate_console.gd").new()
 	console.name="EstateConsole"
 	ui_layer.add_child(console)
+	tutorial_overlay=preload("res://ui/tutorial_overlay.gd").new()
+	tutorial_overlay.name="TutorialOverlay"
+	ui_layer.add_child(tutorial_overlay)
+	tutorial_overlay.configure(self)
 	_register_modals()
 	EventBus.home_profile_replaced.connect(load_citadel)
 	EventBus.station_opened.connect(open_modal)
 	EventBus.loot_container_opened.connect(_on_loot_container_opened)
 	EventBus.raid_extracted.connect(_on_raid_finished)
 	EventBus.raid_failed.connect(_on_raid_finished)
+	EventBus.station_opened.connect(func(_id: String) -> void: _observe_tutorial("station_opened"))
+	EventBus.inventory_changed.connect(func() -> void: _observe_tutorial("inventory_changed"))
+	EventBus.raid_started.connect(func(_biome: String,_difficulty: String,_mutators: Array) -> void: _observe_tutorial("raid_started"))
+	EventBus.item_looted.connect(func(_id: String,_qty: int,_rarity: String) -> void: _observe_tutorial("field_discovery"))
+	EventBus.node_harvested.connect(func(_id: int,_material: String,_qty: int,_position: Vector3) -> void: _observe_tutorial("field_discovery"))
+	EventBus.raid_extracted.connect(func(_summary: Dictionary) -> void: _observe_tutorial("raid_extracted"))
+	EventBus.station_produced.connect(func(_key: String) -> void: _observe_tutorial("station_produced"))
+	EventBus.settings_changed.connect(_apply_accessibility)
+	if bool(GameState.get_tutorial_snapshot().get("eligible",false)) and int(GameState.raids_completed)==0:
+		GameState.start_tutorial()
+		tutorial_overlay.refresh()
 	load_citadel()
 
 
@@ -79,6 +100,7 @@ func _register_modals() -> void:
 
 
 func load_citadel() -> void:
+	_control_catalog.apply_saved_overrides(GameState.control_bindings)
 	_release_touch_actions()
 	close_all_modals()
 	if GameState.session.is_debrief():
@@ -90,6 +112,8 @@ func load_citadel() -> void:
 	world_slot.add_child(current_world)
 	_bind_world_to_ui()
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	_apply_accessibility()
+	if is_instance_valid(tutorial_overlay): tutorial_overlay.refresh()
 
 
 func load_raid() -> void:
@@ -161,6 +185,7 @@ func _bind_world_to_ui() -> void:
 		touch_controls.call("set_world", current_world)
 	if is_instance_valid(diagnostics_overlay) and diagnostics_overlay.has_method("set_world"):
 		diagnostics_overlay.call("set_world", current_world)
+	_apply_accessibility()
 
 
 func _on_raid_finished(summary: Dictionary) -> void:
@@ -171,6 +196,7 @@ func _on_raid_finished(summary: Dictionary) -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	if is_instance_valid(post_raid_modal) and post_raid_modal.has_method("show_summary"):
 		post_raid_modal.call("show_summary", summary)
+	if is_instance_valid(tutorial_overlay): tutorial_overlay.refresh()
 
 
 func show_settlement_save_retry(summary: Dictionary, err_msg: String) -> void:
@@ -234,6 +260,8 @@ func open_modal(station_or_modal_id: String) -> void:
 		active_modal.call("refresh_ui")
 	_focus_modal_control.call_deferred(active_modal)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	_apply_accessibility()
+	if is_instance_valid(tutorial_overlay): tutorial_overlay.refresh()
 
 
 func _map_station_to_modal(id: String) -> String:
@@ -287,6 +315,7 @@ func _on_loot_drawer_closed() -> void:
 	EventBus.modal_closed.emit("LootContainerModal")
 	if _is_playable_world_cursor_allowed():
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	if is_instance_valid(tutorial_overlay): tutorial_overlay.refresh()
 
 
 func close_active_modal() -> void:
@@ -405,7 +434,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			open_modal("HubCommandModal")
 		return
 
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_J:
+	if event.is_action_pressed("codex") and not (event is InputEventKey and (event as InputEventKey).echo):
 		if active_modal == modals.get("CraftingCodexModal"): close_active_modal()
 		else: open_modal("codex")
 	elif event.is_action_pressed("citadel_hub"):
@@ -431,3 +460,22 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if _is_playable_world_cursor_allowed() and Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED:
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+
+func _observe_tutorial(event_name: String) -> void:
+	var snapshot: Dictionary=GameState.get_tutorial_snapshot()
+	if str(snapshot.get("status",""))=="active":
+		var definition: Dictionary=TutorialEngine.definition(str(snapshot.get("step_id","")))
+		if not definition.is_empty() and str(definition.get("trigger",""))==event_name:
+			GameState.complete_tutorial_step(str(snapshot.step_id))
+	if is_instance_valid(tutorial_overlay): tutorial_overlay.refresh()
+
+
+func _apply_accessibility() -> void:
+	if not is_instance_valid(ui_layer): return
+	UiTheme.set_accessibility_text_scale(float(GameState.accessibility.get("text_scale",1.0)))
+	_accessibility_presenter.apply(ui_layer,GameState.accessibility)
+
+
+func accessible_font_size(base_px: int) -> int:
+	return UiTheme.font_size(base_px)

@@ -21,6 +21,8 @@ const SECONDARY_ACTIONS: Array[Array] = [
 	["SUPPORT", "companion_command", UiTheme.ACCENT_PURPLE],
 ]
 const MENU_ACTIONS: Array[Array] = [
+	["HELP", "@guide", UiTheme.ACCENT_PURPLE],
+	["GOAL", "@objective", UiTheme.ACCENT_AMBER],
 	["BAG", "@inventory", UiTheme.ACCENT_AMBER],
 	["MAP", "@tactical_map", UiTheme.ACCENT_TEAL],
 	["CRAFT", "@workbench", UiTheme.ACCENT_GREEN],
@@ -201,6 +203,25 @@ func _add_action_button(parent: GridContainer, definition: Array, primary: bool)
 				return
 			if _is_touch_gameplay_blocked():
 				return
+			if action=="@guide":
+				var main: Node=get_tree().current_scene
+				if is_instance_valid(main):
+					main.call("open_modal","hub_command")
+					var modal: Variant=main.get("active_modal")
+					if is_instance_valid(modal) and modal.has_method("select_tab"): modal.call("select_tab","Controls & Guide")
+				_secondary_open=false
+				_secondary_panel.visible=false
+				_more_button.text="MORE  +"
+				return
+			if action=="@objective":
+				var main: Node=get_tree().current_scene
+				var hud: Variant=main.get("hud") if is_instance_valid(main) else null
+				var goal: Variant=hud.get("_next_goal") if is_instance_valid(hud) else null
+				if is_instance_valid(goal): goal.visible=true
+				_secondary_open=false
+				_secondary_panel.visible=false
+				_more_button.text="MORE  +"
+				return
 			var station: String = action.trim_prefix("@")
 			if station == "exfils":
 				var main: Node = get_tree().current_scene
@@ -259,8 +280,13 @@ func _layout_controls() -> void:
 	if safe_rect.size.x < 1.0 or safe_rect.size.y < 1.0:
 		safe_rect = Rect2(Vector2.ZERO, viewport_size)
 	var short_side: float = minf(safe_rect.size.x, safe_rect.size.y)
-	_button_size = clampf(short_side * 0.16, 54.0, 78.0)
-	_move_radius = clampf(short_side * 0.145, 48.0, 70.0)
+	var custom_scale: float=clampf(float(GameState.accessibility.get("touch_scale",1.0)),0.85,1.4)
+	var hand: String=str(GameState.accessibility.get("touch_handedness","right"))
+	_button_size = clampf(short_side * 0.16 * custom_scale, 54.0, 96.0)
+	_move_radius = clampf(short_side * 0.145 * custom_scale, 48.0, 88.0)
+	var alpha: float=clampf(float(GameState.accessibility.get("touch_opacity",0.82)),0.35,1.0)
+	_primary_grid.modulate.a=alpha
+	_secondary_panel.modulate.a=alpha
 	var gap: float = 7.0
 	var cell: float = _button_size
 	for button: Node in _primary_grid.get_children():
@@ -270,7 +296,8 @@ func _layout_controls() -> void:
 	var cluster_height: float = cell * 3.0 + gap * 2.0
 	var right_pad: float = maxf(12.0, safe_rect.size.x * 0.025)
 	var bottom_pad: float = maxf(128.0, minf(safe_rect.size.y * 0.16, safe_rect.size.x * 0.18))
-	_primary_grid.position = Vector2(safe_rect.end.x - cluster_width - right_pad, safe_rect.end.y - cluster_height - bottom_pad)
+	var action_x: float=safe_rect.end.x-cluster_width-right_pad if hand=="right" else safe_rect.position.x+right_pad
+	_primary_grid.position = Vector2(action_x, safe_rect.end.y - cluster_height - bottom_pad)
 	_primary_grid.size = Vector2(cluster_width, cluster_height)
 	var secondary_cell: float = maxf(50.0, cell * 0.88)
 	for button: Node in _secondary_grid.get_children():
@@ -278,7 +305,8 @@ func _layout_controls() -> void:
 			(button as Control).custom_minimum_size = Vector2(secondary_cell * 1.38, secondary_cell)
 	var secondary_width: float = secondary_cell * 2.76 + 6.0
 	var secondary_height: float = secondary_cell * 4.0 + 66.0
-	_secondary_panel.position = Vector2(safe_rect.end.x - secondary_width - 18.0 - right_pad, maxf(safe_rect.position.y + 12.0, _primary_grid.position.y - secondary_height - 8.0))
+	var secondary_x: float=safe_rect.end.x-secondary_width-18.0-right_pad if hand=="right" else safe_rect.position.x+right_pad
+	_secondary_panel.position = Vector2(secondary_x, maxf(safe_rect.position.y + 12.0, _primary_grid.position.y - secondary_height - 8.0))
 	_secondary_panel.size = Vector2(secondary_width + 18.0, secondary_height)
 	queue_redraw()
 
@@ -339,7 +367,9 @@ func _input(event: InputEvent) -> void:
 		if touch.pressed:
 			if _point_is_on_action_ui(touch.position):
 				return
-			if touch.position.x < size.x * 0.48 and _move_touch_id == -1:
+			var left_handed: bool=str(GameState.accessibility.get("touch_handedness","right"))=="left"
+			var on_movement_side: bool=touch.position.x>size.x*0.52 if left_handed else touch.position.x<size.x*0.48
+			if on_movement_side and _move_touch_id == -1:
 				_move_touch_id = touch.index
 				_move_origin = touch.position
 				_stick_base = touch.position
@@ -373,7 +403,9 @@ func _draw() -> void:
 	var safe_rect: Rect2 = UiTheme.get_display_safe_rect(self, size)
 	if safe_rect.size.x < 1.0 or safe_rect.size.y < 1.0:
 		safe_rect = Rect2(Vector2.ZERO, size)
-	var base: Vector2 = _stick_base if _stick_visible else Vector2(safe_rect.position.x + maxf(_move_radius + 16.0, safe_rect.size.x * 0.14), safe_rect.end.y - _move_radius - 170.0)
+	var left_handed: bool=str(GameState.accessibility.get("touch_handedness","right"))=="left"
+	var idle_x: float=safe_rect.end.x-maxf(_move_radius+16.0,safe_rect.size.x*0.14) if left_handed else safe_rect.position.x+maxf(_move_radius+16.0,safe_rect.size.x*0.14)
+	var base: Vector2 = _stick_base if _stick_visible else Vector2(idle_x, safe_rect.end.y - _move_radius - 170.0)
 	var alpha: float = 1.0 if _stick_visible else 0.42
 	base_color.a *= alpha
 	edge_color.a *= alpha
@@ -386,4 +418,4 @@ func _draw() -> void:
 	if not _stick_visible:
 		var font: Font = UiTheme.get_bold_font()
 		if font != null:
-			draw_string(font, base + Vector2(-20.0, _move_radius + 16.0), "MOVE", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color(edge_color.r, edge_color.g, edge_color.b, 0.7))
+			draw_string(font, base + Vector2(-20.0, _move_radius + 16.0), "MOVE", HORIZONTAL_ALIGNMENT_LEFT, -1.0, UiTheme.font_size(10), Color(edge_color.r, edge_color.g, edge_color.b, 0.7))

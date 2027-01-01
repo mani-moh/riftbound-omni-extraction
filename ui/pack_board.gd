@@ -79,7 +79,7 @@ func _drop_data(p: Vector2, data: Variant) -> void:
 	if _can_drop_data(p,data): owner_ui.drop_stack(data, place, hit(p) if equipment else at(p))
 
 func _text(pos: Vector2, text: String, color: Color, px := 11, width := -1) -> void:
-	draw_string(UiTheme.get_bold_font(),pos,text,HORIZONTAL_ALIGNMENT_LEFT,width,px,color)
+	draw_string(UiTheme.get_bold_font(),pos,text,HORIZONTAL_ALIGNMENT_LEFT,width,UiTheme.font_size(px),color)
 
 func _draw() -> void:
 	if not equipment:

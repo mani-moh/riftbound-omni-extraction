@@ -94,15 +94,18 @@ class Radar extends Control:
 				draw_colored_polygon(PackedVector2Array([pt+Vector2(0,-9),pt+Vector2(8,6),pt+Vector2(-8,6)]),col)
 				var label: String = "SIEGE" if id in ["Rift","Loud"] else str(id).to_upper()
 				var left := clampf(pt.x-52,0,maxf(0,size.x-104))
-				draw_string(font,Vector2(left,pt.y+27),label,HORIZONTAL_ALIGNMENT_CENTER,104,12,col)
+				draw_string(font,Vector2(left,pt.y+27),label,HORIZONTAL_ALIGNMENT_CENTER,104,UiTheme.font_size(12),col)
 			else:
-				draw_circle(pt,5,col)
-				if item.kind not in ["resource","lore"]: draw_string(font,pt+Vector2(8,-5),str(item.kind).to_upper(),HORIZONTAL_ALIGNMENT_LEFT,-1,11,col)
+				if id==tracked or id==selected:
+					draw_rect(Rect2(pt-Vector2(7,7),Vector2(14,14)),col)
+				else:
+					draw_circle(pt,5,col)
+				if item.kind not in ["resource","lore"]: draw_string(font,pt+Vector2(8,-5),str(item.kind).to_upper(),HORIZONTAL_ALIGNMENT_LEFT,-1,UiTheme.font_size(11),col)
 		for g in groups.values():
-			if g.count>1: draw_string(font,g.at+Vector2(6,-4),"×%d"%g.count,HORIZONTAL_ALIGNMENT_LEFT,-1,11,Color.WHITE)
+			if g.count>1: draw_string(font,g.at+Vector2(6,-4),"×%d"%g.count,HORIZONTAL_ALIGNMENT_LEFT,-1,UiTheme.font_size(11),Color.WHITE)
 		draw_circle(player,7,UiTheme.BORDER_CYAN)
 		draw_circle(player,3,Color.WHITE)
-		draw_string(font,Vector2(12,21),"N ↑    •    %.0f m across" % (size.x/ratio()),HORIZONTAL_ALIGNMENT_LEFT,-1,13,UiTheme.TEXT_SECONDARY)
+		draw_string(font,Vector2(12,21),"N ↑    •    %.0f m across" % (size.x/ratio()),HORIZONTAL_ALIGNMENT_LEFT,-1,UiTheme.font_size(13),UiTheme.TEXT_SECONDARY)
 		draw_rect(area,UiTheme.BORDER_MUTED,false,2)
 
 func _button(parent: Control, text: String, action: Callable, color := UiTheme.BORDER_CYAN) -> Button:

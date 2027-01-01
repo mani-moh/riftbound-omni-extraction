@@ -1,4 +1,5 @@
 extends Control
+const TutorialEngine=preload("res://systems/tutorial_engine.gd")
 ## Citadel Command Hub [K]: Deployment (12 Biomes, 4 Difficulties, 7 Mutators, Insurance),
 ## Armory (24 Weapons, 10 Attachments), Abilities (31) & Companions (6), Upgrades, Economy & Contracts, Settings & Save Export/Import.
 
@@ -17,6 +18,12 @@ var _world: Node3D = null
 var _selected_hotbar_slot: int = 0
 var _abandon_confirm_open: bool = false
 var _abandon_confirm_run_id: int = 0
+var _control_catalog: RefCounted=preload("res://systems/control_catalog.gd").new()
+var _capture_action: String=""
+var _capture_status: Label
+var _swap_button: Button
+var _pending_swap: Array[String]=[]
+var _guide_list: VBoxContainer
 
 
 func _ready() -> void:
@@ -41,10 +48,10 @@ func _ready() -> void:
 	previous_tab_button.pressed.connect(previous_tab)
 	_tab_bar.add_child(previous_tab_button)
 
-	for tname: String in ["Deploy", "Armory", "Abilities", "Upgrades", "Crew & Endgame", "Market & Contracts", "Settings & Save"]:
+	for tname: String in ["Deploy", "Armory", "Abilities", "Upgrades", "Crew & Endgame", "Market & Contracts", "Controls & Guide", "Settings & Save"]:
 		var btn: Button = Button.new()
 		btn.text = tname.to_upper()
-		btn.focus_mode = Control.FOCUS_NONE
+		btn.focus_mode = Control.FOCUS_ALL
 		var tn: String = tname
 		btn.pressed.connect(func() -> void:
 			select_tab(tn)
@@ -123,7 +130,199 @@ func refresh_ui() -> void:
 		"Upgrades": _build_upgrades_tab()
 		"Crew & Endgame": _build_crew_tab()
 		"Market & Contracts": _build_market_tab()
+		"Controls & Guide": _build_controls_tab()
 		"Settings & Save": _build_settings_tab()
+
+
+func _input(event: InputEvent) -> void:
+	if _capture_action.is_empty() or not visible: return
+	if event is InputEventKey and (event as InputEventKey).pressed:
+		var key:=event as InputEventKey
+		if key.keycode==KEY_ESCAPE:
+			_capture_action=""
+			_capture_status.text="Rebind cancelled."
+		else:
+			_finish_capture(key)
+	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+		_finish_capture(event)
+	elif event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed:
+		_finish_capture(event)
+	elif event is InputEventJoypadMotion and absf((event as InputEventJoypadMotion).axis_value)>=0.75:
+		_finish_capture(event)
+	if not _capture_action.is_empty() or event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		get_viewport().set_input_as_handled()
+
+
+func _finish_capture(event: InputEvent) -> void:
+	var target: String=_capture_action
+	var result: Dictionary=_control_catalog.apply_override(target,event)
+	_capture_action=""
+	_pending_swap=[]
+	refresh_ui()
+	_capture_status.text="Binding saved." if result.get("ok",false) else str(result.get("error","Binding rejected."))
+	if not result.get("ok",false) and not str(result.get("conflict_action","")).is_empty():
+		_pending_swap=[target,str(result.conflict_action)]
+		_swap_button.visible=true
+		_swap_button.text="SWAP WITH "+_action_label(str(result.conflict_action))
+
+
+func _action_label(action: String) -> String:
+	for definition: Dictionary in _control_catalog.definitions():
+		if str(definition.id)==action: return str(definition.label)
+	return action
+
+
+func _perform_pending_swap() -> void:
+	if _pending_swap.size()!=2: return
+	var result: Dictionary=_control_catalog.swap_bindings(_pending_swap[0],_pending_swap[1])
+	_pending_swap=[]
+	refresh_ui()
+	_capture_status.text="Bindings swapped." if result.get("ok",false) else str(result.get("error","Swap failed."))
+
+
+func _build_controls_tab() -> void:
+	_tab_content.add_child(UiTheme.make_section_header("Controls & Accessibility",UiTheme.BORDER_CYAN))
+	var explain:=Label.new()
+	explain.text="Select REBIND, then press one key, mouse button or controller button. Changes apply in the Citadel and take effect on the next action."
+	explain.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	_tab_content.add_child(explain)
+	_capture_status=Label.new()
+	_capture_status.text="Bindings are saved with this profile."
+	_capture_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	_capture_status.add_theme_color_override("font_color",UiTheme.ACCENT_AMBER)
+	_tab_content.add_child(_capture_status)
+	_swap_button=Button.new(); _swap_button.visible=false; _swap_button.custom_minimum_size=Vector2(0,46)
+	UiTheme.style_button_accent(_swap_button,UiTheme.ACCENT_AMBER)
+	_swap_button.pressed.connect(_perform_pending_swap)
+	_tab_content.add_child(_swap_button)
+	for group: String in ["Movement","Combat","Interface","Engineering"]:
+		_tab_content.add_child(UiTheme.make_section_header(group,UiTheme.BORDER_CYAN))
+		for definition: Dictionary in _control_catalog.definitions():
+			if str(definition.group)!=group: continue
+			var row:=HBoxContainer.new()
+			row.add_theme_constant_override("separation",8)
+			row.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			_tab_content.add_child(row)
+			var label:=Label.new()
+			label.text=str(definition.label)
+			label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			row.add_child(label)
+			var assigned:=Label.new()
+			var current: Array=_control_catalog.bindings(str(definition.id))
+			assigned.text=" + ".join(_binding_names(current))
+			assigned.custom_minimum_size.x=110
+			assigned.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			row.add_child(assigned)
+			var rebind:=Button.new()
+			rebind.text="REBIND"
+			var view_scale: Vector2=get_viewport().get_final_transform().get_scale()
+			rebind.custom_minimum_size=Vector2(maxf(86.0,ceil(76.0/maxf(0.1,view_scale.x))),maxf(48.0,ceil(48.0/maxf(0.1,view_scale.y))))
+			UiTheme.style_button_accent(rebind,UiTheme.BORDER_CYAN)
+			var action_id: String=str(definition.id)
+			if not _control_catalog.is_remappable(action_id):
+				rebind.disabled=true
+				rebind.tooltip_text="This menu navigation action is reserved."
+			rebind.pressed.connect(func() -> void:
+				_capture_action=action_id
+				_capture_status.text="Press a new binding for "+str(definition.label)+" (Escape cancels)."
+			)
+			row.add_child(rebind)
+	var reset:=Button.new()
+	reset.text="RESTORE DEFAULT CONTROLS"
+	var reset_scale: Vector2=get_viewport().get_final_transform().get_scale()
+	reset.custom_minimum_size=Vector2(0,maxf(48.0,ceil(48.0/maxf(0.1,reset_scale.y))))
+	UiTheme.style_button_accent(reset,UiTheme.ACCENT_AMBER)
+	reset.pressed.connect(func() -> void:
+		var result: Dictionary=_control_catalog.restore_defaults()
+		_capture_status.text="Defaults restored." if result.get("ok",false) else str(result.get("error","Could not save defaults."))
+		refresh_ui()
+	)
+	_tab_content.add_child(reset)
+	_tab_content.add_child(UiTheme.make_section_header("Accessibility",UiTheme.ACCENT_GREEN))
+	var text_row:=HBoxContainer.new()
+	text_row.add_child(_settings_label("Text size"))
+	var text_scale:=HSlider.new()
+	text_scale.min_value=0.85; text_scale.max_value=1.5; text_scale.step=0.05
+	text_scale.value=float(GameState.accessibility.get("text_scale",1.0)); text_scale.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	text_scale.value_changed.connect(func(value: float) -> void:
+		var result: Dictionary=GameState.update_accessibility({"text_scale":value})
+		if not result.get("ok",false): _capture_status.text=str(result.get("error","Could not save text size."))
+	)
+	text_row.add_child(text_scale); _tab_content.add_child(text_row)
+	var touch_row:=HBoxContainer.new()
+	touch_row.add_child(_settings_label("Touch control size"))
+	var touch_scale:=HSlider.new(); touch_scale.min_value=0.85; touch_scale.max_value=1.4; touch_scale.step=0.05
+	touch_scale.value=float(GameState.accessibility.get("touch_scale",1.0)); touch_scale.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	touch_scale.value_changed.connect(func(value: float) -> void: GameState.update_accessibility({"touch_scale":value}))
+	touch_row.add_child(touch_scale); _tab_content.add_child(touch_row)
+	var opacity_row:=HBoxContainer.new()
+	opacity_row.add_child(_settings_label("Touch control opacity"))
+	var opacity:=HSlider.new(); opacity.min_value=0.35; opacity.max_value=1.0; opacity.step=0.05
+	opacity.value=float(GameState.accessibility.get("touch_opacity",0.82)); opacity.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	opacity.value_changed.connect(func(value: float) -> void: GameState.update_accessibility({"touch_opacity":value}))
+	opacity_row.add_child(opacity); _tab_content.add_child(opacity_row)
+	var handedness:=OptionButton.new()
+	handedness.add_item("Right-handed touch layout",0); handedness.add_item("Left-handed touch layout",1)
+	handedness.selected=1 if str(GameState.accessibility.touch_handedness)=="left" else 0
+	handedness.item_selected.connect(func(index: int) -> void: GameState.update_accessibility({"touch_handedness":"left" if index==1 else "right"}))
+	_tab_content.add_child(handedness)
+	var show_touch:=CheckButton.new(); show_touch.text="Show touch controls on this device"; show_touch.button_pressed=bool(GameState.settings.get("show_touch_controls",false))
+	show_touch.toggled.connect(func(enabled: bool) -> void:
+		var previous: bool=bool(GameState.settings.get("show_touch_controls",false))
+		GameState.settings["show_touch_controls"]=enabled
+		if not SaveManager.save_game():
+			GameState.settings["show_touch_controls"]=previous
+		_capture_status.text=SaveManager.last_error
+		EventBus.settings_changed.emit()
+	)
+	_tab_content.add_child(show_touch)
+	for pair: Array in [["High contrast","high_contrast"],["Reduce camera and interface motion","reduced_motion"],["Reduce flashing effects","reduced_flashes"]]:
+		var toggle:=CheckButton.new(); toggle.text=str(pair[0]); toggle.button_pressed=bool(GameState.accessibility.get(str(pair[1]),false))
+		var setting_key: String=str(pair[1])
+		toggle.toggled.connect(func(enabled: bool) -> void: GameState.update_accessibility({setting_key:enabled}))
+		_tab_content.add_child(toggle)
+	var replay:=Button.new(); replay.text="REPLAY FIRST EXPEDITION GUIDE"; replay.custom_minimum_size=Vector2(0,48)
+	UiTheme.style_button_accent(replay,UiTheme.ACCENT_GREEN)
+	replay.pressed.connect(func() -> void:
+		GameState.replay_tutorial()
+		var main: Node=get_tree().current_scene
+		var overlay: Variant=main.get("tutorial_overlay") if is_instance_valid(main) else null
+		if is_instance_valid(overlay): overlay.call("refresh")
+	)
+	_tab_content.add_child(replay)
+	_tab_content.add_child(UiTheme.make_section_header("Guidebook",UiTheme.ACCENT_PURPLE))
+	var search:=LineEdit.new(); search.placeholder_text="Search controls, extraction, crafting, contracts…"
+	search.text_changed.connect(_refresh_guidebook)
+	_tab_content.add_child(search)
+	_guide_list=VBoxContainer.new(); _guide_list.add_theme_constant_override("separation",8); _tab_content.add_child(_guide_list)
+	_refresh_guidebook("")
+
+
+func _settings_label(text: String) -> Label:
+	var label:=Label.new(); label.text=text; label.custom_minimum_size.x=150; label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	return label
+
+
+func _binding_names(events: Array) -> Array[String]:
+	var names: Array[String]=[]
+	for event: InputEvent in events:
+		var text: String=_control_catalog.describe_event(event)
+		if not names.has(text): names.append(text)
+	return names
+
+
+func _refresh_guidebook(query: String) -> void:
+	if not is_instance_valid(_guide_list): return
+	for child: Node in _guide_list.get_children(): child.queue_free()
+	for entry: Dictionary in TutorialEngine.guide_entries(query):
+		var card:=UiTheme.make_card(UiTheme.BORDER_MUTED)
+		_guide_list.add_child(card)
+		var content:=VBoxContainer.new(); card.add_child(content)
+		var title:=Label.new(); title.text=str(entry.title); title.add_theme_font_override("font",UiTheme.get_bold_font()); title.add_theme_color_override("font_color",UiTheme.ACCENT_AMBER); content.add_child(title)
+		var body:=Label.new(); body.text=str(entry.body); body.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART; content.add_child(body)
+	if _guide_list.get_child_count()==0:
+		var empty:=Label.new(); empty.text="No matching guide entry."; _guide_list.add_child(empty)
 
 
 func _build_field_command_view() -> void:
