@@ -16,6 +16,12 @@ var smoothed_frame_ms: float = 16.6
 var auto_degrade_hint: String = ""
 var tier_counts: Array[int] = [0, 0, 0, 0, 0]
 var _frame_counter: int = 0
+var _slow_frame_seconds: float=0.0
+var _healthy_frame_seconds: float=0.0
+const SLOW_FRAME_THRESHOLD_MS: float=28.0
+const RECOVERY_FRAME_THRESHOLD_MS: float=22.0
+const SLOW_FRAME_DWELL_SECONDS: float=1.5
+const RECOVERY_DWELL_SECONDS: float=3.0
 
 
 func set_performance_tier(tier_name: String) -> void:
@@ -27,10 +33,18 @@ func record_frame_time(delta: float) -> void:
 	_frame_counter += 1
 	var ms: float = delta * 1000.0
 	smoothed_frame_ms = lerpf(smoothed_frame_ms, ms, 0.08)
-	if smoothed_frame_ms > 28.0 and perf_tier != "max_fps":
-		auto_degrade_hint = "Frame time %.1fms — consider switching to max_fps tier" % smoothed_frame_ms
+	if smoothed_frame_ms>SLOW_FRAME_THRESHOLD_MS:
+		_slow_frame_seconds+=maxf(0.0,delta)
+		_healthy_frame_seconds=0.0
+		if _slow_frame_seconds>=SLOW_FRAME_DWELL_SECONDS and perf_tier!="max_fps":
+			auto_degrade_hint="Sustained %.1f ms frames — consider the Max FPS preset" % smoothed_frame_ms
 	else:
-		auto_degrade_hint = ""
+		_slow_frame_seconds=maxf(0.0,_slow_frame_seconds-maxf(0.0,delta)*0.5)
+		if smoothed_frame_ms<RECOVERY_FRAME_THRESHOLD_MS:
+			_healthy_frame_seconds+=maxf(0.0,delta)
+			if _healthy_frame_seconds>=RECOVERY_DWELL_SECONDS: auto_degrade_hint=""
+		else:
+			_healthy_frame_seconds=0.0
 
 
 func reset_counts() -> void:
@@ -84,4 +98,7 @@ func get_summary() -> Dictionary:
 		"far": tier_counts[3],
 		"culled": tier_counts[4],
 		"hint": auto_degrade_hint,
+		"slow_frame_seconds": snappedf(_slow_frame_seconds,0.1),
+		"slow_threshold_ms": SLOW_FRAME_THRESHOLD_MS,
+		"recovery_threshold_ms": RECOVERY_FRAME_THRESHOLD_MS,
 	}

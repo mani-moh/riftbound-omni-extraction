@@ -10,6 +10,10 @@ engine=${GODOT:-godot}
 if grep -E 'SCRIPT ERROR|^ERROR:' "$profile/import.log"; then exit 1; fi
 timeout 90 "$engine" --headless --script res://tests/performance_benchmark.gd > "$profile/result.log" 2>&1 || { cat "$profile/result.log"; exit 1; }
 cat "$profile/result.log"
+grep -q '^PERF ENV ' "$profile/result.log"
+grep -q '^PERF ready_citadel_ms=' "$profile/result.log"
+grep -q '^PERF ready_raid_ms=' "$profile/result.log"
+[ "$(grep -c '^PERF terrain_' "$profile/result.log")" -eq 12 ]
 grep -q '^PERF home ' "$profile/result.log"
 grep -q '^PERF raid_18_enemies ' "$profile/result.log"
 grep -q '^PASS performance benchmark$' "$profile/result.log"

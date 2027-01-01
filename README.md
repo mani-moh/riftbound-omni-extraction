@@ -31,6 +31,15 @@ See [Sprint 17 audit and verification](docs/releases/sprint-17.tdd.md) for save 
 
 See [Sprint 18 audit and verification](docs/releases/sprint-18.tdd.md) for the exact cue and performance checks, and for audio/device validation limits.
 
+## Sprint 19 • Performance and platform verification
+
+- F9 reports live FPS/draw calls, static memory, node/resource counts, LOD/threshold state and VFX occupancy. Sustained frame-time pressure produces a diagnostics recommendation with hysteresis; it does not switch settings automatically.
+- **Mobile** reduces glow/shadows and decorative effect cost while keeping Balanced simulation distances. **Max FPS** also reduces distant enemy update frequency; critical-near enemies remain full rate.
+- For isolated profiling use `tests/performance.sh`, `tests/performance_rendered.sh` and `tests/performance_soak.sh`. The soak holds a 40-enemy cap-pressure raid for ten simulated minutes and checks memory/node/resource growth while reopening the map. Rendered llvmpipe is a software-renderer comparison, not a physical-device benchmark.
+- GitHub release runs publish a per-target verification table in the job summary and machine-readable `platform-verification.json` in the CI workspace. Exports, Linux headless smoke, Web static HTTP assets, Android 15 emulator install/update and physical-device runtime are reported separately.
+
+See [Sprint 19 audit, results and platform limits](docs/releases/sprint-19.tdd.md).
+
 ## Trading at the Citadel
 
 Open **K → Market & Contracts**. Selling exchanges all listed contraband and intel for credits. Donating transfers those goods to the selected faction for reputation. Check the recipient and totals first. Only Found-in-Raid units get the 35% premium. To sell fewer, select a stack and quantity in Inventory.
@@ -236,7 +245,9 @@ Blueprints contain a design, wiring preferences and material requirements. They 
 
 ## Verification
 
-Run **F9 → Run engine sanity checks** in the Citadel or a raid. For the integration suite, use `GODOT=/path/to/godot tests/run.sh` on Linux. It imports the project and starts Main using temporary user storage. Use the wrapper so tests cannot replace player data. Hub → Settings includes a **PERF: MOBILE** environment preset; it reduces bloom and primary-sun shadow cost while keeping Balanced enemy simulation distances. It also includes **Disable Rift Storm Zone Damage**; this affects only the collapsing storm ring, while enemy and other hazard damage remain active. See `docs/releases/sprint-7.6.tdd.md` and `docs/releases/sprint-8.5.tdd.md` for evidence and device limitations.
+Run **F9 → Run engine sanity checks** in the Citadel or a raid. F9 also reports current FPS/draw calls, static memory, node/resource counts, effect-pool occupancy, spatial-grid and LOD summaries, and invalid audio-cue IDs. Sustained frame time above 28 ms for 1.5 seconds shows a suggestion for **PERF: MAX FPS**; it clears after frame time stays under 22 ms for 3 seconds. The advisory never changes gameplay settings. **PERF: MOBILE** lowers visual/decorative effect cost while keeping Balanced enemy simulation distances; **PERF: MAX FPS** also reduces distant enemy update frequency, while near simulation remains full rate. **Disable Rift Storm Zone Damage** affects only the collapsing storm ring; enemy and other hazard damage remain active.
+
+For isolated checks use `GODOT=/path/to/godot tests/run.sh`, `tests/performance.sh`, `tests/performance_rendered.sh` and `tests/performance_soak.sh` on Linux. Each wrapper uses temporary user storage. The soak holds a cap-pressure 40-enemy raid for ten simulated minutes and samples memory/object/pool counts while reopening the tactical map. The rendered check uses llvmpipe and is a software-renderer comparison, not physical-device performance. See [Sprint 19 evidence and limits](docs/releases/sprint-19.tdd.md) and [Sprint 7.6](docs/releases/sprint-7.6.tdd.md) for details.
 
 | Regression suite | Observed on introduction | After fixes |
 |---|---:|---:|

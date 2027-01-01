@@ -30,6 +30,8 @@ sed -i '/^\[rendering\]/a textures/vram_compression/import_etc2_astc=true\ntextu
 
 # Keep the editor's saved export paths and credentials out of the release.
 index=0
+linux_host_smoke="not_run"
+web_static_http="not_run"
 preset() {
   cat >> "$project/export_presets.cfg" <<EOF
 [preset.$index]
@@ -117,6 +119,7 @@ for platform in Android macOS Web iOS visionOS Windows-x86_64 Windows-x86_32 Win
       if [[ ${platform#Linux-} == "$(uname -m)" || ( $platform == Linux-arm64 && $(uname -m) == aarch64 ) ]]; then
         HOME="$work/smoke" XDG_DATA_HOME="$work/smoke/data" timeout 45 "$folder/Riftbound" --headless --quit-after 10 > "$work/smoke.log" 2>&1 || { cat "$work/smoke.log"; exit 1; }
         if grep -E '^ERROR:|SCRIPT ERROR:' "$work/smoke.log"; then exit 1; fi
+        linux_host_smoke="passed"
       fi ;;
     macOS)
       run_editor --export-release macOS "$folder/Riftbound.app"
@@ -126,6 +129,36 @@ for platform in Android macOS Web iOS visionOS Windows-x86_64 Windows-x86_32 Win
     Web)
       run_editor --export-release Web "$folder/index.html"
       for ext in html js wasm pck; do test -s "$folder/index.$ext"; done
+      python3 - "$folder" <<'PY'
+import http.server
+import pathlib
+import sys
+import threading
+import urllib.request
+
+root = pathlib.Path(sys.argv[1]).resolve()
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(root), **kwargs)
+    def log_message(self, *_args):
+        pass
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
+thread = threading.Thread(target=server.serve_forever, daemon=True)
+thread.start()
+try:
+    base = "http://127.0.0.1:%d/" % server.server_address[1]
+    for path in ["index.html", "index.js", "index.wasm", "index.pck"]:
+        with urllib.request.urlopen(base + path, timeout=5) as response:
+            if response.status != 200 or not response.read(1):
+                raise SystemExit("Web static-server smoke failed for " + path)
+finally:
+    server.shutdown()
+    server.server_close()
+    thread.join(timeout=2)
+print("Web static-server boot assets: OK")
+PY
+      web_static_http="passed"
       echo 'Serve this directory over HTTP on localhost or HTTPS. Open index.html through the server.' > "$folder/START-HERE.txt" ;;
     iOS|visionOS)
       run_editor --export-release "$platform" "$folder/Riftbound.ipa"
@@ -150,3 +183,47 @@ for platform in Android macOS Web iOS visionOS Windows-x86_64 Windows-x86_32 Win
 done
 mkdir -p "$out"
 mv "$work/downloads/"* "$out/"
+python3 - "$out" "$linux_host_smoke" "$web_static_http" <<'PY'
+import json
+import pathlib
+import sys
+
+out = pathlib.Path(sys.argv[1])
+linux_smoke = sys.argv[2]
+web_smoke = sys.argv[3]
+targets = {
+    "windows-x86_64": "Riftbound-Windows-x86_64.zip",
+    "windows-x86_32": "Riftbound-Windows-x86_32.zip",
+    "windows-arm64": "Riftbound-Windows-arm64.zip",
+    "linux-x86_64": "Riftbound-Linux-x86_64.zip",
+    "linux-x86_32": "Riftbound-Linux-x86_32.zip",
+    "linux-arm64": "Riftbound-Linux-arm64.zip",
+    "linux-arm32": "Riftbound-Linux-arm32.zip",
+    "macos-universal": "Riftbound-macOS-universal.zip",
+    "web": "Riftbound-Web.zip",
+    "android-arm64": "Riftbound-Android-arm64.apk",
+    "android-universal": "Riftbound-Android-universal.apk",
+    "ios-xcode": "Riftbound-iOS-Xcode.zip",
+    "visionos-xcode": "Riftbound-visionOS-Xcode.zip",
+}
+status = {
+    "schema": 1,
+    "exports": {},
+    "android_signed_package_validation": "pending",
+    "android_15_emulator_install_update": "pending",
+    "physical_device_runtime": "not_tested",
+}
+for target, filename in targets.items():
+    path = out / filename
+    if not path.is_file() or path.stat().st_size <= 0:
+        raise SystemExit("Missing export for status report: " + filename)
+    runtime = "not_tested"
+    if target.startswith("linux-") and linux_smoke == "passed" and target == "linux-x86_64":
+        runtime = "host_headless_smoke_passed"
+    if target == "web" and web_smoke == "passed":
+        runtime = "static_http_asset_smoke_passed"
+    status["exports"][target] = {"artifact": filename, "package_export": "passed", "runtime_evidence": runtime}
+path = out / "platform-verification.json"
+path.write_text(json.dumps(status, indent=2, sort_keys=True) + "\n")
+print("Wrote machine-readable platform evidence: " + str(path))
+PY

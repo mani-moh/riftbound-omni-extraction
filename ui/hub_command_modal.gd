@@ -1621,9 +1621,9 @@ func _build_settings_tab() -> void:
 		var is_on: bool = str(GameState.settings.get("perf_tier", "balanced")) == tier_name
 		pb.text = "PERF: %s" % tier_name.to_upper()
 		if tier_name == "mobile":
-			pb.tooltip_text = "Lower GPU cost: disables bloom and sun shadows. Enemy simulation range stays at Balanced."
+			pb.tooltip_text = "Lower GPU and decorative effect cost: disables bloom and sun shadows. Enemy simulation range stays at Balanced."
 		elif tier_name == "max_fps":
-			pb.tooltip_text = "Lowest visual effects and shorter enemy simulation distances."
+			pb.tooltip_text = "Lowest visual effects and shorter enemy simulation distances. Use this when F9 reports sustained frame times above budget."
 		else:
 			pb.tooltip_text = "Balanced simulation distances with the full environment lighting preset."
 		UiTheme.style_button_accent(pb, UiTheme.BORDER_CYAN, is_on)
@@ -1635,6 +1635,10 @@ func _build_settings_tab() -> void:
 			refresh_ui()
 		)
 		toggles.add_child(pb)
+	var perf_note:=Label.new()
+	perf_note.text="Mobile lowers visual and decorative effect cost. Max FPS also reduces distant enemy update frequency; nearby gameplay remains full rate."
+	perf_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	_tab_content.add_child(perf_note)
 
 	_tab_content.add_child(UiTheme.make_section_header("Checkpoint Policy & Save Data (Schema v2)", UiTheme.ACCENT_PURPLE))
 	var policy_card: PanelContainer = UiTheme.make_card(UiTheme.BORDER_MUTED)

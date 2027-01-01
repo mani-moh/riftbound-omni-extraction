@@ -9,6 +9,7 @@ var _fps_lbl: Label
 var _draws_lbl: Label
 var _metrics_label: Label
 var _results_label: RichTextLabel
+var _memory_label: Label
 
 
 func _ready() -> void:
@@ -36,11 +37,18 @@ func _ready() -> void:
 
 	var met_card: PanelContainer = UiTheme.make_card(UiTheme.BORDER_MUTED)
 	body.add_child(met_card)
+	var metrics_box:=VBoxContainer.new()
+	met_card.add_child(metrics_box)
 	_metrics_label = Label.new()
 	_metrics_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_metrics_label.add_theme_font_size_override("font_size", 13)
 	_metrics_label.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-	met_card.add_child(_metrics_label)
+	metrics_box.add_child(_metrics_label)
+	_memory_label=Label.new()
+	_memory_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	_memory_label.add_theme_font_size_override("font_size",13)
+	_memory_label.add_theme_color_override("font_color",UiTheme.TEXT_SECONDARY)
+	metrics_box.add_child(_memory_label)
 
 	var btn_row: HFlowContainer = HFlowContainer.new()
 	btn_row.add_theme_constant_override("h_separation", 8)
@@ -88,6 +96,10 @@ func _process(_delta: float) -> void:
 			sg_txt = str(sg.get_stats())
 	var invalid_cues: Dictionary=AudioManager.get_invalid_cue_report()
 	_metrics_label.text = "LOD Director: %s\nVFX Pools: %s\nSpatial Grid: %s\nInvalid Audio Cues: %d %s" % [lod_txt, vfx_txt, sg_txt,AudioManager.get_invalid_cue_count(),str(invalid_cues)]
+	var static_mib: float=float(Performance.get_monitor(Performance.MEMORY_STATIC))/(1024.0*1024.0)
+	var node_count: int=int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+	var resource_count: int=int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT))
+	_memory_label.text="Memory: %.1f MiB static • %d nodes • %d resources" % [static_mib,node_count,resource_count]
 
 
 func run_all_sanity_checks() -> Dictionary:
