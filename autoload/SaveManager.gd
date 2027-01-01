@@ -12,6 +12,7 @@ var last_save_ok: bool = true
 var last_local_ok: bool = true
 var last_cloud_status: String = "idle" # "idle" | "pending" | "synced" | "unavailable" | "error"
 var last_error: String = ""
+var last_recovery_status: String = "none"
 var cloud_hydration_pending: bool = false
 var _profile_generation: int = 0
 var simulate_local_write_failure: bool = false # Used by detached diagnostics only
@@ -66,14 +67,32 @@ func save_game(payload_override: Dictionary = {}) -> bool:
 	if diagnostics_only:
 		return JSON.parse_string(json_str) is Dictionary
 
-	# Backup existing file before writing
-	if FileAccess.file_exists(SAVE_PATH):
+	var primary: Dictionary = _inspect_save(SAVE_PATH)
+	if primary.status == "unsupported":
+		_report_unsupported_save("primary")
+		return false
+	var backup: Dictionary = _inspect_save(BACKUP_PATH)
+	if backup.status == "unsupported":
+		_report_unsupported_save("backup")
+		return false
+	if payload_override.is_empty():
+		if primary.status == "invalid" and backup.status in ["invalid", "missing"]:
+			if last_recovery_status != "cloud_recovery_primary_repair_failed":
+				_report_invalid_save_copies("primary")
+				return false
+		if primary.status == "missing" and backup.status == "invalid":
+			if last_recovery_status != "cloud_recovery_primary_repair_failed":
+				_report_invalid_save_copies("backup")
+				return false
+
+	# Only rotate a validated primary. A corrupt primary must never replace a
+	# previously validated recovery copy.
+	if primary.status == "valid":
 		var old_content: String = FileAccess.get_file_as_string(SAVE_PATH)
-		if not old_content.is_empty():
-			var bak_file: FileAccess = FileAccess.open(BACKUP_PATH, FileAccess.WRITE)
-			if bak_file != null:
-				bak_file.store_string(old_content)
-				bak_file.close()
+		var bak_file: FileAccess = FileAccess.open(BACKUP_PATH, FileAccess.WRITE)
+		if bak_file != null:
+			bak_file.store_string(old_content)
+			bak_file.close()
 
 	var f: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -98,6 +117,10 @@ func save_game(payload_override: Dictionary = {}) -> bool:
 	last_local_ok = true
 	last_save_ok = true
 	last_error = ""
+	if last_recovery_status == "backup_recovered_primary_repair_failed":
+		last_recovery_status = "backup_recovered_primary_saved"
+	elif last_recovery_status.begins_with("unsupported_") or last_recovery_status.begins_with("invalid_") or last_recovery_status == "cloud_recovery_primary_repair_failed":
+		last_recovery_status = "none"
 
 	# Sync to PillowfortStorage when running in web player; track cloud status separately
 	if OS.has_feature("web") and has_node("/root/PillowfortStorage"):
@@ -117,30 +140,111 @@ func _sync_to_cloud_async(payload: Dictionary) -> void:
 
 
 func load_game() -> bool:
-	var loaded: Dictionary = {}
-	if FileAccess.file_exists(SAVE_PATH):
-		var raw: String = FileAccess.get_file_as_string(SAVE_PATH)
-		var parsed: Variant = JSON.parse_string(raw)
-		if parsed is Dictionary and EstateData.valid_import(parsed) and WorkshopJobs.valid_save(parsed,GameState.workshop.recipes):
-			loaded = parsed
-		elif FileAccess.file_exists(BACKUP_PATH):
-			var bak_parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(BACKUP_PATH))
-			if bak_parsed is Dictionary and EstateData.valid_import(bak_parsed) and WorkshopJobs.valid_save(bak_parsed,GameState.workshop.recipes):
-				loaded = bak_parsed
+	last_recovery_status = "none"
+	var primary: Dictionary = _inspect_save(SAVE_PATH)
+	if primary.status == "unsupported":
+		_report_unsupported_save("primary")
+		return false
+	var backup: Dictionary = _inspect_save(BACKUP_PATH)
+	var loaded: Dictionary = primary.get("data", {}) if primary.status == "valid" else {}
+	var recovered_from_backup: bool = primary.status != "valid"
+	if recovered_from_backup and backup.status == "unsupported":
+		_report_unsupported_save("backup")
+		return false
+	if recovered_from_backup and backup.status == "valid":
+		loaded = backup.data
+	if loaded.is_empty():
+		if primary.status == "invalid" and backup.status in ["invalid", "missing"]:
+			_report_invalid_save_copies("primary")
+			if not _cloud_profile_available(): return false
+		if primary.status == "missing" and backup.status == "invalid":
+			_report_invalid_save_copies("backup")
+			if not _cloud_profile_available(): return false
 
 	if not loaded.is_empty():
 		var migrated: Dictionary = migrate_save(loaded)
 		bump_profile_generation()
 		GameState.hydrate(migrated)
+		if not recovered_from_backup and backup.status == "unsupported":
+			_report_unsupported_save("backup")
+			return true
+		if recovered_from_backup:
+			if _write_recovered_primary(migrated):
+				last_recovery_status = "backup_recovered_primary_repaired"
+				last_local_ok = true
+				last_save_ok = true
+				last_error = ""
+			else:
+				last_recovery_status = "backup_recovered_primary_repair_failed"
+				last_local_ok = false
+				last_save_ok = false
+				last_error = "Loaded the validated backup, but could not repair the primary save."
 		return true
 
-	if OS.has_feature("web") and has_node("/root/PillowfortStorage"):
+	if _cloud_profile_available():
 		cloud_hydration_pending = true
 		last_cloud_status = "pending"
 		_load_from_cloud_async(_profile_generation)
 	else:
 		last_cloud_status = "unavailable"
 	return false
+
+
+func _cloud_profile_available() -> bool:
+	return OS.has_feature("web") and has_node("/root/PillowfortStorage")
+
+
+func _read_valid_save(path: String) -> Dictionary:
+	var candidate: Dictionary = _inspect_save(path)
+	return candidate.get("data", {}) if candidate.status == "valid" else {}
+
+
+func _inspect_save(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {"status": "missing", "data": {}}
+	var parser := JSON.new()
+	if parser.parse(FileAccess.get_file_as_string(path)) != OK:
+		return {"status": "invalid", "data": {}}
+	if not (parser.data is Dictionary):
+		return {"status": "invalid", "data": {}}
+	var data: Dictionary = parser.data
+	var version: int = int(data.get("schema_version", 1))
+	if version > SCHEMA_VERSION:
+		return {"status": "unsupported", "data": {}, "version": version}
+	if version < 1 or not _is_valid_save_payload(data):
+		return {"status": "invalid", "data": {}}
+	return {"status": "valid", "data": data.duplicate(true), "version": version}
+
+
+func _is_valid_save_payload(candidate: Variant) -> bool:
+	return candidate is Dictionary and EstateData.valid_import(candidate) and WorkshopJobs.valid_save(candidate,GameState.workshop.recipes)
+
+
+func _report_unsupported_save(location: String) -> void:
+	last_recovery_status = "unsupported_%s_preserved" % location
+	last_local_ok = false
+	last_save_ok = false
+	last_error = "The %s save uses a newer schema; this build will not modify it." % location
+
+
+func _report_invalid_save_copies(location: String) -> void:
+	last_recovery_status = "invalid_%s_preserved" % location
+	last_local_ok = false
+	last_save_ok = false
+	last_error = "The %s local save copy is invalid; export or import a valid profile before saving." % location
+
+
+func _write_recovered_primary(payload: Dictionary) -> bool:
+	if simulate_local_write_failure:
+		return false
+	var file: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(payload, "\t"))
+	file.flush()
+	var write_error: Error = file.get_error()
+	file.close()
+	return write_error == OK and not _read_valid_save(SAVE_PATH).is_empty()
 
 
 func _load_from_cloud_async(expected_gen: int) -> void:
@@ -161,6 +265,17 @@ func apply_cloud_hydration_result(res: Dictionary, expected_gen: int) -> bool:
 		var migrated: Dictionary = migrate_save(res["data"])
 		bump_profile_generation()
 		GameState.hydrate(migrated)
+		if last_recovery_status.begins_with("invalid_"):
+			if _write_recovered_primary(migrated):
+				last_recovery_status = "cloud_recovered_primary_repaired"
+				last_local_ok = true
+				last_save_ok = true
+				last_error = ""
+			else:
+				last_recovery_status = "cloud_recovery_primary_repair_failed"
+				last_local_ok = false
+				last_save_ok = false
+				last_error = "Loaded the validated cloud profile, but could not repair the local primary save."
 		EventBus.home_profile_replaced.emit()
 		return true
 	last_cloud_status = "unavailable" if bool(res.get("ok", false)) else "error"
@@ -282,7 +397,7 @@ func import_save_json(json_text: String) -> Dictionary:
 	var migrated: Dictionary = v["data"] as Dictionary
 	bump_profile_generation()
 	GameState.hydrate(migrated)
-	var saved: bool = save_game()
+	var saved: bool = save_game(migrated)
 	if not saved:
 		GameState.hydrate(prev_backup)
 		return {"ok": false, "error": last_error}

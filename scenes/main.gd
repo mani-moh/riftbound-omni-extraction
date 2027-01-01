@@ -55,6 +55,8 @@ func _ready() -> void:
 	EventBus.raid_extracted.connect(func(_summary: Dictionary) -> void: _observe_tutorial("raid_extracted"))
 	EventBus.station_produced.connect(func(_key: String) -> void: _observe_tutorial("station_produced"))
 	EventBus.settings_changed.connect(_apply_accessibility)
+	if SaveManager.last_recovery_status in ["unsupported_primary_preserved", "unsupported_backup_preserved", "invalid_primary_preserved", "invalid_backup_preserved"]:
+		EventBus.notification_pushed.emit(SaveManager.last_error, "#fb7185")
 	if bool(GameState.get_tutorial_snapshot().get("eligible",false)) and int(GameState.raids_completed)==0:
 		GameState.start_tutorial()
 		tutorial_overlay.refresh()

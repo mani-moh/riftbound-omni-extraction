@@ -40,6 +40,8 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Test mechanics and F9 in an isolated profile
         run: tests/run.sh
+      - name: Test rendered mobile and responsive UI in an isolated profile
+        run: tests/mobile_ui.sh
       - name: Run cap-pressure memory and scene soak in an isolated profile
         timeout-minutes: 15
         run: tests/performance_soak.sh

@@ -227,6 +227,10 @@ Export a backup from **K → Settings & Save** before updating. The new kit stor
 
 Workshop state is an additive schema v2 field. Existing profiles start with tier III permanent facilities to preserve access. Legacy paid orders keep progress and finish normally; they cannot be cancelled because those saves lack the original material bill. Existing concentrated bottles use the Quartz grade. Old brewing jobs that still record Aether duration retain the higher grade. Older game builds cannot read new workshop reservations or trays.
 
+If the primary save is damaged, the game validates and can restore its `.bak` copy without rotating damaged bytes over that backup. If both local copies are invalid, routine saves stop and preserve their bytes until you import a valid profile. If the primary or backup uses a schema newer than this build, Riftbound preserves it and blocks writes until opened with a compatible newer build.
+
+See [Sprint 20 certification evidence](docs/releases/sprint-20.tdd.md) for the integrated fresh/legacy/outcome journey and the exact recovery and release gates.
+
 ## Citadel construction
 
 Press **B** or choose **Build [B]** to enter construction. Press **G** for the searchable construction catalogue, **P** for the Blueprint Library and **M** in the Citadel for the Estate Operations map. Construction uses the six saved quick slots, quarter-turn rotation, compatible sockets, structural support and a live power overlay. **U** selects repair or upgrade, **X** selects dismantling and **R** rotates. Right click or Escape cancels a preview. On touch devices, use the visible Build and catalogue controls.
