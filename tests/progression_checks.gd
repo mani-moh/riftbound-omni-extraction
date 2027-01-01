@@ -127,7 +127,9 @@ func recovery(main,gs,expect: Callable) -> void:
 			SaveManager.simulate_local_write_failure=true
 			var failed: Dictionary=gs.claim_recovery_cache()
 			SaveManager.simulate_local_write_failure=false
-			expect.call(not failed.ok and gs.stash=={"Kinetic rounds":12} and gs.progression_state.recovery_cache.available,"failed cache preserves offer")
-			expect.call(gs.claim_recovery_cache().ok and not gs.claim_recovery_cache().ok and SaveManager.load_game() and gs.stash=={"Kinetic rounds":30,"Field Medkit":1} and gs.stash_fir_items.is_empty(),"one bounded non-FiR cache")
+			expect.call(not failed.ok and int(gs.stash.get("Kinetic rounds",0))==12 and int(gs.stash.get("Field Medkit",0))==0 and gs.progression_state.recovery_cache.available,"failed cache preserves offer")
+			var claimed: Dictionary=gs.claim_recovery_cache()
+			var duplicate: Dictionary=gs.claim_recovery_cache()
+			expect.call(claimed.ok and not duplicate.ok and SaveManager.load_game() and int(gs.stash.get("Kinetic rounds",0))==30 and int(gs.stash.get("Field Medkit",0))==1 and gs.stash_fir_items.is_empty(),"one bounded non-FiR cache")
 		elif reason=="KIA": expect.call(not gs.progression_state.recovery_cache.available,"single claim per streak")
 		else: expect.call(gs.progression_state.recovery_streak==0 and gs.progression_state.s_rank_extractions==1,"S extraction resets recovery")

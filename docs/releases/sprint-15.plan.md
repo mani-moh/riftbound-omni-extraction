@@ -64,7 +64,7 @@ Initial disciplines:
 
 | Discipline | Intended play | Example bounded nodes |
 |---|---|---|
-| Vanguard | direct combat and survival | resolved weapon damage, shield recovery after a kill, capped KIA medical retention |
+| Vanguard | direct combat and survival | resolved weapon damage, max health and stamina recovery |
 | Pathfinder | movement, extraction and discovery | route stamina, scan duration, extraction payout choice |
 | Engineer | construction, drones and abilities | build durability, drone battery, ability energy regeneration |
 

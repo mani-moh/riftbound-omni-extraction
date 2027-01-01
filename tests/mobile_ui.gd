@@ -147,6 +147,20 @@ func _run() -> void:
 			var box: Rect2 = root.get_final_transform()*offer.get_global_rect()
 			expect(Rect2(Vector2.ZERO,Vector2(dims)).grow(2).encloses(box) and box.size.y >= 43.9,"Market "+prefix+" "+str(dims)+" "+str(box))
 	_main.close_active_modal()
+	_main.open_modal("hub_command")
+	var progression_hub = _main.active_modal
+	progression_hub.select_tab("Upgrades")
+	await _frames(3)
+	var progression_scroll: ScrollContainer = progression_hub._body.get_parent()
+	for control_name in ["VANGUARD", "PATHFINDER", "ENGINEER", "RESET DISCIPLINE"]:
+		var progression_button: Button = lookup.button(progression_hub, control_name)
+		expect(progression_button != null, "progression exposes " + control_name)
+		if progression_button:
+			progression_scroll.ensure_control_visible(progression_button)
+			await _frames(1)
+			var progression_box := root.get_final_transform() * progression_button.get_global_rect()
+			expect(progression_box.size.y >= 43.9, "progression action is touch sized " + control_name)
+	_main.close_active_modal()
 	_main.open_modal("contraption_garage")
 	var garage = _main.active_modal
 	garage._active_tab = "hangar"

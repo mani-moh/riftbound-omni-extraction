@@ -342,17 +342,9 @@ static func validate_departure_config(biome_id: String, difficulty: String, mode
 	if not all_modes.has(mode_id):
 		return {"ok": false, "error": "Unknown raid mode '%s'. Select a valid Raid Mode." % mode_id}
 	var mode_spec: Dictionary = (all_modes[mode_id] as Dictionary).duplicate(true)
-
-	var clean_muts: Array[String] = []
-	for raw_m: Variant in mutators:
-		var ms: String = str(raw_m).strip_edges()
-		if ms.is_empty():
-			continue
-		var canon: String = str(MUTATOR_ALIASES.get(ms, ms))
-		if not Registry.MUTATORS.has(canon):
-			return {"ok": false, "error": "Unknown mutator '%s'. Clear invalid mutators before deploying." % ms}
-		if not clean_muts.has(canon):
-			clean_muts.append(canon)
+	var challenge: Dictionary = ProgressionEngine.validate_challenge(GameState, difficulty, mutators)
+	if not bool(challenge.get("ok", false)):
+		return challenge
 
 	return {
 		"ok": true,
@@ -361,7 +353,8 @@ static func validate_departure_config(biome_id: String, difficulty: String, mode
 		"difficulty": difficulty,
 		"mode_id": mode_id,
 		"mode_spec": mode_spec,
-		"mutators": clean_muts,
+		"mutators": challenge.mutators,
+		"risk_points": int(challenge.get("risk_points", 0)),
 	}
 
 

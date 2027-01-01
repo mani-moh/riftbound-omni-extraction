@@ -876,6 +876,8 @@ func _run_check_30_checkpoint_and_receipt() -> Dictionary:
 	GameState.selected_difficulty = "Veteran"
 	GameState.selected_mutators.assign(["Blood Moon"])
 	var exported: Dictionary = GameState.serialize()
+	# H1 imports a pre-workshop profile, before challenge access was recorded.
+	exported.erase("progression_state")
 	exported.erase("workshop")
 	exported.furnace_queue = [{"name":"Forged Iron Bar","duration":7.0,"progress":4.5,"high_temp":false}]
 	exported.furnace_fuel_remaining = 18.0
@@ -903,7 +905,10 @@ func _run_check_30_checkpoint_and_receipt() -> Dictionary:
 
 	# Case H2: Durable payload selector returns departure checkpoint during ACTIVE & SETTLING (no live raid loot)
 	if err == "":
-		GameState.prepare_departure_commit()
+		var departure := GameState.prepare_departure_commit()
+		if not departure.ok or departure.manifest.difficulty != "Veteran":
+			err = "Case H2 migrated Veteran departure failed: " + str(departure.get("error","wrong tier"))
+	if err == "":
 		GameState.confirm_departure_commit()
 		GameState.add_item_to_active_storage("Zero-Point Artifact", 2, true)
 		var active_durable: Dictionary = SaveManager.get_durable_save_payload()

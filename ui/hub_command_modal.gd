@@ -315,6 +315,8 @@ func _build_deploy_tab() -> void:
 	_contract_label(bv,"%s • %s • %s patrol • %s" % [feature.name,LootEngine.get_container_title(feature.cache),feature.faction,bdata.weather],UiTheme.ACCENT_AMBER)
 
 	var mut_s: String = ", ".join(GameState.selected_mutators) if not GameState.selected_mutators.is_empty() else "None"
+	var challenge_preview: Dictionary = ProgressionEngine.validate_challenge(GameState, GameState.selected_difficulty, GameState.selected_mutators)
+	var challenge_text := "Challenge: %s" % ("READY • risk %d/ %d" % [int(challenge_preview.get("risk_points", 0)), int(challenge_preview.get("cap", 0))] if bool(challenge_preview.get("ok", false)) else str(challenge_preview.get("error", "Review difficulty and mutators.")))
 	var packed_summary: String = "Rig %d/%d · Bag %d/%d · Safe %d/%d · Pouch %d/%d" % [
 		PackGrid.cells(GameState.tactical_rig), GameState.get_tactical_rig_capacity(),
 		PackGrid.cells(GameState.raid_bag), GameState.get_backpack_capacity(),
@@ -354,6 +356,7 @@ func _build_deploy_tab() -> void:
 		GameState.get_safe_pocket_capacity(),
 	]
 	bv.add_child(det_lbl)
+	_contract_label(bv, challenge_text, UiTheme.ACCENT_GREEN if bool(challenge_preview.get("ok", false)) else UiTheme.ACCENT_RED)
 	var plan := HFlowContainer.new()
 	bv.add_child(plan)
 	var speed: float = GameplayHooks.compute_effective_stats({"actor":"player","action":"extract"}).extract_speed_mult
@@ -510,8 +513,9 @@ func _build_deploy_tab() -> void:
 		db.pressed.connect(func() -> void:
 			if not GameState.session.can_edit_home():
 				return
-			GameState.selected_difficulty = dn
-			SaveManager.save_game()
+			var result: Dictionary = GameState.select_challenge(dn, GameState.selected_mutators, GameState.selected_raid_mode)
+			if not bool(result.get("ok", false)):
+				EventBus.notification_pushed.emit(str(result.get("error", "Challenge is locked.")), "#fbbf24")
 			refresh_ui()
 		)
 		d_flow.add_child(db)
@@ -535,11 +539,14 @@ func _build_deploy_tab() -> void:
 		mb.pressed.connect(func() -> void:
 			if not GameState.session.can_edit_home():
 				return
-			if GameState.selected_mutators.has(mn):
-				GameState.selected_mutators.erase(mn)
+			var proposed: Array[String] = GameState.selected_mutators.duplicate()
+			if proposed.has(mn):
+				proposed.erase(mn)
 			else:
-				GameState.selected_mutators.append(mn)
-			SaveManager.save_game()
+				proposed.append(mn)
+			var result: Dictionary = GameState.select_challenge(GameState.selected_difficulty, proposed, GameState.selected_raid_mode)
+			if not bool(result.get("ok", false)):
+				EventBus.notification_pushed.emit(str(result.get("error", "Mutator combination is locked.")), "#fbbf24")
 			refresh_ui()
 		)
 		m_grid.add_child(mb)
@@ -838,6 +845,7 @@ func _build_abilities_tab() -> void:
 
 
 func _build_upgrades_tab() -> void:
+	_build_progression_panel()
 	_tab_content.add_child(UiTheme.make_section_header("Citadel & Rig Tier Upgrades", UiTheme.ACCENT_AMBER))
 	_add_tier_upgrade("Backpack", GameState.backpack_level, Registry.BACKPACK_TIERS, "backpack_level")
 	_add_tier_upgrade("Safe Pocket", GameState.safe_pocket_level, Registry.SAFE_POCKET_TIERS, "safe_pocket_level")
@@ -845,6 +853,117 @@ func _build_upgrades_tab() -> void:
 	_add_tier_upgrade("Queue Speed", GameState.queue_speed_level, Registry.QUEUE_SPEED_TIERS, "queue_speed_level")
 	_add_tier_upgrade("Hydroponics Bay", GameState.hydroponics_level, Registry.HYDROPONICS_TIERS, "hydroponics_level")
 	_add_tier_upgrade("Multitool Tier", GameState.multitool_tier, Registry.MULTITOOLS, "multitool_tier")
+
+
+func _build_progression_panel() -> void:
+	_tab_content.add_child(UiTheme.make_section_header("Character Progression & Specialization", UiTheme.BORDER_CYAN))
+	var snapshot: Dictionary = GameState.get_progression_snapshot()
+	var summary := HFlowContainer.new()
+	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	summary.add_theme_constant_override("h_separation", 8)
+	summary.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(summary)
+	summary.add_child(UiTheme.make_stat_pill("Account", "Lv.%d" % int(snapshot.level), UiTheme.BORDER_CYAN))
+	summary.add_child(UiTheme.make_stat_pill("XP", "%d / %d" % [int(snapshot.xp), int(snapshot.next_xp)], UiTheme.ACCENT_GREEN))
+	summary.add_child(UiTheme.make_stat_pill("Total XP", "%d" % int(snapshot.total_xp), UiTheme.ACCENT_PURPLE))
+	summary.add_child(UiTheme.make_stat_pill("Failures", "%d" % int(snapshot.recovery_streak), UiTheme.ACCENT_AMBER))
+
+	var goal: Dictionary = ProgressionEngine.get_next_goal(GameState)
+	_contract_label(_tab_content, "NEXT: %s • %s • %s" % [str(goal.get("title", "Explore")), str(goal.get("progress", "")), str(goal.get("detail", ""))], UiTheme.ACCENT_AMBER)
+
+	var skills: GridContainer = GridContainer.new()
+	skills.columns = UiTheme.responsive_columns(self, 3, 2, 1)
+	skills.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	skills.add_theme_constant_override("h_separation", 6)
+	skills.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(skills)
+	for skill: String in ProgressionEngine.SKILLS:
+		var record: Dictionary = snapshot.skills.get(skill, {})
+		var skill_card := UiTheme.make_card(UiTheme.BORDER_MUTED)
+		skill_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var skill_body := VBoxContainer.new()
+		skill_card.add_child(skill_body)
+		var skill_title := Label.new()
+		skill_title.text = "%s  •  Lv.%d" % [skill.to_upper(), int(record.get("level", 0))]
+		skill_title.add_theme_font_override("font", UiTheme.get_bold_font())
+		skill_title.add_theme_color_override("font_color", UiTheme.TEXT_PRIMARY)
+		skill_body.add_child(skill_title)
+		_contract_label(skill_body, "%d / %d XP • %s" % [int(record.get("xp", 0)), int(record.get("cap", 20)) * 150, ProgressionEngine.SOURCES.get(skill, "")], UiTheme.TEXT_SECONDARY)
+		skills.add_child(skill_card)
+
+	var disciplines := GridContainer.new()
+	disciplines.columns = UiTheme.responsive_columns(self, 3, 3, 1)
+	disciplines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	disciplines.add_theme_constant_override("h_separation", 6)
+	disciplines.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(disciplines)
+	for discipline: String in ProgressionEngine.SPECIALIZATIONS.keys():
+		var discipline_button := Button.new()
+		discipline_button.name = "Specialization_" + discipline
+		discipline_button.text = "%s\n%s%s" % [discipline.to_upper(), str(ProgressionEngine.SPECIALIZATIONS[discipline].desc), "\nACTIVE" if snapshot.selected_specialization == discipline else ""]
+		discipline_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		discipline_button.disabled = not snapshot.selected_specialization.is_empty() or not ProgressionEngine.can_specialize(GameState)
+		UiTheme.style_button_accent(discipline_button, UiTheme.ACCENT_PURPLE, snapshot.selected_specialization == discipline)
+		_size_trade_button(discipline_button)
+		var chosen := discipline
+		discipline_button.pressed.connect(func() -> void:
+			var result := GameState.select_specialization(chosen)
+			_trade_feedback(str(result.get("error", "")), "Specialization selected: " + chosen)
+		)
+		disciplines.add_child(discipline_button)
+
+	var node_grid := GridContainer.new()
+	node_grid.columns = UiTheme.responsive_columns(self, 3, 2, 1)
+	node_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	node_grid.add_theme_constant_override("h_separation", 6)
+	node_grid.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(node_grid)
+	for node_id: String in ProgressionEngine.SPECIALIZATION_NODES.keys():
+		var node: Dictionary = ProgressionEngine.SPECIALIZATION_NODES[node_id]
+		if not snapshot.selected_specialization.is_empty() and str(node.discipline) != snapshot.selected_specialization:
+			continue
+		var node_button := Button.new()
+		node_button.name = "Node_" + node_id
+		var ready: bool = ProgressionEngine.node_ready(GameState, node) and snapshot.selected_specialization == str(node.discipline)
+		var equipped: bool = snapshot.equipped_nodes.has(node_id)
+		node_button.text = "%s\n%s • Lv.%d\n%s" % [str(node.name), str(ProgressionEngine.STAT_LABELS.get(str(node.stat), node.stat)), int(node.level), "EQUIPPED" if equipped else ("EQUIP" if ready else "LOCKED")]
+		node_button.disabled = not ready or equipped
+		node_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UiTheme.style_button_accent(node_button, UiTheme.ACCENT_GREEN if equipped else UiTheme.BORDER_CYAN, equipped)
+		_size_trade_button(node_button)
+		var chosen_node := node_id
+		node_button.pressed.connect(func() -> void:
+			var result := GameState.equip_specialization_node(chosen_node)
+			_trade_feedback(str(result.get("error", "")), "Specialization node equipped.")
+		)
+		node_grid.add_child(node_button)
+
+	var actions := HFlowContainer.new()
+	actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tab_content.add_child(actions)
+	var respec := Button.new()
+	respec.name = "RespecSpecialization"
+	respec.text = "RESET DISCIPLINE (25 ESSENCE)"
+	respec.disabled = snapshot.selected_specialization.is_empty()
+	UiTheme.style_button_accent(respec, UiTheme.ACCENT_AMBER, false)
+	_size_trade_button(respec)
+	respec.pressed.connect(func() -> void:
+		var result := GameState.respec_specialization()
+		_trade_feedback(str(result.get("error", "")), "Discipline reset.")
+	)
+	actions.add_child(respec)
+	var cache: Dictionary = snapshot.recovery_cache
+	if bool(cache.get("available", false)):
+		var recovery := Button.new()
+		recovery.name = "ClaimRecoveryCache"
+		recovery.text = "CLAIM RECOVERY CACHE"
+		UiTheme.style_button_accent(recovery, UiTheme.ACCENT_GREEN, true)
+		_size_trade_button(recovery)
+		recovery.pressed.connect(func() -> void:
+			var result := GameState.claim_recovery_cache()
+			_trade_feedback(str(result.get("error", "")), "Recovery Cache claimed.")
+		)
+		actions.add_child(recovery)
 
 
 func _add_tier_upgrade(label_txt: String, cur_lv: int, tiers: Array[Dictionary], level_key: String) -> void:

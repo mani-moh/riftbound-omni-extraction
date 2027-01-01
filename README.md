@@ -53,6 +53,16 @@ Open **K → Market & Contracts → Abilities** to load one of the saved build p
 
 [Sprint 14.6 ability rules](docs/releases/sprint-14.6.plan.md) · [Verification and limits](docs/releases/sprint-14.6.tdd.md)
 
+## Progression and specialization
+
+Open **K → Upgrades** to see account XP, all six skill tracks, the next objective and the specialization panel. After level 3 or two successful extractions, choose **Vanguard**, **Pathfinder** or **Engineer**, then equip up to three unlocked nodes. Resetting a discipline costs 25 Essence and keeps all earned XP.
+
+Standard is always available. Veteran opens at level 3 or two successful extractions, Nightmare needs level 8 and two distinct boss trophies, and Chaos needs level 15, six distinct trophies and an S-rank extraction. Up to three mutators can be active within their risk and compatibility limits; the deployment brief shows the current risk before commit. Existing legacy selections remain usable through migration, while new profiles receive the progression gates.
+
+Two consecutive KIA or abandoned raids unlock one bounded Recovery Cache in the Hub. It tops up missing starter medical or kinetic supplies once, rolls back cleanly on a failed save and never creates Found-in-Raid loot. A successful extraction clears the failure streak.
+
+[Sprint 15 progression rules](docs/releases/sprint-15.plan.md) · [Verification and limits](docs/releases/sprint-15.tdd.md)
+
 ## Exploring a sector
 
 Check **Deploy** for the selected sector’s landmark, local guards, cache type and weather. Each of the 12 sectors has a supply crate about 19 metres from arrival in the green zone. Open the tactical map and use **Track** on the named landmark to approach a guarded cache. Survey nearby crates to reveal their type and threat tier. Search them to see the contents.

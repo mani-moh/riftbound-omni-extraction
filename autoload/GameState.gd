@@ -17,6 +17,7 @@ var skill_xp: Dictionary = {
 	"Combat": 0, "Survival": 0, "Crafting": 0,
 	"Engineering": 0, "Tech": 0, "Exploration": 0,
 }
+var progression_state: Dictionary = ProgressionEngine.default_state()
 var faction_rep: Dictionary = {
 	"vanguard": 0, "synth_guild": 0, "wildkeepers": 0,
 	"black_market": 0, "chrono_order": 0,
@@ -659,9 +660,13 @@ func compute_risked_loadout() -> Dictionary:
 	var fperks: Dictionary = get_faction_trade_perks()
 	var disc: float = float(fperks.get("insurance_discount", 0.0))
 	var ins_cost: int = 0
+	var relief := 0
 	if has_eligible:
 		var base_ins: float = float(maxi(Registry.GEAR_INSURANCE_COST, int(round(float(risked_val) * 0.12))))
 		ins_cost = maxi(40, int(round(base_ins * (1.0 - disc))))
+		if progression_state.recovery_cache.kind=="insurance":
+			relief=mini(40,ins_cost-40)
+			ins_cost-=relief
 	return {
 		"weapons": risked_weapons,
 		"protected_weapons": protected_weapons,
@@ -672,6 +677,7 @@ func compute_risked_loadout() -> Dictionary:
 		"total_value": risked_val + rig_val,
 		"has_eligible_gear": has_eligible,
 		"insurance_cost": ins_cost,
+		"recovery_discount": relief,
 		"insurance_discount_pct": int(round(disc * 100.0)),
 	}
 
@@ -690,6 +696,7 @@ func purchase_insurance(expected := {}) -> Dictionary:
 		return {"ok": false, "error": "Need %d cr to insure loadout." % cost}
 	var prev_credits: int = credits
 	var prev_rec: Dictionary = insurance_record.duplicate(true)
+	var prev_recovery: Dictionary = progression_state.recovery_cache.duplicate(true)
 	credits -= cost
 	insurance_record = {
 		"active": true,
@@ -697,14 +704,18 @@ func purchase_insurance(expected := {}) -> Dictionary:
 		"armor_keys": (risk["armor_keys"] as Array).duplicate(),
 		"armor_labels": (risk["armor"] as Array).duplicate(),
 		"premium_paid": cost,
+		"recovery_discount":risk.recovery_discount,
 	}
 	gear_insured = true
+	if progression_state.recovery_cache.get("kind", "") == "insurance":
+		progression_state.recovery_cache = {"available": false, "kind": ""}
 	if has_node("/root/SaveManager"):
 		var saved: bool = SaveManager.save_game()
 		if not saved:
 			credits = prev_credits
 			insurance_record = prev_rec
 			gear_insured = bool(prev_rec.get("active", false))
+			progression_state.recovery_cache = prev_recovery
 			return {"ok": false, "error": "Local save failed; insurance purchase rolled back."}
 	EventBus.inventory_changed.emit()
 	return {"ok": true, "premium_paid": cost}
@@ -888,6 +899,113 @@ func get_skill_level(skill_name: String) -> int:
 	return mini(20, sxp / 150)
 
 
+func get_progression_snapshot() -> Dictionary:
+	return ProgressionEngine.progression_snapshot(self)
+
+
+func _save_progression(before: Dictionary) -> Dictionary:
+	if not SaveManager.save_game():
+		for key in before: set(key,before[key])
+		return {"ok":false,"error":"Save failed. Your previous choices and stock were restored."}
+	EventBus.inventory_changed.emit()
+	EventBus.settings_changed.emit()
+	return {"ok":true}
+
+
+func select_challenge(difficulty: String, mods: Array, mode: String) -> Dictionary:
+	if not session.can_edit_home(): return {"ok":false,"error":"Return to the Citadel first."}
+	var config:=RaidSession.validate_departure_config(selected_biome,difficulty,mode,mods)
+	if not config.ok: return config
+	var before:=CitadelMarket.snapshot(["selected_difficulty","selected_mutators","selected_raid_mode"])
+	selected_difficulty=difficulty
+	selected_mutators=config.mutators
+	selected_raid_mode=mode
+	return _save_progression(before)
+
+
+func select_specialization(name: String) -> Dictionary:
+	var chosen := name.strip_edges()
+	if not session.can_edit_home() or not ProgressionEngine.SPECIALIZATIONS.has(chosen):
+		return {"ok": false, "error": "Choose a valid Citadel specialization."}
+	if not progression_state.selected_specialization.is_empty():
+		return {"ok":false,"error":"Reset your discipline before choosing again."}
+	if not ProgressionEngine.can_specialize(self):
+		return {"ok": false, "error": "Reach level 3 or complete two extractions first."}
+	var before := CitadelMarket.snapshot(["progression_state"])
+	progression_state["selected_specialization"] = chosen
+	ProgressionEngine.refresh_nodes(self)
+	return _save_progression(before)
+
+
+func equip_specialization_node(node_id: String) -> Dictionary:
+	if not session.can_edit_home() or not ProgressionEngine.SPECIALIZATION_NODES.has(node_id):
+		return {"ok": false, "error": "That specialization node is unavailable."}
+	var node: Dictionary = ProgressionEngine.SPECIALIZATION_NODES[node_id]
+	if node.discipline != progression_state.selected_specialization or not ProgressionEngine.node_ready(self,node):
+		return {"ok": false, "error": "Meet the node prerequisites first."}
+	var equipped: Array = progression_state.get("equipped_nodes", []) as Array
+	if equipped.has(node_id):
+		return {"ok":false,"error":"Already equipped."}
+	if equipped.size() >= ProgressionEngine.NODE_LIMIT:
+		return {"ok": false, "error": "Only three specialization nodes may be equipped."}
+	var before := CitadelMarket.snapshot(["progression_state"])
+	equipped.append(node_id)
+	return _save_progression(before)
+
+
+func respec_specialization() -> Dictionary:
+	const RESPEC_COST := ProgressionEngine.RESPEC_COST
+	if not session.can_edit_home() or str(progression_state.get("selected_specialization", "")).is_empty():
+		return {"ok": false, "error": "No active specialization to respec."}
+	if essence < RESPEC_COST:
+		return {"ok": false, "error": "Need %d Essence to respec." % RESPEC_COST}
+	var before := CitadelMarket.snapshot(["progression_state","essence"])
+	progression_state["selected_specialization"] = ""
+	progression_state["equipped_nodes"] = []
+	essence -= RESPEC_COST
+	return _save_progression(before)
+
+
+func _record_raid_progression(reason: String, grade: String, manifest: Dictionary) -> void:
+	if reason == "EXTRACTED":
+		progression_state["recovery_streak"] = 0
+		progression_state["recovery_cache"] = {"available": false, "kind": ""}
+		if grade == "S":
+			progression_state["s_rank_extractions"] = int(progression_state.get("s_rank_extractions", 0)) + 1
+			if manifest.get("difficulty")=="Chaos" and manifest.get("biome_id")=="zero_rift": progression_state.zero_rift_mastered=true
+	elif reason in ["KIA", "ABANDONED"]:
+		if manifest.get("insurance",{}).get("recovery_discount",0)>0: progression_state.recovery_cache.kind=""
+		progression_state["recovery_streak"] = mini(99, int(progression_state.get("recovery_streak", 0)) + 1)
+		if progression_state.recovery_streak == 2:
+			progression_state.recovery_cache = {"available":true,"kind":"offer"}
+	ProgressionEngine.refresh_nodes(self)
+
+
+func recovery_offer() -> Dictionary:
+	var items := {}
+	var limits := {"Field Medkit":1,"Kinetic rounds":30}
+	for item in limits:
+		var missing: int=limits[item]-int(stash.get(item,0))-get_packed_item_count(item)
+		if missing>0: items[item]=missing
+	return items
+
+
+func claim_recovery_cache(expected: Variant=null) -> Dictionary:
+	if not session.can_edit_home() or not bool(progression_state.get("recovery_cache", {}).get("available", false)):
+		return {"ok": false, "error": "No Recovery Cache is available."}
+	var items:=recovery_offer()
+	if expected!=null and items!=expected: return {"ok":false,"error":"Stock changed. Review your cache."}
+	if items.is_empty() and is_gear_insured(): return {"ok":false,"error":"Cancel your current policy before reserving relief."}
+	var capacity_candidate:=kit.stock("stash")
+	for item in items: capacity_candidate[item]=int(capacity_candidate.get(item,0))+items[item]
+	if not items.is_empty() and not kit.can_fit("stash", capacity_candidate):
+		return {"ok": false, "error": "Free Citadel stash space before claiming the Recovery Cache."}
+	var before:=CitadelMarket.snapshot(["progression_state","stash"])
+	for item in items: stash[item]=int(stash.get(item,0))+items[item]
+	progression_state.recovery_cache={"available":false,"kind":"insurance" if items.is_empty() else ""}
+	return _save_progression(before)
+
+
 func _validated_ability_presets(raw: Variant) -> Dictionary:
 	var result: Dictionary = {
 		"Expedition": AbilityEngine.DEFAULT_LOADOUT.duplicate(true),
@@ -949,7 +1067,7 @@ func compute_skill_bonuses() -> Dictionary:
 	var engineering_lv: int = get_skill_level("Engineering")
 	var tech_lv: int = get_skill_level("Tech")
 	var exploration_lv: int = get_skill_level("Exploration")
-	return {
+	var result := {
 		"combat_level": combat_lv,
 		"survival_level": survival_lv,
 		"crafting_level": crafting_lv,
@@ -964,9 +1082,15 @@ func compute_skill_bonuses() -> Dictionary:
 		"turret_dmg_mult": 1.0 + 0.06 * float(engineering_lv),
 		"ability_cd_mult": maxf(0.40, 1.0 - 0.03 * float(tech_lv)),
 		"drone_battery_mult": 1.0 + 0.08 * float(tech_lv),
+		"scan_duration_mult":1.0, "extract_speed_mult":1.0, "crit_bonus":0.0,
 		"move_speed_mult": 1.0 + 0.02 * float(exploration_lv),
 		"loot_value_mult": 1.0 + 0.05 * float(exploration_lv),
 	}
+	var specialization := ProgressionEngine.compute_specialization_modifiers(self)
+	for stat: String in specialization.keys():
+		if result.has(stat):
+			result[stat] = float(result[stat]) + float(specialization[stat])
+	return result
 
 
 func compute_trophy_perks() -> Dictionary:
@@ -1714,6 +1838,7 @@ func add_xp(amount: int, skill_name: String = "Combat") -> int:
 	var xp_mult: float = float(tp["extract_xp_mult"]) + get_soulbound_xp_bonus()
 	var gained: int = maxi(1, int(round(float(amount) * xp_mult)))
 	xp += gained
+	progression_state.total_xp = ProgressionEngine.account_total_xp(level,xp)
 	if skill_xp.has(skill_name):
 		var old_lv: int = get_skill_level(skill_name)
 		skill_xp[skill_name] = int(skill_xp[skill_name]) + gained
@@ -1729,6 +1854,7 @@ func add_xp(amount: int, skill_name: String = "Combat") -> int:
 		essence += 25
 		needed = level * 250
 		EventBus.notification_pushed.emit("LEVEL UP! Level %d (+100 cr, +25 Essence)" % level, "#fbbf24")
+	ProgressionEngine.refresh_nodes(self)
 	return gained
 
 
@@ -1794,6 +1920,9 @@ func build_departure_manifest(validated_cfg: Dictionary) -> Dictionary:
 		"mode_id": str(validated_cfg["mode_id"]),
 		"mode_spec": (validated_cfg["mode_spec"] as Dictionary).duplicate(true),
 		"mutators": (validated_cfg["mutators"] as Array).duplicate(),
+		"risk_points": int(validated_cfg.get("risk_points", 0)),
+		"specialization": progression_state.selected_specialization,
+		"nodes":progression_state.equipped_nodes.duplicate(),
 		"rule_settings": rule_snap,
 		"equipped_companion": equipped_companion,
 		"equipped_abilities": equipped_abilities.duplicate(true),
@@ -2204,6 +2333,7 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 	var boss_final: bool = raid_boss_defeated
 	in_raid = false
 	reset_raid_transient_state()
+	_record_raid_progression(reason,grade,manifest)
 	session.clear_field_runtime()
 	EventBus.inventory_changed.emit()
 
@@ -2218,6 +2348,11 @@ func resolve_raid_outcome(reason: String, context: Dictionary = {}) -> Dictionar
 		"biome_name": str(biome_data["name"]),
 		"mode_name": str(mode_spec.get("name", mode_id)),
 		"difficulty": diff_id,
+		"risk_points":manifest.get("risk_points",0),
+		"recovery_streak":progression_state.recovery_streak,
+		"cache_ready":progression_state.recovery_cache.available,
+		"account_level":level,"account_xp":xp,"next_xp":level*250,
+		"s_ranks":progression_state.s_rank_extractions,
 		"exit_type": actual_exit,
 		"grade": grade,
 		"multiplier": snappedf(mult, 0.01),
@@ -2279,6 +2414,7 @@ func reset_to_fresh_defaults() -> void:
 		"Combat": 0, "Survival": 0, "Crafting": 0,
 		"Engineering": 0, "Tech": 0, "Exploration": 0,
 	}
+	progression_state = ProgressionEngine.default_state()
 	faction_rep = {
 		"vanguard": 0, "synth_guild": 0, "wildkeepers": 0,
 		"black_market": 0, "chrono_order": 0,
@@ -2387,6 +2523,7 @@ func serialize() -> Dictionary:
 		"xp": xp,
 		"level": level,
 		"skill_xp": skill_xp.duplicate(true),
+		"progression_state": progression_state.duplicate(true),
 		"faction_rep": faction_rep.duplicate(true),
 		"market_stock":market_stock.duplicate(true),
 		"backpack_level": backpack_level,
@@ -2459,6 +2596,9 @@ func hydrate(data: Dictionary) -> void:
 	essence = maxi(0, int(data.get("essence", essence)))
 	xp = maxi(0, int(data.get("xp", xp)))
 	level = maxi(1, int(data.get("level", level)))
+	var had_progression_state: bool = data.has("progression_state")
+	progression_state = ProgressionEngine.normalize_state(data.get("progression_state", {}))
+	progression_state.total_xp = ProgressionEngine.account_total_xp(level,xp)
 	if data.get("skill_xp") is Dictionary:
 		for k: String in skill_xp.keys():
 			skill_xp[k] = maxi(0, int(data["skill_xp"].get(k, 0)))
@@ -2572,6 +2712,11 @@ func hydrate(data: Dictionary) -> void:
 	selected_raid_mode = str(data.get("selected_raid_mode", "tactical_extraction"))
 	if data.get("selected_mutators") is Array:
 		selected_mutators = RaidSession.normalize_mutators_lossy(data["selected_mutators"])
+	if not had_progression_state and (selected_difficulty != "Standard" or not selected_mutators.is_empty()):
+		progression_state["legacy_challenge_access"] = {
+			"difficulty": selected_difficulty,
+			"mutators": selected_mutators.duplicate(),
+		}
 
 	if data.get("insurance_record") is Dictionary and not (data["insurance_record"] as Dictionary).is_empty():
 		insurance_record = (data["insurance_record"] as Dictionary).duplicate(true)
@@ -2597,7 +2742,7 @@ func hydrate(data: Dictionary) -> void:
 	if data.get("earned_trophies") is Array:
 		earned_trophies.clear()
 		for t: Variant in data["earned_trophies"]:
-			earned_trophies.append(str(t))
+			if t is String and t not in earned_trophies: earned_trophies.append(t)
 	if data.get("unlocked_lore") is Array:
 		unlocked_lore.clear()
 		for l: Variant in data["unlocked_lore"]:
@@ -2621,6 +2766,7 @@ func hydrate(data: Dictionary) -> void:
 				citadel_builds.append((cb as Dictionary).duplicate(true))
 	EstateData.normalize_machine_ids(citadel_builds)
 	raids_completed = maxi(0, int(data.get("raids_completed", 0)))
+	ProgressionEngine.refresh_nodes(self)
 	bosses_defeated_count = maxi(0, int(data.get("bosses_defeated_count", 0)))
 	if data.get("settings") is Dictionary:
 		for sk: String in settings.keys():
