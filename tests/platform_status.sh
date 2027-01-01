@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-root=$(mktemp -d /tmp/opencode/platform-status.XXXXXX)
+tmp_base=${TMPDIR:-/tmp}
+if [[ -d /tmp/opencode ]]; then tmp_base=/tmp/opencode; fi
+root=$(mktemp -d "$tmp_base/platform-status.XXXXXX")
 trap 'rm -rf "$root"' EXIT
 mkdir -p "$root/build/release"
 python3 - "$root/build/release" <<'PY'
