@@ -69,6 +69,8 @@ var _meteor_spawn_timer: float = 4.0
 var _active_meteors: Array[Dictionary] = []
 var _drone_pings: Array[Dictionary] = []
 var _drone_ping_serial: int = 0
+var _ability_scans: Array[Dictionary] = []
+var _ability_scan_serial: int = 0
 
 signal vault_hack_requested(vault_entry: Dictionary)
 
@@ -308,6 +310,7 @@ func _physics_process(delta: float) -> void:
 	lod_director.record_frame_time(delta)
 	lod_director.reset_counts()
 	vfx_pool.step(delta)
+	tick_ability_scans(delta)
 
 	if bullet_time_timer > 0.0:
 		bullet_time_timer = maxf(0.0, bullet_time_timer - delta)
@@ -1994,6 +1997,8 @@ func navigation_points() -> Array[Dictionary]:
 		if is_instance_valid(v): points.append({"id":"vehicle:%s"%v.contraption_id,"kind":"vehicle","name":v.blueprint_name,"pos":v.global_position})
 	for ping: Dictionary in _drone_pings:
 		points.append(ping)
+	for scan: Dictionary in _ability_scans:
+		points.append(scan)
 	if not personal_pin.is_empty(): points.append(personal_pin)
 	return points
 
@@ -2034,6 +2039,42 @@ func tick_drone_pings(delta: float) -> void:
 		if float(ping["ttl"]) <= 0.0:
 			_drone_pings.erase(ping)
 			if waypoint_id == str(ping.get("id", "")):
+				track_target("")
+
+
+func register_ability_scan(origin: Vector3, radius: float = 65.0) -> void:
+	for existing: Dictionary in _ability_scans:
+		if origin.distance_to(existing.get("pos", Vector3.ZERO)) < 2.0:
+			return
+	var added := 0
+	for it: Variant in interactables:
+		if not it is Dictionary or bool(it.get("used", false)):
+			continue
+		var kind := str(it.get("kind", ""))
+		if kind not in ["vault", "crate", "lore", "loot_container"]:
+			continue
+		var pos: Vector3 = it.get("pos", Vector3.ZERO)
+		if origin.distance_to(pos) > radius:
+			continue
+		_ability_scan_serial += 1
+		_ability_scans.append({
+			"id": "ability_scan:%d" % _ability_scan_serial,
+			"kind": "ability_scan",
+			"name": "RECON • %s" % kind.to_upper(),
+			"pos": pos,
+			"status": "SCAN • 8s",
+			"ttl": 8.0,
+		})
+		added += 1
+	EventBus.notification_pushed.emit("Recon Pulse: %d actionable signals mapped" % added, "#22d3ee")
+
+
+func tick_ability_scans(delta: float) -> void:
+	for scan: Dictionary in _ability_scans.duplicate():
+		scan["ttl"] = float(scan.get("ttl", 0.0)) - delta
+		if float(scan["ttl"]) <= 0.0:
+			_ability_scans.erase(scan)
+			if waypoint_id == str(scan.get("id", "")):
 				track_target("")
 
 func track_target(id: String) -> void:
@@ -2585,7 +2626,7 @@ func _on_ability_world(ab_id: String, origin: Vector3, dir: Vector3, aim_pos: Ve
 				if is_instance_valid(e) and e.alive:
 					var to_e: Vector3 = e.global_position - player.global_position
 					if to_e.length() <= 14.5 and Vector3(to_e.x, 0, to_e.z).normalized().dot(fwd) >= 0.45:
-						e.apply_hit(95.0, "Fire", false, {})
+						AbilityEngine.apply_elemental_reaction(e, "Fire", 95.0)
 		"arc_overload":
 			# Shock lightning chaining sequentially across up to 4 nearby enemies
 			var chained_ids: Array[int] = []
@@ -2605,7 +2646,7 @@ func _on_ability_world(ab_id: String, origin: Vector3, dir: Vector3, aim_pos: Ve
 				var next_pos: Vector3 = best_e.global_position + Vector3(0.0, 1.15, 0.0)
 				vfx_pool.spawn_tracer(cur_pos, next_pos, Color("#facc15"), 0.24)
 				vfx_pool.spawn_burst(next_pos, Color("#fef08a"), 10, 7.0)
-				best_e.apply_hit(85.0, "Shock", false, {})
+				AbilityEngine.apply_elemental_reaction(best_e, "Shock", 85.0, {"stun": 0.85})
 				best_e.stun_timer = maxf(best_e.stun_timer, 0.85)
 				cur_pos = next_pos
 			if chained_ids.is_empty() and is_instance_valid(boss) and boss.alive and boss.global_position.distance_to(player.global_position) <= 18.0:
@@ -2618,8 +2659,7 @@ func _on_ability_world(ab_id: String, origin: Vector3, dir: Vector3, aim_pos: Ve
 				if is_instance_valid(e) and e.alive:
 					var to_e: Vector3 = e.global_position - player.global_position
 					if to_e.length() <= 16.5 and Vector3(to_e.x, 0, to_e.z).normalized().dot(fwd) >= 0.5:
-						e.shield = maxf(0.0, e.shield - 120.0)
-						e.apply_hit(75.0, "Acid", false, {})
+						AbilityEngine.apply_elemental_reaction(e, "Acid", 75.0, {"shield_strip": 120.0})
 						vfx_pool.spawn_burst(e.global_position + Vector3(0, 1.1, 0), Color("#84cc16"), 8, 6.0)
 		"kinetic_lift":
 			if not _kinetic_hold.is_empty():
@@ -2681,6 +2721,7 @@ func _on_ability_world(ab_id: String, origin: Vector3, dir: Vector3, aim_pos: Ve
 				if is_instance_valid(e) and e.alive and e.global_position.distance_to(player.global_position) <= 65.0:
 					near_cnt += 1
 			var bdist: String = ("%.0fm" % player.global_position.distance_to(boss.global_position)) if (is_instance_valid(boss) and boss.alive) else "DEFEATED"
+			register_ability_scan(player.global_position, 65.0)
 			EventBus.notification_pushed.emit("Recon Pulse: %d Hostiles within 65m | Boss: %s" % [near_cnt, bdist], "#22d3ee")
 		"pocket_turret":
 			var pt: Node3D = Node3D.new()
@@ -2721,9 +2762,8 @@ func _on_ability_world(ab_id: String, origin: Vector3, dir: Vector3, aim_pos: Ve
 			vfx_pool.spawn_burst(player.global_position + Vector3(0, 1.0, 0), Color("#facc15"), 20, 13.0)
 			for e: CharacterBody3D in enemies:
 				if is_instance_valid(e) and e.alive and e.global_position.distance_to(player.global_position) <= 16.5:
-					e.shield = 0.0
 					e.stun_timer = maxf(e.stun_timer, 2.5)
-					e.apply_hit(60.0, "Shock", false, {})
+					AbilityEngine.apply_elemental_reaction(e, "Shock", 60.0, {"stun": 2.5})
 		"loot_magnet":
 			var pulled: int = 0
 			var pull_radius := 36.0

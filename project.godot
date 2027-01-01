@@ -3,7 +3,7 @@ config_version=5
 
 [application]
 
-config/version="0.14.1"
+config/version="0.14.2"
 config/name="Riftbound: Omni-Extraction"
 config/icon="res://assets/riftbound.svg"
 run/main_scene="res://scenes/Main.tscn"

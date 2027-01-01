@@ -52,6 +52,12 @@ var equipped_abilities: Dictionary = {
 	"Utility": "recon_pulse",
 	"Ultimate": "orbital_rail",
 }
+var ability_presets: Dictionary = {
+	"Expedition": AbilityEngine.DEFAULT_LOADOUT.duplicate(true),
+	"Siege": AbilityEngine.DEFAULT_LOADOUT.duplicate(true),
+	"Custom": AbilityEngine.DEFAULT_LOADOUT.duplicate(true),
+}
+var active_ability_preset: String = "Expedition"
 
 var unlocked_companions: Array[String] = ["none", "robo_dog"]
 var equipped_companion: String = "robo_dog"
@@ -880,6 +886,60 @@ func has_mutator(mut_id: String) -> bool:
 func get_skill_level(skill_name: String) -> int:
 	var sxp: int = maxi(0, int(skill_xp.get(skill_name, 0)))
 	return mini(20, sxp / 150)
+
+
+func _validated_ability_presets(raw: Variant) -> Dictionary:
+	var result: Dictionary = {
+		"Expedition": AbilityEngine.DEFAULT_LOADOUT.duplicate(true),
+		"Siege": AbilityEngine.DEFAULT_LOADOUT.duplicate(true),
+		"Custom": AbilityEngine.DEFAULT_LOADOUT.duplicate(true),
+	}
+	if not raw is Dictionary:
+		return result
+	for key: Variant in (raw as Dictionary).keys():
+		var name := str(key).strip_edges()
+		if name.is_empty() or name.length() > 24:
+			continue
+		result[name] = AbilityEngine.normalize_preset((raw as Dictionary)[key])
+	return result
+
+
+func save_ability_preset(name: String = "Custom") -> Dictionary:
+	var preset_name := name.strip_edges()
+	if preset_name.is_empty() or preset_name.length() > 24:
+		return {"ok": false, "error": "Preset name must be 1-24 characters."}
+	var previous := serialize()
+	ability_presets[preset_name] = AbilityEngine.validate_loadout(equipped_abilities)
+	if not SaveManager.save_game():
+		hydrate(previous)
+		return {"ok": false, "error": "Preset was not saved; changes were rolled back."}
+	return {"ok": true, "name": preset_name}
+
+
+func load_ability_preset(name: String) -> Dictionary:
+	if not ability_presets.has(name):
+		return {"ok": false, "error": "Unknown ability preset."}
+	var previous := serialize()
+	equipped_abilities = AbilityEngine.validate_loadout(ability_presets[name])
+	active_ability_preset = name
+	if not SaveManager.save_game():
+		hydrate(previous)
+		return {"ok": false, "error": "Preset load failed; active build was restored."}
+	return {"ok": true, "name": name}
+
+
+func delete_ability_preset(name: String) -> Dictionary:
+	if not ability_presets.has(name) or ability_presets.size() <= 1:
+		return {"ok": false, "error": "That preset cannot be deleted."}
+	var previous := serialize()
+	ability_presets.erase(name)
+	if active_ability_preset == name:
+		active_ability_preset = str(ability_presets.keys().front())
+		equipped_abilities = AbilityEngine.validate_loadout(ability_presets[active_ability_preset])
+	if not SaveManager.save_game():
+		hydrate(previous)
+		return {"ok": false, "error": "Preset deletion failed; changes were rolled back."}
+	return {"ok": true}
 
 
 func compute_skill_bonuses() -> Dictionary:
@@ -2245,6 +2305,12 @@ func reset_to_fresh_defaults() -> void:
 		"Utility": "recon_pulse",
 		"Ultimate": "orbital_rail",
 	}
+	ability_presets = {
+		"Expedition": AbilityEngine.DEFAULT_LOADOUT.duplicate(true),
+		"Siege": AbilityEngine.DEFAULT_LOADOUT.duplicate(true),
+		"Custom": AbilityEngine.DEFAULT_LOADOUT.duplicate(true),
+	}
+	active_ability_preset = "Expedition"
 	unlocked_companions = ["none", "robo_dog"]
 	equipped_companion = "robo_dog"
 	unlocked_armor = {"scavenger_Helm": true, "scavenger_Chest": true, "scavenger_Boots": true}
@@ -2340,6 +2406,8 @@ func serialize() -> Dictionary:
 		"weapon_infusions": weapon_infusions.duplicate(true),
 		"unlocked_abilities": unlocked_abilities.duplicate(),
 		"equipped_abilities": equipped_abilities.duplicate(true),
+		"ability_presets": ability_presets.duplicate(true),
+		"active_ability_preset": active_ability_preset,
 		"unlocked_companions": unlocked_companions.duplicate(),
 		"equipped_companion": equipped_companion,
 		"unlocked_armor": unlocked_armor.duplicate(true),
@@ -2448,8 +2516,12 @@ func hydrate(data: Dictionary) -> void:
 		for ab: Variant in data["unlocked_abilities"]:
 			unlocked_abilities.append(str(ab))
 	if data.get("equipped_abilities") is Dictionary:
-		for s: String in equipped_abilities.keys():
-			equipped_abilities[s] = str(data["equipped_abilities"].get(s, equipped_abilities[s]))
+		equipped_abilities = AbilityEngine.validate_loadout(data["equipped_abilities"], equipped_abilities)
+	if data.get("ability_presets") is Dictionary:
+		ability_presets = _validated_ability_presets(data["ability_presets"])
+	active_ability_preset = str(data.get("active_ability_preset", active_ability_preset))
+	if not ability_presets.has(active_ability_preset):
+		active_ability_preset = str(ability_presets.keys().front())
 	if data.get("unlocked_companions") is Array:
 		unlocked_companions.clear()
 		for c: Variant in data["unlocked_companions"]:

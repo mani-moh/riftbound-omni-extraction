@@ -45,6 +45,14 @@ The equipped companion reports condition and command state on the HUD. Use **C**
 
 [Sprint 14.5 support rules](docs/releases/sprint-14.5.plan.md) · [Verification and limits](docs/releases/sprint-14.5.tdd.md)
 
+## Abilities and builds
+
+The four ability cards show the equipped Movement, Tactical, Utility and Ultimate actions, their element, cooldown and Ability Energy cost. Energy starts at 100 in a raid and regenerates at 12 per second. A cast that cannot pay its cost or find a required target leaves the cooldown and build unchanged.
+
+Open **K → Market & Contracts → Abilities** to load one of the saved build presets or save the active four-slot build as **Custom**. Presets store stable ability IDs, validate their slot on load and remain optional in schema-v2 saves. Recon Pulse places short-lived, trackable map signals for nearby vaults, crates and lore without revealing their contents.
+
+[Sprint 14.6 ability rules](docs/releases/sprint-14.6.plan.md) · [Verification and limits](docs/releases/sprint-14.6.tdd.md)
+
 ## Exploring a sector
 
 Check **Deploy** for the selected sector’s landmark, local guards, cache type and weather. Each of the 12 sectors has a supply crate about 19 metres from arrival in the green zone. Open the tactical map and use **Track** on the named landmark to approach a guarded cache. Survey nearby crates to reveal their type and threat tier. Search them to see the contents.

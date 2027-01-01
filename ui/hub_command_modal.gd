@@ -772,6 +772,42 @@ func _build_abilities_tab() -> void:
 			if not cb.is_queued_for_deletion(): _trade_feedback(CitadelMarket.recruit(c_id,false,owned)))
 		c_grid.add_child(cb)
 
+	_tab_content.add_child(UiTheme.make_section_header("Ability Build Presets", UiTheme.ACCENT_PURPLE))
+	var preset_grid: GridContainer = GridContainer.new()
+	preset_grid.columns = UiTheme.responsive_columns(self, 3, 3, 1)
+	preset_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preset_grid.add_theme_constant_override("h_separation", 6)
+	preset_grid.add_theme_constant_override("v_separation", 6)
+	_tab_content.add_child(preset_grid)
+	for preset_name: String in GameState.ability_presets.keys():
+		var preset_btn: Button = Button.new()
+		preset_btn.text = "%s\n%s" % [preset_name, "ACTIVE" if GameState.active_ability_preset == preset_name else "LOAD"]
+		preset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UiTheme.style_button_accent(preset_btn, UiTheme.ACCENT_PURPLE, GameState.active_ability_preset == preset_name)
+		var captured_name := preset_name
+		preset_btn.pressed.connect(func() -> void:
+			var result: Dictionary = GameState.load_ability_preset(captured_name)
+			if result.ok:
+				EventBus.notification_pushed.emit("Loaded ability preset: %s" % captured_name, "#c084fc")
+			else:
+				EventBus.notification_pushed.emit(str(result.get("error", "Preset load failed.")), "#fbbf24")
+			refresh_ui()
+		)
+		preset_grid.add_child(preset_btn)
+	var save_preset: Button = Button.new()
+	save_preset.text = "SAVE ACTIVE BUILD → CUSTOM"
+	save_preset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UiTheme.style_button_accent(save_preset, UiTheme.BORDER_CYAN, false)
+	save_preset.pressed.connect(func() -> void:
+		var result: Dictionary = GameState.save_ability_preset("Custom")
+		if result.ok:
+			EventBus.notification_pushed.emit("Saved active build as Custom.", "#4ade80")
+		else:
+			EventBus.notification_pushed.emit(str(result.get("error", "Preset save failed.")), "#fbbf24")
+		refresh_ui()
+	)
+	preset_grid.add_child(save_preset)
+
 	_tab_content.add_child(UiTheme.make_section_header("Active Abilities (31 — Movement Z / Tactical Q / Utility F / Ultimate G)", UiTheme.BORDER_CYAN))
 	var ab_grid: GridContainer = GridContainer.new()
 	ab_grid.columns = UiTheme.responsive_columns(self, 4, 2, 1)
@@ -786,11 +822,12 @@ func _build_abilities_tab() -> void:
 		var ecol: Color = UiTheme.get_element_color(str(ab.get("element", "Kinetic")))
 		var btn: Button = Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.text = "%s [%s]\n%s • %.1fs CD\n%s" % [
+		btn.text = "%s [%s]\n%s • %.1fs CD • E%d\n%s" % [
 			str(ab["name"]),
 			str(ab["slot"]),
 			str(ab.get("element", "Kinetic")),
 			float(ab.get("cd", 6.0)),
+			AbilityEngine.energy_cost(abid),
 			"EQUIPPED" if equipped else ("EQUIP" if owned else "%d cr" % int(ab["cost"])),
 		]
 		UiTheme.style_button_accent(btn, ecol, equipped)

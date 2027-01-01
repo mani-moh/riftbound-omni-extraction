@@ -65,6 +65,9 @@ var reload_timer: float = 0.0
 var reload_duration: float = 1.0
 var mag_ammo: Dictionary = {} # Citadel practice only; field magazines belong to equipment.
 var ability_cooldowns: Dictionary = {"Movement": 0.0, "Tactical": 0.0, "Utility": 0.0, "Ultimate": 0.0}
+var max_ability_energy: float = 100.0
+var ability_energy: float = 100.0
+const ABILITY_ENERGY_REGEN: float = 12.0
 var shield_regen_delay: float = 0.0
 var mounted_contraption: Node3D = null
 var _drag_looking: bool = false
@@ -1095,12 +1098,10 @@ func trigger_ability(slot: String) -> void:
 		return
 	if health<=0: return
 	cancel_med_channel()
-	var ab: Dictionary = Registry.ABILITIES[ab_id]
+	var ab: Dictionary = AbilityEngine.definition(ab_id)
 	var armor_stats: Dictionary = ArmorEngine.compute_armor_stats(GameState.equipped_armor)
 	var skill_bonuses: Dictionary = GameState.compute_skill_bonuses()
 	var cd: float = float(ab["cd"]) * float(armor_stats["cd_mult"]) * float(skill_bonuses["ability_cd_mult"])
-	ability_cooldowns[slot] = cd
-	GameState.add_xp(12, "Tech")
 
 	var cam: Camera3D = get_active_camera()
 	var origin: Vector3 = cam.global_position if is_instance_valid(cam) else (global_position + Vector3(0.0, 1.5, 0.0))
@@ -1119,6 +1120,16 @@ func trigger_ability(slot: String) -> void:
 		aim_pos = ray_hit["position"]
 	else:
 		aim_pos.y = BiomeKits.get_terrain_height(aim_pos.x, aim_pos.z)
+	if not _ability_target_available(ab_id, origin, aim_dir):
+		EventBus.notification_pushed.emit("No valid target for %s." % str(ab["name"]), "#fbbf24")
+		return
+	var energy_cost: float = float(ab.get("energy_cost", 20))
+	if ability_energy + 0.001 < energy_cost:
+		EventBus.notification_pushed.emit("Need %.0f Ability Energy for %s." % [energy_cost, str(ab["name"])] , "#fbbf24")
+		return
+	ability_energy = maxf(0.0, ability_energy - energy_cost)
+	ability_cooldowns[slot] = cd
+	GameState.add_xp(12, "Tech")
 
 	match ab_id:
 		"phase_blink":
@@ -1172,6 +1183,24 @@ func trigger_ability(slot: String) -> void:
 	AudioManager.play_sfx("arcane_chime")
 	EventBus.ability_used.emit(slot, ab_id, cd)
 	EventBus.notification_pushed.emit("%s activated!" % str(ab["name"]), Registry.ELEMENTS.get(str(ab["element"]), {"color": "#38bdf8"})["color"])
+
+
+func _ability_target_available(ab_id: String, origin: Vector3, dir: Vector3) -> bool:
+	if ab_id not in ["shadow_step", "kinetic_lift"]:
+		return true
+	var world := get_parent()
+	if not is_instance_valid(world):
+		return false
+	if ab_id == "shadow_step" and world.has_method("_find_aimed_enemy"):
+		return is_instance_valid(world.call("_find_aimed_enemy", origin, dir, 28.0))
+	if ab_id == "kinetic_lift" and world.has_method("_find_aimed_enemy"):
+		if is_instance_valid(world.call("_find_aimed_enemy", origin, dir, 18.0)):
+			return true
+		for barrel: Dictionary in world.get("barrels"):
+			if bool(barrel.get("alive", false)) and (barrel["pos"] as Vector3).distance_to(global_position) <= 18.0:
+				return true
+		return false
+	return true
 
 
 func take_damage(amount: float, source_dir: Vector3 = Vector3.ZERO, is_storm: bool = false) -> void:
@@ -1284,6 +1313,8 @@ func _physics_process(delta: float) -> void:
 	for s: String in ability_cooldowns.keys():
 		if float(ability_cooldowns[s]) > 0.0:
 			ability_cooldowns[s] = maxf(0.0, float(ability_cooldowns[s]) - delta)
+	if health > 0.0:
+		ability_energy = minf(max_ability_energy, ability_energy + ABILITY_ENERGY_REGEN * delta)
 	BrewingEngine.tick_buffs(GameState.active_buffs, delta)
 
 	# Chrono-Rewind breadcrumb sample

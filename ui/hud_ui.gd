@@ -87,6 +87,7 @@ var _hud_refresh_elapsed: float = 0.0
 # Bottom-Center Abilities & Hotbar
 var _ability_cards: Dictionary = {} # slot -> {panel, name_lbl, cd_bar, cd_lbl, key_badge}
 var _ability_row: HBoxContainer
+var _ability_energy_lbl: Label
 var _hotbar_box: HFlowContainer
 
 # Bottom-Right Weapon & Vehicle
@@ -802,6 +803,9 @@ func _build_hud() -> void:
 	ab_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	ab_row.add_theme_constant_override("separation", 6)
 	center_bot.add_child(ab_row)
+	_ability_energy_lbl = _hud_label("ABILITY ENERGY 100/100", 11, UiTheme.ACCENT_PURPLE, true)
+	_ability_energy_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	center_bot.add_child(_ability_energy_lbl)
 
 	for slot_info: Array in [["Movement", "Z"], ["Tactical", "Q"], ["Utility", "F"], ["Ultimate", "G"]]:
 		var slot_key: String = str(slot_info[0])
@@ -2022,7 +2026,11 @@ func _process(delta: float) -> void:
 	else:
 		_vehicle_panel.visible = false
 
-	# 4 Ability Cards
+	# Ability Energy and 4 Ability Cards
+	if is_instance_valid(_ability_energy_lbl):
+		var energy_now: float = float(p.ability_energy)
+		_ability_energy_lbl.text = "ABILITY ENERGY %.0f/%.0f" % [energy_now, float(p.max_ability_energy)]
+		_ability_energy_lbl.add_theme_color_override("font_color", UiTheme.ACCENT_PURPLE if energy_now > 0.0 else UiTheme.ACCENT_AMBER)
 	for pair: Array in [["Movement", "Z"], ["Tactical", "Q"], ["Utility", "F"], ["Ultimate", "G"]]:
 		var slot: String = str(pair[0])
 		var cd: float = float(p.ability_cooldowns.get(slot, 0.0))
